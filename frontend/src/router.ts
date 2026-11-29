@@ -96,6 +96,7 @@ export const pages = [
 
 export const router = createRouter({
   history: createWebHistory(),
+  scrollBehavior(to,from,saved){return saved??(to.path===from.path?false:positions.get(to.fullPath)??{top:0})},
   routes: [
     { path: '/', redirect: '/dashboard' },
     { path: '/login', component: LoginPage, meta: { title: '登录' } },
@@ -113,7 +114,11 @@ export const router = createRouter({
   ],
 })
 
-router.beforeEach(async (to) => {
+const positions=new Map<string,{left:number;top:number}>()
+window.addEventListener('capyiot:session-changed',()=>positions.clear())
+router.beforeEach(async (to,from) => {
+  positions.set(from.fullPath,{left:window.scrollX,top:window.scrollY})
+  if(positions.size>100)positions.delete(positions.keys().next().value!)
   if (session.value && !(Date.parse(session.value.expiresAt) > Date.now())) clearSession()
   if (!session.value && to.path !== '/login')
     return { path: '/login', query: { redirect: to.fullPath } }

@@ -15,7 +15,7 @@ const unsubscribe = onReadInvalidated(reason => {
 watch(() => route.fullPath, () => { forbidden.value = false })
 async function retryAccess() {
   retrying.value = true
-  try { await loadMe(); forbidden.value = false } finally { retrying.value = false }
+  try { await loadMe(); forbidden.value = false } catch { forbidden.value=true } finally { retrying.value = false }
 }
 onBeforeUnmount(unsubscribe)
 </script>
