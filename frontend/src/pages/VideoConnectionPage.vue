@@ -1,45 +1,24 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import DevicePicker from '../components/DevicePicker.vue'
+import ReadState from '../components/ReadState.vue'
+import ValueBadge from '../components/ValueBadge.vue'
+import { label, type Device } from '../video'
+import { scopedSnapshot } from '../scopedReads'
+import { useScopedRead } from '../composables/useScopedRead'
+import { usePageQuery } from '../composables/usePageQuery'
+import { formatTime } from '../domain'
+const route=useRoute(),url=usePageQuery(),deviceId=ref(String(route.query.deviceId??''))
+const read=useScopedRead(signal=>scopedSnapshot<Device>('/devices/'+encodeURIComponent(deviceId.value),{signal}))
+watch(deviceId,async id=>{read.clear();await url.update({deviceId:id});if(id)await read.refresh(true)},{immediate:true})
 </script>
 <template>
-  <div class="video-page">
-    <PageHeader />
-    <section class="video-panel">
-      <h2>先建立设备事实，再处理运维任务</h2>
-      <p>
-        当前使用虚拟 IPC、NVR
-        和交换机生成设备数据。它们按设备身份连接平台，使用与后续实体接入相同的消息边界；平台不接收视频画面，也不会控制设备。
-      </p>
-    </section>
-    <div class="video-grid">
-      <section class="video-panel">
-        <h2>1. 注册与投入使用</h2>
-        <p>在资产中心登记设备，保存一次性设备密钥，再将资产投入使用。设备的连接状态初始为未知。</p>
-        <RouterLink to="/devices">前往资产中心</RouterLink>
-      </section>
-      <section class="video-panel">
-        <h2>2. 建立真实关系</h2>
-        <p>网络依赖、PoE 供电、录像通道分别登记。摄像机可更换，监控点位和历史绑定保留。</p>
-        <RouterLink to="/topology">维护关系与点位</RouterLink>
-      </section>
-      <section class="video-panel">
-        <h2>3. 启动虚拟设备</h2>
-        <p>
-          由运行环境启动设备模拟器。稳定场景持续上报；交换机故障场景暂停下游摄像机心跳，并由平台判断失联。
-        </p>
-        <p class="video-muted">在模拟器实际启动前，页面不会生成或伪造设备状态。</p>
-      </section>
-      <section class="video-panel">
-        <h2>4. 根据证据处置</h2>
-        <p>查看异常及关联线索，确认需要处理的故障，再创建维修任务。维修人与验收人分别履职。</p>
-        <RouterLink to="/alarms">查看异常与故障</RouterLink>
-      </section>
-    </div>
-    <section class="video-panel">
-      <h2>连接与数据的区别</h2>
-      <p>
-        设备有心跳只表示连接在线。录像停止、端口断链或业务数据陈旧仍需处理。设备凭据轮换、停用或退役后，旧连接不能继续更新当前状态。
-      </p>
-    </section>
-  </div>
+ <div class="video-page"><PageHeader /><section class="video-panel"><h2>设备接入与核查</h2><p>登记资产 → 保存本次密钥并投用 → 建立关系与点位 → 核查实际上报。</p><p class="video-notice">登记不等于已经接入。当前使用虚拟IPC、NVR和交换机上报，平台不接收视频画面，也不远程控制设备。</p><DevicePicker v-model="deviceId" label="接入核查设备" :active-only="false" /><ReadState :status="read.status.value" :error="read.error.value" @retry="read.refresh()" />
+ <section v-if="read.data.value"><h3>{{ read.data.value.name }} · {{ read.data.value.assetCode }}</h3><table class="video-table"><tbody><tr><th>登记状态</th><td>已登记 · {{ read.data.value.areaName }}</td></tr><tr><th>使用状态</th><td>{{ label(read.data.value.assetStatus) }}</td></tr><tr><th>连接状态</th><td><ValueBadge :value="read.data.value.connectivityStatus" /></td></tr><tr><th>最近心跳</th><td>{{ formatTime(read.data.value.lastHeartbeatReceivedAt) }}</td></tr><tr><th>最近业务数据</th><td>{{ formatTime(read.data.value.lastBusinessDataReceivedAt) }}</td></tr><tr><th>业务健康</th><td>{{ read.data.value.healthAvailability==='AVAILABLE'?label(read.data.value.healthStatus):'评估不可用，待核查' }}</td></tr><tr><th>数据新鲜度</th><td><ValueBadge :value="read.data.value.dataFreshness" /></td></tr><tr><th>关系事实</th><td>网络 {{ read.data.value.networkDependencies?.length??0 }} · PoE {{ read.data.value.powerDependencies?.length??0 }} · 录像 {{ read.data.value.videoChannels?.length??0 }}（当前可见范围）</td></tr></tbody></table><p class="video-notice">心跳在线仍须核查业务数据；没有实际上报时保持未知或无数据，页面步骤不会改变设备状态。</p><div class="video-actions"><RouterLink :to="'/devices?id='+deviceId">查看设备</RouterLink><RouterLink :to="'/topology?deviceId='+deviceId">维护关系</RouterLink><RouterLink :to="'/events?deviceId='+deviceId">查看事件</RouterLink></div></section>
+ </section>
+ <div class="video-grid"><section class="video-panel"><h2>没有实体设备时</h2><p>由运行环境启动设备模拟器，模拟器按设备身份取得会话，通过MQTTS上报。此页面不会启动进程或伪造心跳。</p><p>接入凭据仅在登记或轮换时显示一次，遗失请显式更换设备密钥。不要将密钥粘贴给AI或写入日志。</p></section><section class="video-panel"><h2>三个状态分别核查</h2><p>连接：在线 / 离线 / 未知。</p><p>健康：正常 / 异常 / 待核查。</p><p>新鲜度：新鲜 / 陈旧 / 无数据。</p><p>工单待独立验收属于维修流程，不属于设备接入状态。</p></section></div>
+ <details class="video-panel"><summary>技术接入边界</summary><p>设备HTTPS会话入口 → MQTTS/EMQX → device-ingestion → Kafka → 平台状态与故障处理。</p><p>设备端配置授权身份、一次性设备密钥、证书信任及对应Topic；平台按设备会话与消息序号核对，旧会话在轮换、停用或退役后不能继续更新状态。</p></details>
+ </div>
 </template>
