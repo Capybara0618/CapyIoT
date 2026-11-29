@@ -30,6 +30,13 @@ class DistributedDeviceSessionLimitTest {
     var excess=request(ip);b.filter(excess,e->{accepted.incrementAndGet();return Mono.empty();}).block(Duration.ofSeconds(5));
     assertEquals(HttpStatus.TOO_MANY_REQUESTS,excess.getResponse().getStatusCode());assertEquals(120,accepted.get());
   }
+  @Test void concurrentRequestsRemainAtomicAndNextMinuteGetsANewWindow(){
+    var a=gateway();var b=gateway();String ip="burst-"+java.util.UUID.randomUUID();var admitted=new AtomicInteger();var denied=new AtomicInteger();
+    reactor.core.publisher.Flux.range(0,121).flatMap(i->{var e=request(ip);return (i%2==0?a:b).filter(e,x->{admitted.incrementAndGet();return Mono.empty();}).doOnSuccess(x->{if(HttpStatus.TOO_MANY_REQUESTS.equals(e.getResponse().getStatusCode()))denied.incrementAndGet();});},16).blockLast(Duration.ofSeconds(10));
+    assertEquals(120,admitted.get());assertEquals(1,denied.get());
+    var next=new DeviceSessionEntry(KEY,new StaticListableBeanFactory(Map.of("redis",redis)).getBeanProvider(ReactiveStringRedisTemplate.class),true,java.time.Clock.fixed(java.time.Instant.parse("2026-11-29T12:01:00Z"),java.time.ZoneOffset.UTC));
+    var fresh=request(ip);next.filter(fresh,x->{admitted.incrementAndGet();return Mono.empty();}).block();assertNull(fresh.getResponse().getStatusCode());assertEquals(121,admitted.get());
+  }
   @Test void unavailableSharedCounterNeverFallsBackToLocalPermit(){
     var unavailable=new DeviceSessionEntry(KEY,null,true);var exchange=request("isolated");var accepted=new AtomicInteger();
     unavailable.filter(exchange,e->{accepted.incrementAndGet();return Mono.empty();}).block();assertEquals(HttpStatus.SERVICE_UNAVAILABLE,exchange.getResponse().getStatusCode());assertEquals(0,accepted.get());

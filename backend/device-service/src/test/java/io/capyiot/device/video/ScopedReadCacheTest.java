@@ -36,4 +36,13 @@ class ScopedReadCacheTest {
     var fallback=cache.read(actor("a",1),"CAMPUS-A","areas",Duration.ZERO,Duration.ofSeconds(15),()->{throw new ApiProblem(503,"DEPENDENCY_DOWN","unavailable");});
     assertTrue(fallback.stale());assertEquals(first.generatedAt(),fallback.generatedAt());assertEquals(first.validUntil(),fallback.validUntil());assertEquals(first.data(),fallback.data());
   }
+  @Test void redisOutOfMemoryStillUsesBoundedDatabaseReads(){
+    var redis=new StringRedisTemplate(connection);
+    try(var c=connection.getConnection()){c.serverCommands().setConfig("maxmemory","1");}
+    try {
+      var result=cache.read(actor("oom",1),"CAMPUS-A","summary",Duration.ofSeconds(5),Duration.ofSeconds(15),()->Map.of("total",7));
+      assertEquals(Map.of("total",7),result.data());assertFalse(result.stale());
+    } finally {try(var c=connection.getConnection()){c.serverCommands().setConfig("maxmemory","0");}}
+  }
+
 }
