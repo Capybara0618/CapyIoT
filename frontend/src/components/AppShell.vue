@@ -15,6 +15,7 @@ const error = ref('')
 const role = computed(() => session.value?.user.displayName ?? '当前用户')
 const visiblePages = computed(() =>
   pages.filter((page) => {
+    if(page.path==='/operation-records')return me.value?.permissionCodes.includes('platform.audit.read')??false
     const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')
     const business = session.value?.user.roleCodes.some((role) => role !== 'SYS_ADMIN')
     return ['/administration', '/observability'].includes(page.path)

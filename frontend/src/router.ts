@@ -10,11 +10,13 @@ import {
   Activity,
   ShieldCheck,
   MessagesSquare,
+  History,
 } from 'lucide-vue-next'
 import { clearSession, session } from './session'
 import LoginPage from './pages/LoginPage.vue'
 
 const featurePages = {
+  '/operation-records': () => import('./pages/OperationRecordsPage.vue'),
   '/assistant': () => import('./pages/AgentChatPage.vue'),
   '/devices': () => import('./pages/VideoAssetsPage.vue'),
   '/events': () => import('./pages/VideoEventsPage.vue'),
@@ -28,6 +30,7 @@ const featurePages = {
 }
 
 export const pages = [
+  { path: '/operation-records', title: '操作记录', icon: History, description: '查看当前授权范围内的业务操作记录' },
   {
     path: '/assistant',
     title: 'AI 运维助手',
