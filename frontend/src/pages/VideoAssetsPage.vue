@@ -134,6 +134,7 @@ async function open(id: string) {
   const d = await core<Device>('/devices/' + encodeURIComponent(id))
   if (generation !== opening) return
   selected.value = d
+  Object.assign(tabPages, { history: 1, faults: 1, maintenance: 1 })
   Object.assign(edit, { name: d.name, assetStatus: d.assetStatus })
   editing.value = false
   rotation.value = false

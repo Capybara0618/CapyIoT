@@ -1,5 +1,10 @@
 <script setup lang="ts">
-defineProps<{ status: string; error?: Error | null; updatedAt?: string | null }>()
+defineProps<{
+  status: string
+  error?: Error | null
+  updatedAt?: string | null
+  timeLabel?: string
+}>()
 defineEmits<{ retry: [] }>()
 </script>
 <template>
@@ -13,6 +18,6 @@ defineEmits<{ retry: [] }>()
   </p>
   <p v-else-if="status === 'empty'" class="read-state">没有符合当前条件的记录。</p>
   <p v-if="updatedAt" class="video-muted read-time">
-    快照时间：{{ new Date(updatedAt).toLocaleString() }}
+    {{ timeLabel ?? '读取返回时间' }}：{{ new Date(updatedAt).toLocaleString() }}
   </p>
 </template>

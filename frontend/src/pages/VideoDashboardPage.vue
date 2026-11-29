@@ -138,6 +138,7 @@ onMounted(() => void refresh().catch(() => {}))
       <h2>设备概况</h2>
       <ReadState
         :status="overview.status.value"
+        time-label="快照生成时间"
         :error="overview.error.value"
         :updated-at="
           overview.snapshot.value?.meta.generatedAt ?? overview.snapshot.value?.meta.receivedAt

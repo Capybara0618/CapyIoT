@@ -22,6 +22,7 @@ import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 import { usePageQuery } from '../composables/usePageQuery'
 import { formatTime } from '../domain'
+import { redactedPayload } from '../presentation'
 const route = useRoute(),
   url = usePageQuery(),
   view = ref(route.query.view === 'anomalies' ? 'anomalies' : 'incidents'),
@@ -90,6 +91,22 @@ const anomalies = useScopedRead(
     ),
   (r) => !r.items.length,
 )
+function evidencePayload(value: unknown) {
+  if (typeof value === 'string') {
+    try {
+      return redactedPayload(JSON.parse(value))
+    } catch {
+      return '原始内容无法解析'
+    }
+  }
+  return redactedPayload(value)
+}
+function evidenceText(value: unknown) {
+  const payload = evidencePayload(value)
+  if (payload && typeof payload === 'object' && 'anomalyType' in payload)
+    return label(String(payload.anomalyType)) + ' · 设备观测记录'
+  return '设备观测记录，请结合当前状态核查'
+}
 async function run(task: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -459,8 +476,16 @@ onMounted(
       </p>
       <h3>独立观测证据</h3>
       <div v-for="e in selected.evidenceReferences" :key="e.evidenceId" class="video-timeline">
-        {{ formatTime(e.receivedAt) }}
-        <pre>{{ e.summaryJson }}</pre>
+        <p>{{ evidenceText(e.summaryJson) }}</p>
+        <small
+          >发生：{{ formatTime(e.occurredAt ?? null) }} · 接收：{{
+            formatTime(e.receivedAt)
+          }}</small
+        >
+        <details>
+          <summary>原始证据与定位信息</summary>
+          <pre>{{ JSON.stringify(evidencePayload(e.summaryJson), null, 2) }}</pre>
+        </details>
       </div>
       <h3>维修进度</h3>
       <p v-for="o in selected.workOrders" :key="o.workOrderId">
@@ -522,8 +547,16 @@ onMounted(
         {{ label(anomaly.anomalyType) }} · {{ anomaly.deviceId }} · {{ label(anomaly.status) }}
       </p>
       <div v-for="e in anomaly.evidenceReferences" :key="e.evidenceId">
-        <p>{{ formatTime(e.receivedAt) }}</p>
-        <pre>{{ e.summaryJson }}</pre>
+        <p>{{ evidenceText(e.summaryJson) }}</p>
+        <small
+          >发生：{{ formatTime(e.occurredAt ?? null) }} · 接收：{{
+            formatTime(e.receivedAt)
+          }}</small
+        >
+        <details>
+          <summary>原始证据与定位信息</summary>
+          <pre>{{ JSON.stringify(evidencePayload(e.summaryJson), null, 2) }}</pre>
+        </details>
       </div>
       <button v-if="canDismiss && anomaly.status === 'ACTIVE'" @click="chooseAction('dismiss')">
         排除异常

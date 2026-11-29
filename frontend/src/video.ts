@@ -77,6 +77,8 @@ export interface Evidence {
   evidenceId: string
   eventId: string
   receivedAt: string
+  occurredAt?: string
+  evidenceType?: string
   summaryJson?: unknown
 }
 export interface Anomaly {
