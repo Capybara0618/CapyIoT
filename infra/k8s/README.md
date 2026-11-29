@@ -4,7 +4,7 @@
 
 应用层运行边界：Gateway、平台支持受控的1→2→1副本与滚动更新；设备、故障、工单、接入、Agent保持单实例Recreate。模型不可用只影响业务诊断，Agent本地探针仍检查自身进程和数据库。发布按应用逐个等待，控制一个surge的资源峰值；正常退出先等待端点传播，再进入排空。平台查询代理仅对GET做一次有界重试，写命令保留原请求键并核对回执。
 
-Kind单节点用于本地隔离验证；MySQL、Kafka、EMQX在集群外运行。此部署范围包含应用编排、服务发现、探针、资源限制、迁移与应用回退。基础设施高可用、主机容灾、自动弹性和真实设备兼容需要各自的环境与验收；体验环境接管遵循ADOPTION中的独立流程。
+Kind单节点用于本地隔离验证；MySQL、Kafka、EMQX、Redis在集群外运行。此部署范围包含应用编排、服务发现、探针、资源限制、迁移与应用回退。基础设施高可用、主机容灾、自动弹性和真实设备兼容需要各自的环境与验收；体验环境接管遵循ADOPTION中的独立流程。
 
 使用 Agent 锁定的 Python 3.12 环境运行脚本。所有目标参数必须显式提供，`--execute` 缺省时仅输出计划，不读取源凭据或调用 Docker/Kubernetes。例如：
 
@@ -24,7 +24,7 @@ Windows客户端下载不可用时，prepare 可显式选择 `--kubectl-mode nod
 
 集群创建后为发布工具签发独立短时客户端证书，绑定目标namespace内的发布权限及必要的指定集群身份只读权限。日常工具使用受限kubeconfig，Kind初始管理凭据仅保存在私有bootstrap-kubeconfig，不挂载应用，不自动回退使用管理员权限。应用不挂载ServiceAccount API Token。
 
-MySQL、Kafka、EMQX 保持集群外独立运行，使用新项目、新卷和受控 bridge。Kafka 专用 listener 返回集群可解析地址；EMQX 经专用 NodePort 读取设备 JWKS，仍验证 TLS。外部端点对象只在容器身份与健康核对后生成，后续发布层必须通过 `verified_endpoints()` 再次核对，不能直接应用过期地址文件。NodePort/Service 与前端应用资源由后续应用清单提供。
+MySQL、Kafka、EMQX、Redis 保持集群外独立运行，使用新项目、新卷和受控 bridge。Kafka 专用 listener 返回集群可解析地址；EMQX 经专用 NodePort 读取设备 JWKS，仍验证 TLS。外部端点对象只在容器身份与健康核对后生成，后续发布层必须通过 `verified_endpoints()` 再次核对，不能直接应用过期地址文件。NodePort/Service 与前端应用资源由后续应用清单提供。
 
 `infrastructure-state.json` 区分 CREATING、CLUSTER_BOUND、INFRA_STARTING、INFRA_READY；失败保留状态、卷和容器，先核对再恢复，不自动删除或重建，不激活任何应用消费、扫描或 Dispatcher。这里的 INFRA_READY 只表示基础设施启动，不表示业务或云原生验收完成。
 
@@ -44,7 +44,7 @@ Docker 重启会重建 Kind 节点的网络命名空间。再次运行前执行 
 
 `release-rehearsal` 要求新的 release-id 和完整镜像标签，实际执行迁移、被动启动、激活、兼容验证和应用回退，核对工单 ID 保留。它会短暂关闭单实例应用，不应在用户体验环境执行。失败保留原相位，不盲目回退。
 
-`recovery` 冻结本 bundle 的模拟器及八个应用，保存五库快照/逐表校验/未决操作和 Kafka 位点，在另一个全新 MySQL 项目恢复并核对；结束后应用副本仍为0。`upgrade --upgrade-backup <原微服务schema15备份目录>` 须在冻结后执行，在另一份恢复副本迁移到16，核对历史行、旧 migration checksum 和断连表旧列；不启动任何克隆应用。备份和旧副本均保留，不能对当前体验库执行恢复。
+`recovery` 冻结本 bundle 的模拟器及八个应用，保存五库快照/逐表校验/未决操作和 Kafka 位点，在另一个全新 MySQL 项目恢复并核对；结束后应用副本仍为0。`upgrade --upgrade-backup <原微服务schema15备份目录>` 须在冻结后执行，在另一份恢复副本迁移到当前设备版本17，核对历史行、旧 migration checksum 和断连表旧列；不启动任何克隆应用。备份和旧副本均保留，不能对当前体验库执行恢复。
 
 `cloud_native_release.py` 的动作依次为 prepare、migrate、passive、activate；迁移独立运行且失败不自动重试。中断后 reconcile 只依据匹配的 Job/Deployment 证明推进状态；不能将未知操作强行改为成功。rollback 只恢复已经记录且 Schema 兼容的应用版本，不倒退数据库内容或 Kafka 位点。[已有环境接管边界](ADOPTION.md) 与全新隔离部署分别处理。
 

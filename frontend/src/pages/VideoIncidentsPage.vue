@@ -306,7 +306,9 @@ onMounted(
               <td>{{ label(i.rootCauseStatus) }}</td>
               <td>{{ formatTime(i.openedAt) }}</td>
               <td>
-                <button class="link" @click="run(() => open(i.incidentId))">详情与研判</button>
+                <button class="link" @click="open(i.incidentId).catch((e) => (error = e.message))">
+                  详情与研判
+                </button>
               </td>
             </tr>
           </tbody>

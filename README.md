@@ -99,13 +99,17 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 ## 设备接入、接口与观测
 
-当前业务不使用 Redis，默认 Compose 不启动它，设备服务也不依赖 Redis 就绪。只有恢复历史环境需要时，才显式指定 `--profile legacy-redis` 启动兼容实例；历史数据卷独立保留或备份，不随普通容器清理删除。
+Redis 默认随 Compose 启动，只用于设备概览、区域短时读取缓存和多个 Gateway 共享的设备会话限流。它不保存业务权威状态，不决定派工、验收、故障关闭或 AI 证据有效性。设备概览新鲜窗口5秒、硬上限15秒，区域分别为60秒、300秒；命中仍检查当前身份和范围，并返回快照时间。资产/区域写成功后失效缓存代次；前端请求按会话、授权版本、园区与参数隔离，硬过期停止展示，刷新保留有效的上次结果。
+
+Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露端口，不启用持久化。缓存连接失败或写入内存耗尽时受控回源数据库；新设备会话必须核实共享配额，超过120次/来源IP/分钟返回429，Redis不可用返回503，不自动降为每实例放行。既有MQTT会话继续按原协议工作。新 bundle 自动创建 `secrets/redis-password`；已有 bundle 升级前备份，再用相同初始化参数重开以补充缺少的Redis Secret，保留原密钥、密码和数据卷。显式关闭 `READ_CACHE_ENABLED` 只关闭读取缓存；`SESSION_RATE_LIMIT_DISTRIBUTED=false` 仅用于明确选择的本地开发模式。
 
 登记资产与点位、网络/PoE/录像关系后，设备通过 HTTPS Session API 获取短期 RS256 JWT，以 deviceId 作为 MQTT username/clientId，JWT 只放 CONNECT password。Topic 为 `capyiot/v1/devices/{deviceId}/sessions/{sessionId}/events`，QoS 1、非 retained、专属发布 ACL；消息通过校验且 Kafka 确认后才完成接入端 ACK。重试保留事件 ID 与原内容，平台按独立流序号和服务端 epoch 去重、处理乱序。
 
 停用、退役或轮换凭据撤销活动 Session，并通过持久化断连任务踢除旧连接。旧 JWT 在到期前仍可能通过离线验签，但旧会话不能更新平台状态。无实体设备时使用模拟器的 steady、switch-outage 场景；模拟器内存中的待发消息随进程退出丢失，不承诺离线持久化。
 
-`GET /api/v1/openapi` 返回独立服务文档目录，需当前用户登录。主要业务路径为 `/devices`、`areas`、`monitoring-points`、`topology/context`、`events`、`anomalies`、`incidents`、`workorders`、`audit-records`。内部接口即使具有契约描述，也不能从网关直接调用。历史告警、事件、工单保持原 ID 的受范围过滤只读查询，旧 SSE 明确退役。
+`GET /api/v1/openapi` 返回独立服务文档目录，需当前用户登录。主管工作台按待办分区独立读取，资产、故障、工单与事件支持数据库过滤分页；设备候选跨页搜索，单张工单仍最多100台。`GET /api/v1/incidents/{id}/closure-check` 仅解释当前关闭条件，要求原关闭权限，不改变门禁、状态或操作记录；实际关闭仍独立核对版本和权威事实。
+
+主要业务路径为 `/devices`、`areas`、`monitoring-points`、`topology/context`、`events`、`anomalies`、`incidents`、`workorders`、`audit-records`。内部接口即使具有契约描述，也不能从网关直接调用。历史告警、事件、工单保持原 ID 的受范围过滤只读查询，旧 SSE 明确退役。
 
 已确认草稿的历史引用如因查询范围或业务结果变化而无法复核，页面隐藏引用并提示先核对原工单，保留同一执行回执；确认前仍严格校验证据、revision 和 contentHash。读取仍检查草稿所有者及当前设备/故障权限，重复确认不生成第二笔执行。
 
@@ -114,3 +118,13 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 监控按需启用 `monitoring` profile；基础配置默认关闭追踪导出。候选 Prometheus 使用内部 CA 采集六个 Java 应用，Gateway 通过专用容器内管理端口采集；Agent 不伪装 JVM 指标。可在本地配置 `MS_PROMETHEUS_URL=http://prometheus:9090`、`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces` 后显式启动对应 profile 并重建需更新配置的容器。监控使用候选项目自己的卷，保留原监控数据；应用与可选组件均有资源上限，这些是配置预算，不是实测容量。
 
 保留的 Helm Chart 和旧 Kubernetes 辅助发布脚本属于历史非支持路径。当前七应用及前端的 Kubernetes 部署使用独立的 [Kustomize 清单与发布工具](infra/k8s/README.md)，基础设施保持集群外运行；现有微服务 Compose 部署继续保留。代码交付、隔离运行验收与已有体验环境接管分别记录，所选测试组通过不代表完整云原生验收通过。
+
+## 主管体验统一验证与实测
+
+先完成源码后统一执行验证；浏览器读取基础用例通过 `npm exec -- playwright test --config playwright.reads.config.ts` 使用独立Vite开发服务器，其余业务用例对已启动的隔离环境执行。`playwright.large-scope.config.ts` 需要先准备大范围测试数据，显式设置 `CAPYIOT_LARGE_SCOPE_TESTS=true`；不会默认把测试数据写入体验库。
+
+`measure_supervisor.py` 要求 `capyiot-ms-verify-*` 离线目标和新的本地报告目录，采集0/120/1000设备的API p50/p95、错误、缓存计数和采样窗口内的应用SQL数。只有显式 `--seed` 才写入专属园区的惰性测试资产，测试资产不能接入；不会从开发 `.env` 读取凭据。`frontend/scripts/measure-supervisor.mjs` 分别采集页面完整读取和刷新反馈，要求回环URL、凭据文件和新的 `var/` 报告目录。旧新版串行测量，同一数据与资源，原始失败和无改善结果均保留；页面、接口和生产容量指标分别解释。
+
+`verify_supervisor_redis.py` 仅在命名的离线隔离环境短暂停止Redis，验证读取受控降级、新会话503和既有MQTT持续上报，最后恢复Redis并停止本次模拟器。它不针对体验环境执行，不调用真实模型。
+
+本次迁移为增量索引：设备V17、故障V8、工单V7；不删除业务表，不修改已有迁移checksum。切换前冻结写入、保存五库及原镜像/配置、核对未决操作和位点，再恢复新版。回退应用需保留现有数据并独立核查；已产生新写入时禁止自动把旧数据库备份覆盖回来。Redis缓存可重建，缓存内容不是数据库回退依据。

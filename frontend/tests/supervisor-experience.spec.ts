@@ -101,3 +101,172 @@ test('AC-14: login has no business shell and returns to the protected authorized
   await expect(page).toHaveURL(/events\?deviceId=unknown-device/)
   await expect(page.getByRole('button', { name: /注册|重置密码/ })).toHaveCount(0)
 })
+
+test('AC-02-2: a delayed earlier order response cannot replace the most recently selected detail', async ({
+  page,
+}) => {
+  await login(page)
+  const order = (id: string) => ({
+    workOrderId: id,
+    workOrderNo: 'WO-' + id,
+    title: '维修-' + id,
+    status: 'OPEN',
+    priority: 'P3',
+    sourceType: 'MANUAL',
+    version: 0,
+    deviceItems: [],
+    repairRecords: [],
+    acceptanceRecords: [],
+    statusHistory: [],
+  })
+  const ok = (data: unknown) => ({ json: { code: 'OK', data, traceId: 'fixture' } })
+  let entered!: () => void, release!: () => void
+  const started = new Promise<void>((r) => (entered = r)),
+    gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/v1/workorders?*', (r) =>
+    r.fulfill(ok({ items: [order('a'), order('b')], total: 2, page: 1, size: 20 })),
+  )
+  await page.route('**/api/v1/workorders/a', async (r) => {
+    entered()
+    await gate
+    await r.fulfill(ok(order('a')))
+  })
+  await page.route('**/api/v1/workorders/b', (r) => r.fulfill(ok(order('b'))))
+  await page.goto('/workorders')
+  await page
+    .locator('tbody tr')
+    .filter({ hasText: 'WO-a' })
+    .getByRole('button', { name: '查看与处置' })
+    .click()
+  await started
+  await page
+    .locator('tbody tr')
+    .filter({ hasText: 'WO-b' })
+    .getByRole('button', { name: '查看与处置' })
+    .click()
+  await expect(page.getByRole('dialog')).toContainText('WO-b')
+  const old = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/workorders/a')
+  release()
+  await old
+  await expect(page.getByRole('dialog')).toContainText('WO-b')
+  await expect(page.getByRole('dialog')).not.toContainText('WO-a')
+})
+
+test('AC-08: an active anomaly blocks closing, and a later command conflict preserves the reason and rechecks authority', async ({
+  page,
+}) => {
+  await login(page)
+  const incident = {
+    incidentId: 'closure-fixture',
+    incidentNo: 'INC-CHECK',
+    title: '核查关闭',
+    status: 'OPEN',
+    priority: 'P3',
+    rootCauseStatus: 'UNKNOWN',
+    version: 1,
+    anomalyLinks: [],
+    evidenceReferences: [],
+    workOrders: [],
+  }
+  let mode = 'BLOCKED',
+    writes = 0
+  await page.route('**/api/v1/incidents/closure-fixture', (r) =>
+    r.fulfill({ json: { code: 'OK', data: incident } }),
+  )
+  await page.route('**/api/v1/incidents/closure-fixture/closure-check', (r) =>
+    r.fulfill({
+      json: {
+        code: 'OK',
+        data: {
+          incidentId: incident.incidentId,
+          incidentVersion: 1,
+          checkedAt: new Date().toISOString(),
+          eligible: mode === 'PASS',
+          checks: ['STATE', 'ANOMALIES', 'RESERVATIONS', 'WORKORDERS', 'OBSERVATIONS'].map(
+            (code) => ({
+              code,
+              status: code === 'ANOMALIES' ? mode : 'PASS',
+              reason: code === 'ANOMALIES' && mode !== 'PASS' ? '活动异常尚未恢复' : '已核实',
+              sourceCheckedAt: new Date().toISOString(),
+            }),
+          ),
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/incidents/closure-fixture/close', (r) => {
+    writes++
+    mode = 'BLOCKED'
+    return r.fulfill({
+      status: 409,
+      json: { code: 'VERSION_CONFLICT', message: '出现新观测，需重新核查' },
+    })
+  })
+  await page.goto('/alarms?id=closure-fixture')
+  await page.getByRole('button', { name: '核查并关闭故障' }).click()
+  const confirm = page.getByRole('button', { name: '确认关闭故障', exact: true })
+  await expect(confirm).toBeDisabled()
+  mode = 'UNKNOWN'
+  await page.getByRole('button', { name: '重新核查', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('无法核实')
+  await expect(confirm).toBeDisabled()
+  mode = 'PASS'
+  await page.getByRole('button', { name: '重新核查', exact: true }).click()
+  await expect(confirm).toBeEnabled()
+  await page.getByLabel('关闭依据', { exact: true }).fill('现场核查恢复并独立验收')
+  await confirm.click()
+  await expect(page.getByText('出现新观测，需重新核查')).toBeVisible()
+  await expect(page.getByLabel('关闭依据', { exact: true })).toHaveValue('现场核查恢复并独立验收')
+  await expect(confirm).toBeDisabled()
+  expect(writes).toBe(1)
+})
+
+test('AC-06: event detail failure keeps filters, and recovered payload is escaped and credential fields are hidden', async ({
+  page,
+}) => {
+  await login(page)
+  const event = {
+    eventId: 'event-fixture',
+    deviceId: 'device-fixture',
+    deviceName: '入口摄像机',
+    assetCode: 'IPC-UI',
+    eventType: 'HEARTBEAT',
+    processingStatus: 'APPLIED',
+    receivedAt: new Date().toISOString(),
+    occurredAt: new Date(Date.now() - 1000).toISOString(),
+  }
+  let fail = true
+  await page.route('**/api/v1/events?*', (r) =>
+    r.fulfill({ json: { code: 'OK', data: { items: [event], total: 1, page: 1, size: 20 } } }),
+  )
+  await page.route('**/api/v1/events/event-fixture', (r) =>
+    fail
+      ? r.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '详情暂不可用' } })
+      : r.fulfill({
+          json: {
+            code: 'OK',
+            data: {
+              ...event,
+              payload: {
+                deviceSecret: 'do-not-display-this-secret',
+                nested: { token: 'do-not-display-this-token' },
+                note: '<img src=x onerror=alert(1)>',
+              },
+            },
+          },
+        }),
+  )
+  await page.goto('/events?eventType=HEARTBEAT')
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('详情暂不可用')
+  await expect(page).toHaveURL(/eventType=HEARTBEAT/)
+  fail = false
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('不代表确认故障根因')
+  await dialog.getByText('技术定位信息与原始载荷').click()
+  await expect(dialog).toContainText('<img src=x onerror=alert(1)>')
+  await expect(dialog.locator('img')).toHaveCount(0)
+  await expect(dialog).not.toContainText('do-not-display-this-secret')
+  await expect(dialog).not.toContainText('do-not-display-this-token')
+})

@@ -314,7 +314,11 @@ onBeforeUnmount(() => {
                 }}
               </td>
               <td><ValueBadge :value="d.dataFreshness" /></td>
-              <td><button class="link" @click="run(() => open(d.deviceId))">详情</button></td>
+              <td>
+                <button class="link" @click="open(d.deviceId).catch((e) => (error = e.message))">
+                  详情
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>

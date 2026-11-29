@@ -141,11 +141,14 @@ async function readPeople() {
   if (!selected.value) return
   peopleBusy.value = true
   error.value = ''
+  const readingOrder = selected.value.workOrderId
   try {
-    people.value = await core<typeof people.value>(
+    const result = await core<typeof people.value>(
       '/workorder-assignees?' +
         query({ deviceIds: selected.value.deviceItems.map((d) => d.deviceId).join(',') }),
     )
+    if (selected.value?.workOrderId !== readingOrder) return
+    people.value = result
     assignOpen.value = true
   } catch (e) {
     error.value = (e as Error).message
@@ -201,6 +204,13 @@ onMounted(() =>
 <template>
   <div class="video-page">
     <PageHeader
+      ><button
+        v-if="canCreate"
+        class="primary"
+        :disabled="!!uncertainWorkOrder"
+        @click="creating = true"
+      >
+        创建维修工单</button
       ><RouterLink to="/agent-drafts">审阅 Agent 草稿</RouterLink
       ><button :disabled="busy" @click="run(reload)">刷新</button></PageHeader
     >
@@ -298,7 +308,9 @@ onMounted(() =>
               <td><ValueBadge :value="o.status" /></td>
               <td>{{ o.deviceItems.length }}</td>
               <td>
-                <button class="link" @click="run(() => open(o.workOrderId))">查看与处置</button>
+                <button class="link" @click="open(o.workOrderId).catch((e) => (error = e.message))">
+                  查看与处置
+                </button>
               </td>
             </tr>
             <tr v-if="listing.status.value === 'empty'">
@@ -571,11 +583,6 @@ onMounted(() =>
         <button :disabled="busy || !!uncertainWorkOrder">确认操作</button>
       </form></DetailDrawer
     >
-    <section v-if="canCreate" class="video-panel">
-      <button class="primary" :disabled="!!uncertainWorkOrder" @click="creating = true">
-        创建维修工单
-      </button>
-    </section>
     <DetailDrawer v-if="creating" title="创建维修工单" wide :dirty="true" @close="creating = false"
       ><WorkOrderCreate
         :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined"

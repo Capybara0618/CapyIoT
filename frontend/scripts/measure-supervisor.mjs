@@ -25,6 +25,12 @@ const browser = await chromium.launch({
 })
 const report = {
   variant: process.env.CAPYIOT_MEASUREMENT_VARIANT,
+  startedAt: new Date().toISOString(),
+  browserVersion: browser.version(),
+  method:
+    'v2: wait for required business responses and all requests to settle for 150ms; exclude the fixed stability wait, then observe two rendering frames',
+  firstNavigationPolicy:
+    'First sample per page recorded separately, no forced HTTP cache flush; following 20 samples form the p50/p95',
   viewport: [1440, 950],
   samples: 20,
   cases: [],
@@ -45,19 +51,36 @@ try {
     for (const path of ['/dashboard', '/devices', '/alarms', '/workorders', '/events']) {
       const raw = []
       for (let index = 0; index <= 20; index++) {
+        if (index > 0 || path !== '/dashboard') await page.waitForLoadState('networkidle')
+        const required = {
+          '/dashboard': ['/devices/summary', '/incidents', '/workorders'],
+          '/devices': ['/devices', '/areas'],
+          '/alarms': ['/incidents', '/anomalies'],
+          '/workorders': ['/workorders'],
+          '/events': ['/events'],
+        }[path]
+        const completed = new Set()
+        let lastActivity = performance.now()
         const inflight = new Set(),
           requests = [],
           failures = []
         const begin = (r) => {
           if (r.url().includes('/api/v1/')) {
+            lastActivity = performance.now()
             inflight.add(r)
             requests.push(new URL(r.url()).pathname)
           }
         }
-        const end = (r) => inflight.delete(r)
+        const end = (r) => {
+          if (r.url().includes('/api/v1/')) {
+            lastActivity = performance.now()
+            completed.add(new URL(r.url()).pathname.replace('/api/v1', ''))
+          }
+          inflight.delete(r)
+        }
         const failed = (r) => {
           end(r)
-          failures.push(new URL(r.url()).pathname)
+          failures.push(`${r.failure()?.errorText} ${new URL(r.url()).pathname}`)
         }
         const errors = (r) => {
           if (r.url().includes('/api/v1/') && r.status() >= 400)
@@ -71,14 +94,22 @@ try {
         await page.goto(path)
         await page.locator('.page-header h1').waitFor()
         const deadline = Date.now() + 30000
-        while (inflight.size && Date.now() < deadline) await page.waitForTimeout(10)
-        if (inflight.size) throw new Error('Core page did not finish its requests')
+        while (
+          (inflight.size ||
+            required.some((p) => !completed.has(p)) ||
+            performance.now() - lastActivity < 150) &&
+          Date.now() < deadline
+        )
+          await page.waitForTimeout(10)
+        if (inflight.size || required.some((p) => !completed.has(p)))
+          throw new Error('Core page did not finish its requests')
         await page.evaluate(
           () =>
             new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
         )
         raw.push({
-          ms: Math.round((performance.now() - start) * 1000) / 1000,
+          ms: Math.round((performance.now() - start - 150) * 1000) / 1000,
+          stabilityWaitExcludedMs: 150,
           apiRequests: requests.length,
           failures,
           cold: index === 0,
@@ -130,6 +161,7 @@ try {
     })
     await context.close()
   }
+  report.finishedAt = new Date().toISOString()
 } finally {
   writeFileSync(resolve(destination, 'browser.json'), JSON.stringify(report, null, 2))
   await browser.close()
