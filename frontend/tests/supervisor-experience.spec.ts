@@ -63,7 +63,7 @@ test('AC-13: audit uses exact scoped reads and never requests administrative ide
   await login(page)
   const users: string[] = []
   page.on('request', (r) => {
-    if (/\/api\/v1\/users(?:[?\/]|$)/.test(r.url())) users.push(r.url())
+    if (/\/api\/v1\/users(?:[?/]|$)/.test(r.url())) users.push(r.url())
   })
   await page.goto('/operation-records')
   await expect(page.getByRole('heading', { name: '操作记录', exact: true })).toBeVisible()

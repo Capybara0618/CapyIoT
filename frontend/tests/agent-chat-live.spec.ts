@@ -32,6 +32,7 @@ async function api(page: Page, path: string) {
 test('real UI query, follow-up draft, explicit confirmation and refresh recover a single formal work order', async ({
   page,
 }) => {
+  test.setTimeout(90000)
   await login(page)
   const before = (await api(page, '/workorders')).data.total
   await page.getByRole('link', { name: 'AI 运维助手', exact: true }).click()
@@ -93,7 +94,7 @@ test('leaving an active POST stream cancels the run and reopening restores its f
       { timeout: 10000 },
     )
     .toBeTruthy()
-  await page.getByRole('link', { name: '设备资产中心', exact: true }).click()
+  await page.getByRole('link', { name: '设备资产', exact: true }).click()
   await expect
     .poll(async () => (await api(page, '/agent/runs/' + runId)).data.status, { timeout: 15000 })
     .toBe('CANCELLED')

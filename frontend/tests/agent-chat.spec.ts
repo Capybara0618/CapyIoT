@@ -176,6 +176,7 @@ test('chat consumes POST SSE, renders referenced facts and restores history with
   await page.getByLabel('运维问题', { exact: true }).fill('核查入口摄像机')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await expect(page.getByText('入口摄像机当前离线', { exact: true })).toBeVisible()
+  await page.getByText('来源证据 · 1', { exact: true }).click()
   await expect(page.getByRole('link', { name: '查看关联拓扑' })).toHaveAttribute(
     'href',
     '/topology?deviceId=ipc-one',

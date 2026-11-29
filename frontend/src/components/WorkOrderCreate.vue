@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import DevicePicker from './DevicePicker.vue'
 import { command, core, uncertainWorkOrder, type Device, type Incident } from '../video'
 const props = defineProps<{ incidentId?: string }>()
-const emit = defineEmits<{ created: [id: string] }>()
+const emit = defineEmits<{ created: [id: string]; pending: [] }>()
 const step = ref(1),
   selectedIds = ref<string[]>([]),
   mainId = ref(''),
@@ -62,6 +62,7 @@ async function submit() {
     emit('created', result.workOrderId)
   } catch (e) {
     error.value = (e as Error).message
+    if (uncertainWorkOrder.value) emit('pending')
   } finally {
     busy.value = false
   }

@@ -9,13 +9,13 @@ const emit = defineEmits<{ decide: [action: 'confirm' | 'reject', reason?: strin
 const reviewed = ref(false),
   reason = ref('')
 watch(
-  () => [
-    props.draft.draftId,
-    props.draft.revision,
-    props.draft.contentHash,
-    props.draft.evidenceStatus,
-    props.canConfirm,
-    props.draft.expiresAt,
+  [
+    () => props.draft.draftId,
+    () => props.draft.revision,
+    () => props.draft.contentHash,
+    () => props.draft.evidenceStatus,
+    () => props.canConfirm,
+    () => props.draft.expiresAt,
   ],
   () => {
     reviewed.value = false

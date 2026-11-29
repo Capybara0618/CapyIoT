@@ -90,9 +90,7 @@ test('new assets expose a one-time credential and remain unknown until real inpu
   const code = 'UI-IPC-' + Date.now()
   await page.goto('/devices')
   await page.getByRole('button', { name: '登记设备', exact: true }).click()
-  const registration = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: '登记设备' }) })
+  const registration = page.getByRole('dialog', { name: '登记设备', exact: true })
   await registration.getByLabel('资产编号', { exact: true }).fill(code)
   await registration.getByLabel('设备名称', { exact: true }).fill(code)
   const area = registration.getByLabel('安装区域', { exact: true })

@@ -568,11 +568,14 @@ onMounted(() =>
       </form></DetailDrawer
     >
     <section v-if="canCreate" class="video-panel">
-      <button class="primary" @click="creating = true">创建维修工单</button>
+      <button class="primary" :disabled="!!uncertainWorkOrder" @click="creating = true">
+        创建维修工单
+      </button>
     </section>
     <DetailDrawer v-if="creating" title="创建维修工单" wide :dirty="true" @close="creating = false"
       ><WorkOrderCreate
         :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined"
+        @pending="creating = false"
         @created="
           async (id) => {
             creating = false
