@@ -93,7 +93,7 @@ test('new assets expose a one-time credential and remain unknown until real inpu
   const registration = page.getByRole('dialog', { name: '登记设备', exact: true })
   await registration.getByLabel('资产编号', { exact: true }).fill(code)
   await registration.getByLabel('设备名称', { exact: true }).fill(code)
-  const area = registration.getByLabel('安装区域', { exact: true })
+  const area = registration.getByRole('combobox', { name: '安装区域', exact: true })
   const option = await area.locator('option').nth(1).getAttribute('value')
   expect(option).toBeTruthy()
   await area.selectOption(option!)

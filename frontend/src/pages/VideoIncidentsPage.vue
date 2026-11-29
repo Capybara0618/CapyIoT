@@ -24,9 +24,9 @@ import { usePageQuery } from '../composables/usePageQuery'
 import { formatTime } from '../domain'
 const route = useRoute(),
   url = usePageQuery(),
-  view = ref('incidents'),
+  view = ref(route.query.view === 'anomalies' ? 'anomalies' : 'incidents'),
   page = ref(url.page.value),
-  anomalyPage = ref(1)
+  anomalyPage = ref(Math.max(1, Number(route.query.anomalyPage) || 1))
 const canReview = allowed('incident.review'),
   canPriority = allowed('incident.priority.change'),
   canDismiss = allowed('anomaly.dismiss'),
@@ -37,13 +37,13 @@ const filters = reactive({
   priority: String(route.query.priority ?? ''),
   areaId: String(route.query.areaId ?? ''),
   deviceId: String(route.query.deviceId ?? ''),
-  from: '',
-  to: '',
+  from: String(route.query.from ?? ''),
+  to: String(route.query.to ?? ''),
 })
 const areaOptions = ref<{ areaId: string; name: string }[]>([])
-const anomalyType = ref(''),
-  severity = ref('')
-const anomalyStatus = ref('ACTIVE'),
+const anomalyType = ref(String(route.query.anomalyType ?? '')),
+  severity = ref(String(route.query.severity ?? ''))
+const anomalyStatus = ref(String(route.query.anomalyStatus ?? 'ACTIVE')),
   selected = ref<Incident | null>(null),
   anomaly = ref<Anomaly | null>(null),
   checked = ref<string[]>([]),
@@ -101,6 +101,22 @@ async function run(task: () => Promise<void>) {
   } finally {
     busy.value = false
   }
+}
+async function reloadAnomalies(next = anomalyPage.value) {
+  anomalyPage.value = next
+  await url.update({
+    ...filters,
+    view: 'anomalies',
+    anomalyType: anomalyType.value,
+    severity: severity.value,
+    anomalyStatus: anomalyStatus.value,
+    anomalyPage: next,
+  })
+  await anomalies.refresh()
+}
+async function changeView(value: string) {
+  view.value = value
+  await url.update({ view: value })
 }
 async function reload(next = page.value) {
   page.value = next
@@ -206,9 +222,9 @@ onMounted(
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <div class="video-actions">
-      <button :class="{ primary: view === 'incidents' }" @click="view = 'incidents'">
+      <button :class="{ primary: view === 'incidents' }" @click="changeView('incidents')">
         故障待办</button
-      ><button :class="{ primary: view === 'anomalies' }" @click="view = 'anomalies'">
+      ><button :class="{ primary: view === 'anomalies' }" @click="changeView('anomalies')">
         活动异常
       </button>
     </div>
@@ -293,16 +309,7 @@ onMounted(
     <section v-else class="video-panel">
       <h2>设备活动异常</h2>
       <div class="video-toolbar">
-        <select
-          v-model="anomalyStatus"
-          aria-label="异常状态"
-          @change="
-            () => {
-              anomalyPage = 1
-              anomalies.refresh(true)
-            }
-          "
-        >
+        <select v-model="anomalyStatus" aria-label="异常状态" @change="reloadAnomalies(1)">
           <option v-for="s in ['ACTIVE', 'RECOVERED', 'DISMISSED']" :key="s" :value="s">
             {{ label(s) }}
           </option></select
@@ -331,12 +338,7 @@ onMounted(
           aria-label="异常起始"
           type="datetime-local"
         /><input v-model="filters.to" aria-label="异常截止" type="datetime-local" /><button
-          @click="
-            () => {
-              anomalyPage = 1
-              anomalies.refresh(true)
-            }
-          "
+          @click="reloadAnomalies(1)"
         >
           查询异常</button
         ><button v-if="canReview" :disabled="!checked.length" @click="chooseAction('group')">
@@ -390,24 +392,11 @@ onMounted(
       </table>
       <div class="video-pager">
         <span>共 {{ anomalies.data.value?.total ?? '—' }} 项</span
-        ><button
-          :disabled="anomalyPage <= 1"
-          @click="
-            () => {
-              anomalyPage--
-              anomalies.refresh(true)
-            }
-          "
-        >
+        ><button :disabled="anomalyPage <= 1" @click="reloadAnomalies(anomalyPage - 1)">
           上一页异常</button
         ><button
           :disabled="!anomalies.data.value || anomalyPage * 20 >= anomalies.data.value.total"
-          @click="
-            () => {
-              anomalyPage++
-              anomalies.refresh(true)
-            }
-          "
+          @click="reloadAnomalies(anomalyPage + 1)"
         >
           下一页异常
         </button>

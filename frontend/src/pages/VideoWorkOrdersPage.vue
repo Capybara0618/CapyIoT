@@ -39,7 +39,11 @@ const url = usePageQuery(),
   peopleBusy = ref(false),
   reasonName = ref(''),
   reason = ref('')
-const filters = reactive({ priority: String(route.query.priority ?? ''), from: '', to: '' })
+const filters = reactive({
+  priority: String(route.query.priority ?? ''),
+  from: String(route.query.from ?? ''),
+  to: String(route.query.to ?? ''),
+})
 const status = ref(String(route.query.status ?? '')),
   error = ref(''),
   busy = ref(false)
@@ -112,7 +116,7 @@ const listing = useScopedRead(
   (r) => !r.items.length,
 )
 async function reload() {
-  await url.update({ status: status.value, priority: filters.priority, page: rows.value.page })
+  await url.update({ status: status.value, ...filters, page: rows.value.page })
   await listing.refresh()
   if (listing.data.value) rows.value = listing.data.value
 }

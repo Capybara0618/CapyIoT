@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import ReadState from '../components/ReadState.vue'
+import ReadPager from '../components/ReadPager.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
 import {
   allowed,
@@ -69,17 +70,25 @@ const list = useScopedRead(
     }),
   (r) => !r.items.length,
 )
+const tabPages = reactive({ history: 1, faults: 1, maintenance: 1 })
 const history = useScopedRead(
   (signal) =>
     scopedSnapshot<
       Page<{ stateDimension: string; oldValue: string; newValue: string; receivedAt: string }>
-    >('/devices/' + selected.value!.deviceId + '/status-history?size=20', { signal }),
+    >(
+      '/devices/' +
+        selected.value!.deviceId +
+        '/status-history?' +
+        query({ size: 20, page: tabPages.history }),
+      { signal },
+    ),
   (r) => !r.items.length,
 )
 const faults = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Incident>>(
-      '/incidents?' + query({ deviceId: selected.value!.deviceId, size: 20 }),
+      '/incidents?' +
+        query({ deviceId: selected.value!.deviceId, size: 20, page: tabPages.faults }),
       { signal },
     ),
   (r) => !r.items.length,
@@ -87,7 +96,10 @@ const faults = useScopedRead(
 const maintenance = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Order>>(
-      '/devices/' + selected.value!.deviceId + '/maintenance-history?size=20',
+      '/devices/' +
+        selected.value!.deviceId +
+        '/maintenance-history?' +
+        query({ size: 20, page: tabPages.maintenance }),
       { signal },
     ),
   (r) => !r.items.length,
@@ -136,6 +148,10 @@ function close() {
   rotationReason.value = ''
   void url.update({ id: null })
 }
+async function readTabPage(value: 'history' | 'faults' | 'maintenance', page: number) {
+  tabPages[value] = page
+  await readTab(value)
+}
 async function readTab(value: string) {
   tab.value = value
   if (value === 'history') await history.refresh(true)
@@ -154,11 +170,16 @@ async function register() {
         poeOutput: create.deviceType === 'SWITCH' && create.poeOutput,
       },
     })
-    secret.value = r.deviceSecret ?? ''
+    const returnedSecret = r.deviceSecret ?? ''
     secretId.value = r.device.deviceId
     registration.value = false
-    await reload(1)
-    await open(r.device.deviceId)
+    try {
+      await reload(1)
+      await open(r.device.deviceId)
+    } finally {
+      await nextTick()
+      secret.value = returnedSecret
+    }
   })
 }
 async function save() {
@@ -386,6 +407,12 @@ onBeforeUnmount(() => {
           {{ h.stateDimension }}：{{ label(h.oldValue) }} → {{ label(h.newValue)
           }}<small>{{ formatTime(h.receivedAt) }}</small>
         </div>
+        <ReadPager
+          :page="tabPages.history"
+          :total="history.data.value?.total ?? 0"
+          :loading="history.loading.value"
+          @change="readTabPage('history', $event)"
+        />
       </section>
       <section v-if="tab === 'faults'">
         <ReadState
@@ -399,6 +426,12 @@ onBeforeUnmount(() => {
           >
           {{ label(f.status) }}
         </p>
+        <ReadPager
+          :page="tabPages.faults"
+          :total="faults.data.value?.total ?? 0"
+          :loading="faults.loading.value"
+          @change="readTabPage('faults', $event)"
+        />
       </section>
       <section v-if="tab === 'maintenance'">
         <ReadState
@@ -412,6 +445,12 @@ onBeforeUnmount(() => {
           >
           {{ label(o.status) }}
         </p>
+        <ReadPager
+          :page="tabPages.maintenance"
+          :total="maintenance.data.value?.total ?? 0"
+          :loading="maintenance.loading.value"
+          @change="readTabPage('maintenance', $event)"
+        />
       </section>
     </DetailDrawer>
     <DetailDrawer
@@ -420,7 +459,8 @@ onBeforeUnmount(() => {
       wide
       :dirty="!!create.assetCode"
       @close="registration = false"
-      ><p class="video-notice">
+      ><p v-if="error" class="video-error" role="alert">{{ error }}</p>
+      <p class="video-notice">
         填写资料 → 保存一次性密钥 → 投用 →
         建立关系并核查实际上报。登记成功不代表已连接，初始状态为未知。
       </p>
