@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import DevicePicker from '../components/DevicePicker.vue'
+import WorkOrderCreate from '../components/WorkOrderCreate.vue'
+import DetailDrawer from '../components/DetailDrawer.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import {
@@ -15,8 +16,6 @@ import {
   loadMe,
   me,
   query,
-  type Device,
-  type Incident,
   type Order,
   type Page,
 } from '../video'
@@ -28,23 +27,11 @@ const route = useRoute(),
   canReopen = allowed('workorder.reopen')
 const rows = ref<Page<Order>>({ items: [], total: 0, page: 1, size: 20 }),
   selected = ref<Order | null>(null)
-const devices = ref<Device[]>([]),
-  people = ref<{ userId: string; displayName: string; roleCode: string }[]>([]),
-  incident = ref<Incident | null>(null)
+const creating = ref(false)
+const people = ref<{ userId: string; displayName: string; roleCode: string }[]>([])
 const status = ref(''),
   error = ref(''),
-  busy = ref(false),
-  selectedIds = ref<string[]>([]),
-  mainId = ref('')
-const create = reactive({
-  title: '',
-  description: '',
-  expectedResult: '',
-  workCategory: '设备维修',
-  priority: 'P3',
-  priorityReason: '',
-  dueAt: '',
-})
+  busy = ref(false)
 const assign = reactive({ assignedRepairerId: '', designatedAcceptorId: '', reason: '' }),
   repair = reactive({ recordType: 'DIAGNOSIS', content: '' })
 const completion = ref(''),
@@ -121,27 +108,6 @@ async function open(id: string) {
         query({ deviceIds: o.deviceItems.map((d) => d.deviceId).join(',') }),
     )
 }
-async function createOrder() {
-  if (!selectedIds.value.includes(mainId.value)) {
-    error.value = '请从维修设备中指定一台主设备'
-    return
-  }
-  await run(async () => {
-    const result = await command<{ workOrderId: string }>('/workorders', {
-      ...create,
-      dueAt: create.dueAt ? new Date(create.dueAt).toISOString() : null,
-      sourceType: incident.value ? 'INCIDENT' : 'MANUAL',
-      incidentId: incident.value?.incidentId ?? null,
-      deviceItems: selectedIds.value.map((id) => ({
-        deviceId: id,
-        deviceRole: id === mainId.value ? 'MAIN' : 'RELATED',
-        issueDescription: create.description,
-      })),
-    })
-    await reload()
-    await open(result.workOrderId)
-  })
-}
 async function act(action: string, body: object = {}) {
   const o = selected.value
   if (!o) return
@@ -172,14 +138,7 @@ onMounted(() =>
   run(async () => {
     await loadMe()
     await reload()
-    if (route.query.incidentId) {
-      incident.value = await core<Incident>('/incidents/' + String(route.query.incidentId))
-      selectedIds.value = [...new Set(incident.value.anomalyLinks?.map((a) => a.deviceId) ?? [])]
-      mainId.value = incident.value.candidateRootDeviceId ?? selectedIds.value[0] ?? ''
-      create.title = incident.value.title
-      create.description = '核查并处置关联故障：' + incident.value.incidentNo
-      create.priority = incident.value.priority
-    }
+    if (route.query.incidentId) creating.value=true
     if (route.query.id) await open(String(route.query.id))
   }),
 )
@@ -496,53 +455,7 @@ onMounted(() =>
         </div>
       </details>
     </section>
-    <details v-if="canCreate" class="video-panel" :open="!!incident">
-      <summary>
-        {{ incident ? '基于故障 ' + incident.incidentNo + ' 创建维修工单' : '新建独立维修工单' }}
-      </summary>
-      <form class="video-form" @submit.prevent="createOrder">
-        <div class="video-grid">
-          <label>标题<input v-model="create.title" required maxlength="160" /></label
-          ><label>预期完成时间<input v-model="create.dueAt" type="datetime-local" /></label
-          ><label
-            >问题描述<textarea
-              v-model="create.description"
-              required
-              maxlength="4000"
-            ></textarea></label
-          ><label
-            >预期结果<textarea
-              v-model="create.expectedResult"
-              required
-              maxlength="2000"
-            ></textarea></label
-          ><label
-            >优先级<select v-model="create.priority">
-              <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p" :value="p">{{ p }}</option>
-            </select></label
-          ><label v-if="incident && create.priority !== incident.priority"
-            >覆盖故障优先级的原因<textarea
-              v-model="create.priorityReason"
-              required
-              maxlength="1000"
-            ></textarea></label
-          ><label
-            >维修设备<DevicePicker v-model="selectedIds" multiple label="维修设备" @resolved="devices = $event" /></label
-          ><label
-            >其中的主设备<select v-model="mainId" required>
-              <option value="">请选择</option>
-              <option
-                v-for="d in devices.filter((d) => selectedIds.includes(d.deviceId))"
-                :key="d.deviceId"
-                :value="d.deviceId"
-              >
-                {{ d.name }}
-              </option>
-            </select></label
-          >
-        </div>
-        <button class="primary" :disabled="busy || !!uncertainWorkOrder">确认创建正式工单</button>
-      </form>
-    </details>
+    <section v-if="canCreate" class="video-panel"><button class="primary" @click="creating=true">创建维修工单</button></section>
+    <DetailDrawer v-if="creating" title="创建维修工单" wide :dirty="true" @close="creating=false"><WorkOrderCreate :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined" @created="async(id)=>{creating=false;await open(id);await reload()}" /></DetailDrawer>
   </div>
 </template>
