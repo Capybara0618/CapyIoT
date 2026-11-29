@@ -104,6 +104,19 @@ test('new assets expose a one-time credential and remain unknown until real inpu
       .locator('.secret')
       .evaluate((el) => /^[A-Za-z0-9_-]{30,}$/.test(el.textContent?.trim() ?? '')),
   ).toBe(true)
+  expect(
+    await page.evaluate(() => {
+      const secret = document.querySelector('.secret')?.textContent?.trim() ?? ''
+      return (
+        !!secret &&
+        !JSON.stringify({
+          url: location.href,
+          session: { ...sessionStorage },
+          local: { ...localStorage },
+        }).includes(secret)
+      )
+    }),
+  ).toBe(true)
   await page.getByRole('button', { name: '已保存，隐藏密钥' }).click()
   await expect(page.locator('.secret')).toHaveCount(0)
   await page.getByRole('dialog').getByRole('button', { name: '关闭详情' }).click()

@@ -270,3 +270,79 @@ test('AC-06: event detail failure keeps filters, and recovered payload is escape
   await expect(dialog).not.toContainText('do-not-display-this-secret')
   await expect(dialog).not.toContainText('do-not-display-this-token')
 })
+
+test('AC-09-2: incident priority override needs a reason and local due time reaches validation as UTC', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: process.env.CAPYIOT_BASE_URL ?? 'http://127.0.0.1:8088',
+    timezoneId: 'Asia/Shanghai',
+  })
+  const page = await context.newPage()
+  try {
+    await login(page)
+    await page.route('**/api/v1/incidents/timezone-incident', (r) =>
+      r.fulfill({
+        json: {
+          code: 'OK',
+          data: {
+            incidentId: 'timezone-incident',
+            incidentNo: 'INC-TZ',
+            title: '设备核查',
+            priority: 'P2',
+            status: 'OPEN',
+            anomalyLinks: [{ deviceId: 'timezone-device' }],
+          },
+        },
+      }),
+    )
+    await page.route('**/api/v1/devices/timezone-device', (r) =>
+      r.fulfill({
+        json: {
+          code: 'OK',
+          data: {
+            deviceId: 'timezone-device',
+            assetCode: 'IPC-TZ',
+            name: '时区核查设备',
+            assetStatus: 'IN_SERVICE',
+          },
+        },
+      }),
+    )
+    let validated: Record<string, unknown> | undefined
+    await page.route('**/api/v1/workorders/validate', async (r) => {
+      validated = r.request().postDataJSON()
+      await r.fulfill({
+        status: 400,
+        json: { code: 'VALIDATION_FIXTURE_STOP', message: '离线校验到此停止，未创建工单' },
+      })
+    })
+    await page.goto('/workorders?incidentId=timezone-incident')
+    await page
+      .getByRole('combobox', { name: '主设备', exact: true })
+      .selectOption('timezone-device')
+    await page.getByRole('button', { name: '填写维修要求' }).click()
+    await page.getByLabel('预期结果', { exact: true }).fill('按设备事实核查')
+    await page.getByRole('combobox', { name: '优先级', exact: true }).selectOption('P1')
+    const reason = page.getByLabel('覆盖故障优先级的原因', { exact: true })
+    await expect(reason).toHaveAttribute('required', '')
+    await page.getByRole('button', { name: '核对最终内容' }).click()
+    await expect(reason).toBeVisible()
+    await reason.fill('现场影响范围扩大，人工确认提级')
+    await page.getByLabel('计划完成时间（可选）', { exact: true }).fill('2026-12-01T10:30')
+    await page.getByRole('button', { name: '核对最终内容' }).click()
+    await page.getByRole('button', { name: '确认创建正式工单' }).click()
+    await expect(page.getByRole('dialog').getByRole('alert')).toContainText('未创建工单')
+    expect(validated?.dueAt).toBe('2026-12-01T02:30:00.000Z')
+    expect(validated?.priorityReason).toBe('现场影响范围扩大，人工确认提级')
+    expect(validated?.deviceItems).toEqual([
+      {
+        deviceId: 'timezone-device',
+        deviceRole: 'MAIN',
+        issueDescription: '核查并处置关联故障：INC-TZ',
+      },
+    ])
+  } finally {
+    await context.close()
+  }
+})

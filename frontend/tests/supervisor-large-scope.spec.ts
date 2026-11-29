@@ -45,6 +45,11 @@ test('AC-03/05/09: the 101st device is searchable as an asset, topology center a
   await page.getByLabel('维修设备搜索').fill('UE-120-0100')
   await page.getByRole('button', { name: '查询候选', exact: true }).click()
   await page.getByRole('button', { name: /UE-120-0100 · UE-120-0100/ }).click()
+  await page.getByRole('button', { name: '移除设备 UE-120-0100' }).click()
+  await expect(
+    page.getByRole('combobox', { name: '主设备', exact: true }).locator('option'),
+  ).toHaveCount(1)
+  await page.getByRole('button', { name: /UE-120-0100 · UE-120-0100/ }).click()
   await page.getByRole('button', { name: '填写维修要求' }).click()
   await expect(page.getByRole('alert')).toContainText('明确指定一台主设备')
   await page.getByRole('combobox', { name: '主设备', exact: true }).selectOption('UE-120-0100')
