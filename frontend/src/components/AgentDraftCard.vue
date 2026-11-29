@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AgentDraftReview from './AgentDraftReview.vue'
 import { type AgentDraft, loadDraft, decideDraft } from '../agentDrafts'
 import { allowed } from '../video'
+import { sessionVersion } from '../readContext'
 const props = defineProps<{ draftId: string }>()
 const emit = defineEmits<{ updated: [draft: AgentDraft] }>()
 const draft = ref<AgentDraft | null>(null),
@@ -13,6 +14,12 @@ const canConfirm = computed(
   () => allowed('agent.draft.confirm').value && allowed('workorder.create').value,
 )
 const keys = new Map<string, string>()
+const owner = Symbol('draft-card')
+function settled(event: Event) {
+  const detail = (event as CustomEvent<{ draftId: string; owner: symbol }>).detail
+  if (detail?.draftId === props.draftId && detail.owner !== owner) void refresh()
+}
+window.addEventListener('capyiot:draft-decision-settled', settled)
 let generation = 0,
   attempts = 0,
   poll: ReturnType<typeof setTimeout> | undefined,
@@ -47,6 +54,7 @@ async function refresh() {
 }
 async function decide(action: 'confirm' | 'reject', reason?: string) {
   if (busy.value || !draft.value) return
+  const session = sessionVersion()
   const reviewed = draft.value,
     key = reviewed.draftId + ':' + reviewed.revision + ':' + action,
     current = ++generation
@@ -69,6 +77,14 @@ async function decide(action: 'confirm' | 'reject', reason?: string) {
   } finally {
     busy.value = false
     attempts = 0
+    // A focus/permission recheck can replace this card while the durable command finishes.
+    // Let its replacement read the same draft receipt; never submit a second command.
+    if (session === sessionVersion())
+      window.dispatchEvent(
+        new CustomEvent('capyiot:draft-decision-settled', {
+          detail: { draftId: reviewed.draftId, owner },
+        }),
+      )
     if (current === generation && !error.value) void refresh()
   }
 }
@@ -84,6 +100,7 @@ watch(
   { immediate: true },
 )
 onBeforeUnmount(() => {
+  window.removeEventListener('capyiot:draft-decision-settled', settled)
   ++generation
   reading?.abort()
   clearTimeout(poll)

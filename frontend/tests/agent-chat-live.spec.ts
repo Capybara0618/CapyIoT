@@ -59,6 +59,16 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
   expect((await api(page, '/workorders')).data.total).toBe(before)
   await expect(card.getByRole('button', { name: '确认创建正式工单', exact: true })).toBeDisabled()
   await card.getByRole('checkbox').check()
+  // Recreate the card during its original confirmation request, as a focus recheck can do.
+  await page.route('**/api/v1/agent/drafts/*/confirm', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/\/confirm$/, '')
+    const reread = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === path && r.request().method() === 'GET',
+    )
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await reread
+    await route.continue()
+  })
   await card.getByRole('button', { name: '确认创建正式工单', exact: true }).click()
   await expect(card.getByRole('link', { name: /查看正式工单 WO-/ })).toBeVisible({ timeout: 20000 })
   expect((await api(page, '/workorders')).data.total).toBe(before + 1)

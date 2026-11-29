@@ -32,6 +32,7 @@ async function waitCommand(page: Page, path: string, act: () => Promise<unknown>
   await act()
   const result = await response
   expect(result.ok(), await result.text()).toBe(true)
+  await page.waitForLoadState('networkidle')
   return (await result.json()).data
 }
 
@@ -65,8 +66,8 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   const dialog = supervisor.getByRole('dialog')
   await expect(dialog).toContainText(title)
   await dialog.getByRole('button', { name: '安排 / 改派维修与验收人员' }).click()
-  await dialog.getByLabel('维修人', { exact: true }).selectOption({ index: 1 })
-  await dialog.getByLabel('独立验收人', { exact: true }).selectOption({ index: 1 })
+  await dialog.getByRole('combobox', { name: '维修人', exact: true }).selectOption({ index: 1 })
+  await dialog.getByRole('combobox', { name: '独立验收人', exact: true }).selectOption({ index: 1 })
   await waitCommand(supervisor, `/workorders/${id}/assign`, () =>
     dialog.getByRole('button', { name: '指派任务', exact: true }).click(),
   )

@@ -15,6 +15,33 @@ function close() {
   if (props.dirty) leaving.value = true
   else emit('close')
 }
+function keepFocus(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || !dialog.value) return
+  const nodes = Array.from(
+    dialog.value.querySelectorAll<HTMLElement>(
+      'a[href],button,input,select,textarea,summary,[tabindex]',
+    ),
+  ).filter(
+    (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled') && el.getClientRects().length > 0,
+  )
+  const first = nodes[0],
+    last = nodes.at(-1)
+  if (!first || !last) {
+    event.preventDefault()
+    dialog.value.focus()
+    return
+  }
+  if (
+    !dialog.value.contains(document.activeElement) ||
+    (!event.shiftKey && document.activeElement === last)
+  ) {
+    event.preventDefault()
+    first.focus()
+  } else if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  }
+}
 onMounted(() => {
   origin = document.activeElement as HTMLElement
   dialog.value?.showModal()
@@ -57,6 +84,7 @@ watch(
       :class="{ wide }"
       :aria-labelledby="titleId"
       @cancel.prevent="close"
+      @keydown="keepFocus"
     >
       <header>
         <h2 :id="titleId">{{ title }}</h2>
