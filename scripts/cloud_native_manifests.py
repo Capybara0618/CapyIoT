@@ -10,8 +10,8 @@ from microservices_common import APPS
 PORTS = dict(zip(APPS, (8087, 8082, 8083, 8084, 8080, 8081, 8086)))
 DATABASES = {"platform-service": ("platform", "PLATFORM", "4"),
              "device-service": ("device", "DEVICE", "16"),
-             "alarm-service": ("alarm", "FAULT", "7"),
-             "workflow-service": ("workflow", "WORKFLOW", "6")}
+             "alarm-service": ("alarm", "FAULT", "8"),
+             "workflow-service": ("workflow", "WORKFLOW", "7")}
 
 
 def files_for(service):
@@ -24,6 +24,8 @@ def files_for(service):
     if service == "platform-service":
         files.update({"demo-admin-password-hash": "secrets/demo-admin-password-hash",
                       "demo-operator-password-hash": "secrets/demo-operator-password-hash"})
+    if service in {"device-service", "gateway"}:
+        files["redis-password"] = "secrets/redis-password"
     if service == "device-service":
         files.update({"device-keys.json": "keys/device-keys.json", "emqx-api-key": "secrets/emqx-api-key",
                       "emqx-api-secret": "secrets/emqx-api-secret"})
@@ -71,6 +73,8 @@ def configuration(service, *, active=False, fresh=False, model=None):
             env[fingerprint + "_RUNTIME_ENABLED"] = enabled
         else:
             env["PLATFORM_BOOTSTRAP_ENABLED"] = "true" if fresh and not active else "false"
+    if service in {"device-service", "gateway"}:
+        env.update(REDIS_HOST="redis", READ_CACHE_ENABLED="true", SESSION_RATE_LIMIT_DISTRIBUTED="true")
     if service == "device-service":
         env.update(DEVICE_KEY_FILE="/run/secrets/device-keys.json", EMQX_MANAGEMENT_URL="http://emqx:18083")
     if service == "gateway":

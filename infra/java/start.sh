@@ -28,6 +28,7 @@ load_secret SERVER_SSL_KEY_STORE_PASSWORD tls-password
 load_secret SESSION_PROXY_KEY session-proxy-key
 load_secret EMQX_API_KEY emqx-api-key
 load_secret EMQX_API_SECRET emqx-api-secret
+load_secret REDIS_PASSWORD redis-password
 load_secret DEMO_ADMIN_PASSWORD_HASH demo-admin-password-hash
 load_secret DEMO_OPERATOR_PASSWORD_HASH demo-operator-password-hash
 

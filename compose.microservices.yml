@@ -38,24 +38,19 @@ services:
       target: agent-db-password
   redis:
     image: redis:7.4.8-alpine
-    profiles:
-    - legacy-redis
-    command:
-    - redis-server
-    - --appendonly
-    - 'yes'
+    entrypoint: [/bin/sh, /opt/capyiot/start.sh]
     volumes:
     - redis-data:/data
+    - ./infra/redis/start.sh:/opt/capyiot/start.sh:ro
+    secrets:
+    - source: redis-password
+      target: redis-password
     healthcheck:
-      test:
-      - CMD
-      - redis-cli
-      - ping
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli ping | grep -qx PONG']
       interval: 5s
       timeout: 3s
       retries: 20
-    networks:
-    - internal
+    networks: [internal]
     mem_limit: 128m
     cpus: 1.0
   kafka:
@@ -234,6 +229,9 @@ services:
       args:
         SERVICE: device-service
     environment:
+      REDIS_HOST: redis
+      READ_CACHE_ENABLED: ${READ_CACHE_ENABLED:-true}
+      SESSION_RATE_LIMIT_DISTRIBUTED: ${SESSION_RATE_LIMIT_DISTRIBUTED:-true}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
       LOGGING_PATTERN_CORRELATION: '[trace=%X{trace_id} span=%X{span_id}] '
@@ -263,6 +261,8 @@ services:
       DEVICE_KEY_FILE: /run/secrets/device-keys.json
       EMQX_MANAGEMENT_URL: http://emqx:18083
     secrets:
+    - source: redis-password
+      target: redis-password
     - *id001
     - source: device-service-tls
       target: server.p12
@@ -470,6 +470,9 @@ services:
       args:
         SERVICE: gateway
     environment:
+      REDIS_HOST: redis
+      READ_CACHE_ENABLED: ${READ_CACHE_ENABLED:-true}
+      SESSION_RATE_LIMIT_DISTRIBUTED: ${SESSION_RATE_LIMIT_DISTRIBUTED:-true}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
       SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 30s
       LOGGING_PATTERN_CORRELATION: '[trace=%X{trace_id} span=%X{span_id}] '
@@ -494,6 +497,8 @@ services:
       PROMETHEUS_URL: ${MS_PROMETHEUS_URL:-}
       MANAGEMENT_SERVER_SSL_ENABLED: 'false'
     secrets:
+    - source: redis-password
+      target: redis-password
     - *id001
     - source: gateway-tls
       target: server.p12
@@ -817,6 +822,8 @@ volumes:
   grafana-data:
     name: ${MS_PROJECT:?}_grafana-data
 secrets:
+  redis-password:
+    file: ${MS_BUNDLE:?Select an initialized private bundle}/secrets/redis-password
   internal-ca:
     file: ${MS_BUNDLE:?Select an initialized private bundle}/pki/ca.pem
   mysql-root:

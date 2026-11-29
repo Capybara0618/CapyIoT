@@ -87,6 +87,7 @@ def prepare(args):
         "ingestionClientId": "capyiot-ingestion-cn-verify-1",
         "deviceFile": (bundle / "video-devices.json").as_posix(),
     }, indent=2), private=True)
+    ms_init.save(bundle / "secrets/redis-password", __import__("secrets").token_urlsafe(48))
     files = cn.material_inventory(bundle)
     for filename in ("kind.yaml", "infra.env", "simulator-target.json"):
         files[filename] = sha(bundle / filename)
@@ -103,7 +104,7 @@ def prepare(args):
         "source": source_identity, "files": files,
         "sourceFiles": {p.relative_to(ROOT).as_posix(): sha(p) for p in (
             cn.INFRA_FILE, cn.KIND_FILE, cn.BROKER_FILE, ROOT / "infra/mysql/01-microservices.sh",
-            ROOT / "infra/emqx/start-microservices.sh", ROOT / "scripts/cloud_native_common.py",
+            ROOT / "infra/emqx/start-microservices.sh", ROOT / "infra/redis/start.sh", ROOT / "scripts/cloud_native_common.py",
             ROOT / "scripts/cloud_native_environment.py", ROOT / "scripts/init_microservices.py",
             ROOT / "scripts/cloud_native_identity.py",
             ROOT / "scripts/microservices_common.py",

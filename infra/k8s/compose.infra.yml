@@ -2,6 +2,24 @@
 # Invoke only through cloud_native_environment.py with an initialized private bundle.
 name: ${CN_INFRA_PROJECT:?}
 services:
+  redis:
+    image: redis:7.4.8-alpine
+    entrypoint: [/bin/sh, /opt/capyiot/start.sh]
+    volumes:
+      - redis-data:/data
+      - ./infra/redis/start.sh:/opt/capyiot/start.sh:ro
+    secrets:
+      - source: redis-password
+        target: redis-password
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      bridge: {ipv4_address: 10.250.80.13}
+    mem_limit: 128m
+    cpus: 1.0
   mysql:
     image: mysql:8.4.11@sha256:85b9bf2e29cf836ecb8c2a15a935d4ba0c606631dff1dd79531a11983c638f2a
     environment:
@@ -109,10 +127,13 @@ networks:
     external: true
     name: capyiot-cn-verify-bridge
 volumes:
+  redis-data:
   mysql-data: {name: '${CN_INFRA_PROJECT:?}_mysql-data'}
   kafka-data: {name: '${CN_INFRA_PROJECT:?}_kafka-data'}
   emqx-data: {name: '${CN_INFRA_PROJECT:?}_emqx-data'}
 secrets:
+  redis-password:
+    file: ${CN_BUNDLE:?}/secrets/redis-password
   mysql-root: {file: '${CN_BUNDLE:?}/secrets/mysql-root-password'}
   device-db: {file: '${CN_BUNDLE:?}/secrets/device-db-password'}
   alarm-db: {file: '${CN_BUNDLE:?}/secrets/alarm-db-password'}

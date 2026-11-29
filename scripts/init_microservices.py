@@ -381,6 +381,7 @@ def initialize(args):
         bundle / "secrets/session-proxy-key",
         legacy.get("SESSION_PROXY_KEY") or secrets.token_urlsafe(48),
     )
+    save(bundle / "secrets/redis-password", secrets.token_urlsafe(48))
     save(bundle / "secrets/tls-password", secrets.token_urlsafe(32))
     for key in ("DEMO_ADMIN_PASSWORD", "DEMO_OPERATOR_PASSWORD"):
         if defaults.get(key):

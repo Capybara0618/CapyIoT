@@ -29,11 +29,13 @@ INFRA_FILE = ROOT / "infra/k8s/compose.infra.yml"
 KIND_FILE = ROOT / "infra/k8s/kind/verify.yaml"
 BROKER_FILE = ROOT / "infra/k8s/emqx.conf"
 ENDPOINTS = {
+    "redis": ("10.250.80.13", [("redis", 6379)]),
     "mysql": ("10.250.80.10", [("mysql", 3306)]),
     "kafka": ("10.250.80.11", [("kafka", 39092)]),
     "emqx": ("10.250.80.12", [("mqtts", 8883), ("management", 18083)]),
 }
 INFRA_IMAGES = {
+    "redis": "redis:7.4.8-alpine",
     "mysql": "mysql:8.4.11@sha256:85b9bf2e29cf836ecb8c2a15a935d4ba0c606631dff1dd79531a11983c638f2a",
     "kafka": "apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40",
     "emqx": "emqx/emqx:5.8.9@sha256:35b46f7aa7a0d51f3959e4344221ac5ec7f948b03e43099286b6c40a07bb393b",
@@ -158,7 +160,7 @@ def check_infra(objects, network_id, *, require_healthy=True, previous=None):
             raise ValueError("External infrastructure uses an unexpected data volume")
         found[service] = {"containerId": obj["Id"], "imageId": obj["Image"], "address": network["IPAddress"]}
     if set(found) != set(ENDPOINTS):
-        raise ValueError("Exactly three owned infrastructure containers are required")
+        raise ValueError("Exactly four owned infrastructure containers are required")
     if previous is not None and previous != found:
         raise ValueError("Bound infrastructure containers changed; endpoint updates require reconciliation")
     return found
