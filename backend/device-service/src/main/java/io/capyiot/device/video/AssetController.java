@@ -16,10 +16,11 @@ import org.springframework.web.bind.annotation.*;
 class AssetController {
     private final AssetService assets;
     private final DeviceIdentity platform;
-    AssetController(AssetService assets,DeviceIdentity platform) { this.assets=assets;this.platform=platform; }
+    private final ScopedReadCache cache;
+    AssetController(AssetService assets,DeviceIdentity platform,ScopedReadCache cache) { this.assets=assets;this.platform=platform;this.cache=cache; }
     private <T> ApiResponse<T> ok(T data,HttpServletRequest request) { return ApiResponse.ok(data,request.getRequestId()); }
     @GetMapping("/parks") ApiResponse<?> parks(@AuthenticationPrincipal Jwt jwt,HttpServletRequest req) { return ok(assets.parks(platform.current(jwt)),req); }
-    @GetMapping("/areas") ApiResponse<?> areas(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="CAMPUS-A") String parkId,@RequestParam(required=false) String parentAreaId,HttpServletRequest req) { return ok(assets.areas(platform.current(jwt),parkId,parentAreaId),req); }
+    @GetMapping("/areas") org.springframework.http.ResponseEntity<?> areas(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="CAMPUS-A") String parkId,@RequestParam(required=false) String parentAreaId,HttpServletRequest req) { var actor=platform.current(jwt);return CachedReadResponse.of(cache.read(actor,parkId,"areas:"+parentAreaId,java.time.Duration.ofSeconds(60),java.time.Duration.ofSeconds(300),()->assets.areas(actor,parkId,parentAreaId)),req); }
     @PostMapping("/areas") org.springframework.http.ResponseEntity<?> area(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key,@Valid @RequestBody CreateArea body,HttpServletRequest req) { return created(assets.createArea(platform.current(jwt),key,body),req); }
     @PatchMapping("/areas/{id}") ApiResponse<?> area(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@RequestHeader("Idempotency-Key") String key,@Valid @RequestBody UpdateArea body,HttpServletRequest req) { return ok(assets.updateArea(platform.current(jwt),key,id,body),req); }
     @GetMapping("/devices") ApiResponse<?> devices(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) DeviceType deviceType,@RequestParam(required=false) String areaId,

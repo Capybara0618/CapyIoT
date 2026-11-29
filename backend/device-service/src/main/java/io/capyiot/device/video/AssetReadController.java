@@ -13,11 +13,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 @ConditionalOnProperty(name="capyiot.assets.enabled",havingValue="true")
 class AssetReadController {
-    private final AssetService assets;private final DeviceIdentity platform;
-    AssetReadController(AssetService assets,DeviceIdentity platform){this.assets=assets;this.platform=platform;}
+    private final AssetService assets;private final DeviceIdentity platform;private final ScopedReadCache cache;
+    AssetReadController(AssetService assets,DeviceIdentity platform,ScopedReadCache cache){this.assets=assets;this.platform=platform;this.cache=cache;}
     private <T> ApiResponse<T> ok(T body,HttpServletRequest req){return ApiResponse.ok(body,req.getRequestId());}
     @GetMapping("/health") ApiResponse<?> health(HttpServletRequest req){return ok(Map.of("service","device-service","status","UP","checkedAt",Instant.now()),req);}
-    @GetMapping("/devices/summary") ApiResponse<?> summary(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) String parkId,HttpServletRequest req){return ok(assets.overview(platform.current(jwt),parkId),req);}
+    @GetMapping("/devices/summary") org.springframework.http.ResponseEntity<?> summary(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) String parkId,HttpServletRequest req){var actor=platform.current(jwt);return CachedReadResponse.of(cache.read(actor,parkId,"summary",java.time.Duration.ofSeconds(5),java.time.Duration.ofSeconds(15),()->assets.overview(actor,parkId)),req);}
     @GetMapping({"/events","/devices/{id}/events"}) ApiResponse<?> events(@AuthenticationPrincipal Jwt jwt,@PathVariable(required=false) String id,
         @RequestParam(required=false) String deviceId,@RequestParam(required=false) String eventType,@RequestParam(required=false) String status,
         @RequestParam(required=false) Instant from,@RequestParam(required=false) Instant to,@RequestParam(defaultValue="1") int page,

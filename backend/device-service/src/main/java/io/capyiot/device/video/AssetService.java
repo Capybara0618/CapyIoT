@@ -17,13 +17,15 @@ import org.springframework.stereotype.Service;
 @ConditionalOnProperty(name="capyiot.assets.enabled",havingValue="true")
 public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQueryPort {
     private final AssetStore store;
+    private final ObjectProvider<ScopedReadCache> readCache;
     private final ObjectMapper json;
     private final CommandJournal commands;
     private final LocalEvents events;
     private final ObjectProvider<AssignmentQueryPort> assignments;
     private final ObjectProvider<HealthQueryPort> health;
     public AssetService(AssetStore store,ObjectMapper json,ObjectProvider<AssignmentQueryPort> assignments,ObjectProvider<HealthQueryPort> health,
-                        @Value("${capyiot.device.command-fingerprint-key}") String key) {
+                        @Value("${capyiot.device.command-fingerprint-key}") String key,ObjectProvider<ScopedReadCache> readCache) {
+        this.readCache=readCache;
         this.store=store; this.json=json; this.assignments=assignments; this.health=health;
         commands=new CommandJournal(store.db,store.tx,json,key); events=new LocalEvents(store.db,json,"device");
     }
@@ -500,10 +502,11 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         return new Page<>(rows,total,page,size);
     }
     private JsonNode write(AuthorizationContext actor,String key,String park,String type,Object command,Supplier<?> body) {
-        return commands.execute(park,key,actor.userId(),type,command,()->{
+        var result=commands.execute(park,key,actor.userId(),type,command,()->{
             store.db.queryForObject("SELECT version FROM park WHERE park_id=? FOR UPDATE",Long.class,park);
             return body.get();
         });
+        var cache=readCache.getIfAvailable();if(cache!=null)cache.invalidate();return result;
     }
     private void active(DeviceRef d) { if(Set.of("OUT_OF_SERVICE","RETIRED").contains(device(d.deviceId()).assetStatus())) throw ApiProblem.conflict("停用或退役设备不能建立关系"); }
     private static void version(Map<String,Object> row,long expected) { if(((Number)row.get("version")).longValue()!=expected) throw ApiProblem.conflict("记录已变更，请刷新后重试"); }
