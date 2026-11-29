@@ -178,9 +178,10 @@ class PlatformController {
       @RequestParam(required = false) String resourceId,
       @RequestParam(required = false) Instant from,
       @RequestParam(required = false) Instant to,
+      @RequestParam(required = false) String parkId,
       HttpServletRequest req) {
     return ok(
-        platform.auditPage(platform.current(jwt), page, size, actorUserId, resourceId, from, to),
+        platform.auditPage(platform.current(jwt), page, size, actorUserId, resourceId, from, to, parkId),
         req);
   }
 }

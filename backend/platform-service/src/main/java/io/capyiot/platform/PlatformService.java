@@ -218,12 +218,48 @@ public class PlatformService {
         return visibleAuditRecords(actor).stream().limit(Math.min(Math.max(limit,1),100)).toList();
     }
     public Map<String,Object> auditPage(AuthorizationContext actor,int page,int size,String user,String resource,Instant from,Instant to) {
+        return auditPage(actor,page,size,user,resource,from,to,null);
+    }
+    public Map<String,Object> auditPage(AuthorizationContext actor,int page,int size,String user,String resource,Instant from,Instant to,String park) {
+        if(page<1||size<1||size>100)throw ApiProblem.invalid("分页范围无效");
         if(from!=null&&to!=null&&!from.isBefore(to))throw ApiProblem.invalid("时间范围无效");
-        var rows=visibleAuditRecords(actor).stream().filter(r->user==null||user.equals(r.get("actorUserId")))
-            .filter(r->resource==null||resource.equals(r.get("resourceId")))
-            .filter(r->from==null||!DbTime.instant(r.get("createdAt")).isBefore(from))
-            .filter(r->to==null||DbTime.instant(r.get("createdAt")).isBefore(to)).toList();
-        return Views.page(rows,page,size);
+        var grants=actor.require("platform.audit.read");
+        if(park!=null&&grants.stream().noneMatch(g->park.equals(g.parkId())))throw ApiProblem.forbidden();
+        boolean platform=grants.stream().anyMatch(g->g.roleCode().equals("SYS_ADMIN")&&g.scopeType().equals("NONE"));
+        var parks=grants.stream().map(AuthorizationContext.Grant::parkId).filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if(!platform&&parks.isEmpty())return Map.of("items",List.of(),"total",0,"page",page,"size",size);
+        var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource();
+        var where=new StringBuilder(" WHERE 1=1");
+        if(!platform){where.append(" AND park_id IN (:parks)");params.addValue("parks",parks);}
+        if(park!=null){where.append(" AND park_id=:park");params.addValue("park",park);}
+        if(user!=null){where.append(" AND actor_user_id=:actor");params.addValue("actor",user);}
+        if(resource!=null){where.append(" AND resource_id=:resource");params.addValue("resource",resource);}
+        if(from!=null){where.append(" AND created_at>=:from");params.addValue("from",Timestamp.from(from));}
+        if(to!=null){where.append(" AND created_at<:to");params.addValue("to",Timestamp.from(to));}
+        var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(db);
+        Long cursor=null;long total=0,offset=(long)(page-1)*size;
+        var selected=new ArrayList<Map<String,Object>>();
+        var json=new com.fasterxml.jackson.databind.ObjectMapper();
+        // Bound memory, retain exact original whole-record visibility BEFORE selecting the page.
+        while(true){
+            String seek=cursor==null?"":" AND audit_id<:cursor";
+            if(cursor!=null)params.addValue("cursor",cursor);
+            var batch=jdbc.queryForList("SELECT audit_id AS auditId,actor_user_id AS actorUserId,actor_name_snapshot AS actorName,action_code AS actionCode,resource_type AS resourceType,resource_id AS resourceId,park_id AS parkId,result,source,reason,details_json AS details,created_at AS createdAt FROM audit_record"+where+seek+" ORDER BY audit_id DESC LIMIT 200",params);
+            if(batch.isEmpty())break;
+            for(var row:batch){
+                String rowPark=(String)row.get("parkId");boolean visible=rowPark==null?platform:grants.stream().anyMatch(g->g.scopeType().equals("PARK")&&rowPark.equals(g.parkId()));
+                if(!visible&&rowPark!=null)try{
+                    var details=json.readTree(Objects.toString(row.get("details"),"{}"));
+                    var devices=new ArrayList<String>();var areas=new ArrayList<String>();
+                    details.path("deviceIds").forEach(id->devices.add(id.asText()));details.path("areaIds").forEach(id->areas.add(id.asText()));
+                    visible=assets.auditVisible(actor,rowPark,devices,areas);
+                }catch(com.fasterxml.jackson.core.JsonProcessingException invalid){visible=false;}
+                if(visible){if(total>=offset&&selected.size()<size){row.remove("details");selected.add(Views.row(row));}total++;}
+            }
+            cursor=((Number)batch.getLast().get("auditId")).longValue();
+            if(batch.size()<200)break;
+        }
+        return Map.of("items",selected,"total",total,"page",page,"size",size);
     }
     private List<Map<String,Object>> visibleAuditRecords(AuthorizationContext actor) {
         var grants=actor.require("platform.audit.read");
