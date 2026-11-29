@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DevicePicker from '../components/DevicePicker.vue'
+import DetailDrawer from '../components/DetailDrawer.vue'
+import ReadState from '../components/ReadState.vue'
+import { scopedSnapshot } from '../scopedReads'
+import { useScopedRead } from '../composables/useScopedRead'
+import { usePageQuery } from '../composables/usePageQuery'
 import PageHeader from '../components/PageHeader.vue'
 import VideoTopologyGraph from '../components/VideoTopologyGraph.vue'
 import {
@@ -19,16 +24,20 @@ import {
   type Topology,
 } from '../video'
 import { formatTime } from '../domain'
+const url=usePageQuery()
 const route = useRoute(),
   manage = allowed('topology.manage')
-const devices = ref<Device[]>([]),
-  areas = ref<Area[]>([]),
+const areas = ref<Area[]>([]),
   points = ref<Point[]>([]),
   bindings = ref<Binding[]>([])
 const graph = ref<Topology | null>(null),
   target = ref(String(route.query.deviceId ?? '')),
   asOf = ref(''),
   depth = ref(2)
+const relationFilter=ref(''), ending=ref<{path:string;version:number;name:string}|null>(null), endingReason=ref(''), editingPoint=ref<Point|null>(null), pointName=ref('')
+const visibleGraph=computed(()=>graph.value?{...graph.value,relations:graph.value.relations.filter(r=>!relationFilter.value||r.relationType===relationFilter.value)}:null)
+const graphRead=useScopedRead(signal=>scopedSnapshot<Topology>('/topology/context?'+query({deviceId:target.value,depth:depth.value,asOf:asOf.value?new Date(asOf.value).toISOString():undefined}),{signal}))
+watch(()=>relation.kind,()=>{relation.source='';relation.target=''})
 const error = ref(''),
   busy = ref(false)
 const relation = reactive({
@@ -57,17 +66,7 @@ async function load() {
   areas.value = await core<Area[]>('/areas')
   points.value = await core<Point[]>('/monitoring-points')
 }
-async function inspect() {
-  if (!target.value) return
-  graph.value = await core<Topology>(
-    '/topology/context?' +
-      query({
-        deviceId: target.value,
-        depth: depth.value,
-        asOf: asOf.value ? new Date(asOf.value).toISOString() : undefined,
-      }),
-  )
-}
+async function inspect(){if(!target.value)return;await url.update({deviceId:target.value,asOf:asOf.value,depth:depth.value});await graphRead.refresh();if(graphRead.data.value)graph.value=graphRead.data.value}
 async function link() {
   await run(async () => {
     const body =
@@ -104,23 +103,8 @@ async function link() {
     await inspect()
   })
 }
-async function end(edge: Relation) {
-  const reason = window.prompt('请说明结束这条关系的原因。历史记录会保留。')
-  if (!reason) return
-  await run(async () => {
-    const kind =
-      edge.relationType === 'NETWORK'
-        ? 'network-dependencies'
-        : edge.relationType === 'POWER'
-          ? 'power-dependencies'
-          : 'video-channel-associations'
-    await command('/' + kind + '/' + edge.relationId + '/end', {
-      expectedVersion: edge.version,
-      reason,
-    })
-    await inspect()
-  })
-}
+function end(edge:Relation){const kind=edge.relationType==='NETWORK'?'network-dependencies':edge.relationType==='POWER'?'power-dependencies':'video-channel-associations';ending.value={path:'/'+kind+'/'+edge.relationId+'/end',version:edge.version,name:label(edge.relationType)};endingReason.value=''}
+async function confirmEnd(){if(!ending.value)return;const item=ending.value;await run(async()=>{await command(item.path,{expectedVersion:item.version,reason:endingReason.value});ending.value=null;await inspect();await readBindings()})}
 async function createPoint() {
   await run(async () => {
     await command('/monitoring-points', point)
@@ -146,23 +130,14 @@ async function readBindings() {
   if (bind.pointId)
     bindings.value = await core<Binding[]>('/monitoring-points/' + bind.pointId + '/bindings')
 }
-async function unbind(b: Binding) {
-  const reason = window.prompt('请说明解除点位绑定的原因')
-  if (!reason) return
-  await run(async () => {
-    await command('/monitoring-point-bindings/' + b.bindingId + '/end', {
-      reason,
-      expectedVersion: b.version,
-    })
-    await load()
-    await readBindings()
-  })
-}
-const deviceName = (id: string) => devices.value.find((d) => d.deviceId === id)?.name ?? id
+function unbind(b:Binding){ending.value={path:'/monitoring-point-bindings/'+b.bindingId+'/end',version:b.version,name:'点位绑定'};endingReason.value=''}
+async function savePoint(){if(!editingPoint.value)return;const p=editingPoint.value;await run(async()=>{await command('/monitoring-points/'+p.monitoringPointId,{name:pointName.value,expectedVersion:p.version},'PATCH');editingPoint.value=null;await load()})}
+const deviceName=(id:string)=>graph.value?.nodes.find(d=>d.deviceId===id)?.name??id
 onMounted(() =>
   run(async () => {
     await loadMe()
     await load()
+    if(route.query.asOf)asOf.value=String(route.query.asOf)
     await inspect()
   }),
 )
@@ -171,6 +146,8 @@ onMounted(() =>
   <div class="video-page">
     <PageHeader />
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
+    <ReadState :status="graphRead.status.value" :error="graphRead.error.value" @retry="inspect" />
+    <p v-if="!target" class="video-notice">请选择中心设备。设备可搜索分页，不局限首100台；图仅展示当前授权范围。</p>
     <section class="video-panel">
       <form class="video-toolbar" @submit.prevent="run(inspect)">
         <DevicePicker v-model="target" label="中心设备"  /><label>历史时刻<input v-model="asOf" type="datetime-local" /></label
@@ -186,9 +163,10 @@ onMounted(() =>
       <p v-if="graph" class="video-muted">
         关系时刻：{{ formatTime(graph.asOf) }}；节点状态为当前状态。最多展示 100 个可见节点。
       </p>
+      <label>当前图内关系筛选<select v-model="relationFilter"><option value="">全部关系</option><option v-for="k in ['NETWORK','POWER','VIDEO']" :key="k" :value="k">{{ label(k) }}</option></select></label>
       <VideoTopologyGraph
-        v-if="graph?.nodes.length"
-        :topology="graph"
+        v-if="visibleGraph?.nodes.length"
+        :topology="visibleGraph!"
         @select="
           (id) => {
             target = id
@@ -208,7 +186,7 @@ onMounted(() =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in graph.relations" :key="r.relationId">
+            <tr v-for="r in visibleGraph?.relations" :key="r.relationId">
               <td>{{ label(r.relationType) }}</td>
               <td>{{ deviceName(r.sourceDeviceId) }}</td>
               <td>{{ deviceName(r.targetDeviceId) }}</td>
@@ -228,7 +206,7 @@ onMounted(() =>
         </table>
       </div>
     </section>
-    <div v-if="manage" class="video-grid">
+    <div v-if="manage && !asOf" class="video-grid">
       <section class="video-panel">
         <h2>新增关系</h2>
         <form class="video-form" @submit.prevent="link">
@@ -263,7 +241,7 @@ onMounted(() =>
         </form>
       </section>
       <section class="video-panel">
-        <h2>监控点位</h2>
+        <h2>监控点位</h2><p v-for="p in points" :key="p.monitoringPointId">{{ p.name }} · {{ p.pointCode }} <button class="link" @click="editingPoint=p;pointName=p.name">修改名称</button></p>
         <details>
           <summary>新增点位</summary>
           <form class="video-form" @submit.prevent="createPoint">
@@ -309,5 +287,7 @@ onMounted(() =>
         </div>
       </section>
     </div>
+    <DetailDrawer v-if="ending" :title="'结束'+ending.name" :dirty="!!endingReason" @close="ending=null"><p>历史记录会保留。结束关系不表示设备已恢复，请核对实际连接。</p><form class="video-form" @submit.prevent="confirmEnd"><label>结束原因<textarea v-model="endingReason" required maxlength="1000"></textarea></label><p v-if="error" class="video-error">{{ error }}</p><button :disabled="busy">确认结束</button></form></DetailDrawer>
+    <DetailDrawer v-if="editingPoint" title="修改监控点位名称" @close="editingPoint=null"><form class="video-form" @submit.prevent="savePoint"><label>名称<input v-model="pointName" required maxlength="100" /></label><p v-if="error" class="video-error">{{ error }}</p><button :disabled="busy">保存点位</button></form></DetailDrawer>
   </div>
 </template>
