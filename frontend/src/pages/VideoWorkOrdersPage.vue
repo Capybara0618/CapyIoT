@@ -3,6 +3,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkOrderCreate from '../components/WorkOrderCreate.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
+import ReadState from '../components/ReadState.vue'
+import { scopedSnapshot } from '../scopedReads'
+import { useScopedRead } from '../composables/useScopedRead'
+import { usePageQuery } from '../composables/usePageQuery'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import {
@@ -23,13 +27,16 @@ import { formatTime } from '../domain'
 const route = useRoute(),
   canCreate = allowed('workorder.create'),
   canAssign = allowed('workorder.assign'),
+  canReassign = allowed('workorder.reassign'),
   canCancel = allowed('workorder.cancel'),
   canReopen = allowed('workorder.reopen')
 const rows = ref<Page<Order>>({ items: [], total: 0, page: 1, size: 20 }),
   selected = ref<Order | null>(null)
 const creating = ref(false)
 const people = ref<{ userId: string; displayName: string; roleCode: string }[]>([])
-const status = ref(''),
+const url=usePageQuery(), assignOpen=ref(false), peopleBusy=ref(false), reasonName=ref(''), reason=ref('')
+const filters=reactive({priority:String(route.query.priority??''),from:'',to:''})
+const status = ref(String(route.query.status??'')),
   error = ref(''),
   busy = ref(false)
 const assign = reactive({ assignedRepairerId: '', designatedAcceptorId: '', reason: '' }),
@@ -60,13 +67,13 @@ async function retryOriginal() {
   })
 }
 const isRepairer = computed(
-  () => !!selected.value && selected.value.assignedRepairerId === me.value?.userId,
+  () => !!selected.value && selected.value.assignedRepairerId === me.value?.userId && !!me.value?.permissionCodes.includes('workorder.repair.record'),
 )
 const isAcceptor = computed(
   () =>
     !!selected.value &&
     selected.value.designatedAcceptorId === me.value?.userId &&
-    !isRepairer.value,
+    !isRepairer.value && !!me.value?.permissionCodes.includes('workorder.acceptance.pass'),
 )
 async function run(task: () => Promise<void>) {
   if (busy.value) return
@@ -80,34 +87,20 @@ async function run(task: () => Promise<void>) {
     busy.value = false
   }
 }
-async function reload() {
-  rows.value = await core<Page<Order>>(
-    '/workorders?' +
-      query({
-        page: rows.value.page,
-        status: status.value,
-        deviceId: route.query.deviceId ? String(route.query.deviceId) : undefined,
-      }),
-  )
+const listing=useScopedRead(signal=>scopedSnapshot<Page<Order>>('/workorders?'+query({page:rows.value.page,status:status.value,priority:filters.priority,from:filters.from?new Date(filters.from).toISOString():undefined,to:filters.to?new Date(filters.to).toISOString():undefined,deviceId:route.query.deviceId?String(route.query.deviceId):undefined}),{signal}),r=>!r.items.length)
+async function reload(){await url.update({status:status.value,priority:filters.priority,page:rows.value.page});await listing.refresh();if(listing.data.value)rows.value=listing.data.value}
+let opening=0
+async function open(id:string){
+ const current=++opening
+ const o=await core<Order>('/workorders/'+id)
+ if(current!==opening)return
+ selected.value=o;assignOpen.value=false;people.value=[]
+ assign.assignedRepairerId=o.assignedRepairerId??'';assign.designatedAcceptorId=o.designatedAcceptorId??'';assign.reason=''
+ completion.value=o.completionSummary??'';deviceResults.value=Object.fromEntries(o.deviceItems.map(d=>[d.deviceId,'']));checks.forEach(c=>c.passed=false);acceptance.comment=''
+ await url.update({id})
 }
-async function open(id: string) {
-  selected.value = await core<Order>('/workorders/' + id)
-  const o = selected.value
-  assign.assignedRepairerId = o.assignedRepairerId ?? ''
-  assign.designatedAcceptorId = o.designatedAcceptorId ?? ''
-  assign.reason = ''
-  completion.value = o.completionSummary ?? ''
-  deviceResults.value = Object.fromEntries(o.deviceItems.map((d) => [d.deviceId, '']))
-  checks.forEach((c) => {
-    c.passed = false
-  })
-  acceptance.comment = ''
-  if (canAssign.value)
-    people.value = await core<typeof people.value>(
-      '/workorder-assignees?' +
-        query({ deviceIds: o.deviceItems.map((d) => d.deviceId).join(',') }),
-    )
-}
+async function readPeople(){if(!selected.value)return;peopleBusy.value=true;error.value='';try{people.value=await core<typeof people.value>('/workorder-assignees?'+query({deviceIds:selected.value.deviceItems.map(d=>d.deviceId).join(',')}));assignOpen.value=true}catch(e){error.value=(e as Error).message}finally{peopleBusy.value=false}}
+function closeDetail(){++opening;selected.value=null;void url.update({id:null})}
 async function act(action: string, body: object = {}) {
   const o = selected.value
   if (!o) return
@@ -120,10 +113,8 @@ async function act(action: string, body: object = {}) {
     await reload()
   })
 }
-async function reasonAction(action: string) {
-  const reason = window.prompt('请说明本次操作的原因')
-  if (reason) await act(action, { reason })
-}
+function reasonAction(action:string){reasonName.value=action;reason.value=''}
+async function confirmReason(){await act(reasonName.value,{reason:reason.value});if(!error.value)reasonName.value=''}
 async function submit() {
   await act('submit-completion', {
     completionSummary: completion.value,
@@ -137,6 +128,7 @@ async function submit() {
 onMounted(() =>
   run(async () => {
     await loadMe()
+    rows.value.page=url.page.value
     await reload()
     if (route.query.incidentId) creating.value=true
     if (route.query.id) await open(String(route.query.id))
@@ -166,6 +158,8 @@ onMounted(() =>
       操作状态：{{ label(operation.state) }} · 核对时间 {{ formatTime(operation.checkedAt) }}
     </p>
     <section class="video-panel">
+      <ReadState :status="listing.status.value" :error="listing.error.value" :updated-at="listing.snapshot.value?.meta.receivedAt" @retry="reload" />
+      <form class="video-toolbar" @submit.prevent="rows.page=1;reload()"><select v-model="filters.priority" aria-label="工单优先级"><option value="">全部优先级</option><option v-for="p in ['P1','P2','P3','P4']" :key="p">{{ p }}</option></select><input v-model="filters.from" type="datetime-local" aria-label="建单起始" /><input v-model="filters.to" type="datetime-local" aria-label="建单截止" /><button>查询工单</button></form>
       <div class="video-toolbar">
         <select
           v-model="status"
@@ -222,7 +216,7 @@ onMounted(() =>
                 <button class="link" @click="run(() => open(o.workOrderId))">查看与处置</button>
               </td>
             </tr>
-            <tr v-if="!rows.items.length">
+            <tr v-if="listing.status.value==='empty'">
               <td colspan="6" class="video-muted">
                 暂无可见工单。维修或验收人员只能查看分派给自己的任务。
               </td>
@@ -255,10 +249,10 @@ onMounted(() =>
         </button>
       </div>
     </section>
-    <section v-if="selected" class="video-panel">
+    <DetailDrawer v-if="selected" :title="selected.workOrderNo+' · '+selected.title" @close="closeDetail"><p v-if="error" class="video-error" role="alert">{{ error }}</p>
       <div class="video-actions">
         <h2>{{ selected.workOrderNo }} · {{ selected.title }}</h2>
-        <ValueBadge :value="selected.status" /><button class="link" @click="selected = null">
+        <ValueBadge :value="selected.status" /><button class="link" @click="closeDetail">
           收起</button
         ><RouterLink v-if="selected.incidentId" :to="'/alarms?id=' + selected.incidentId"
           >来源故障</RouterLink
@@ -292,8 +286,9 @@ onMounted(() =>
           </tr>
         </tbody>
       </table>
+      <button v-if="selected.status==='OPEN'?canAssign:canReassign" :disabled="peopleBusy" @click="readPeople">{{ peopleBusy?'正在读取适用人员':'安排 / 改派维修与验收人员' }}</button>
       <form
-        v-if="canAssign && ['OPEN', 'ASSIGNED', 'ACCEPTED'].includes(selected.status)"
+        v-if="assignOpen && (selected.status==='OPEN'?canAssign:canReassign) && ['OPEN', 'ASSIGNED', 'ACCEPTED'].includes(selected.status)"
         class="video-form"
         @submit.prevent="act(selected.status === 'OPEN' ? 'assign' : 'reassign', assign)"
       >
@@ -327,7 +322,7 @@ onMounted(() =>
         </div>
         <label v-if="selected.status !== 'OPEN'"
           >改派原因<textarea v-model="assign.reason" required maxlength="1000"></textarea></label
-        ><button class="primary" :disabled="busy || !!uncertainWorkOrder">
+        ><button class="primary" :disabled="busy || !!uncertainWorkOrder || assign.assignedRepairerId===assign.designatedAcceptorId">
           {{ selected.status === 'OPEN' ? '指派任务' : '保存改派' }}
         </button>
       </form>
@@ -454,7 +449,8 @@ onMounted(() =>
           <span class="video-muted">{{ h.actor }} · {{ formatTime(h.createdAt) }}</span>
         </div>
       </details>
-    </section>
+    </DetailDrawer>
+    <DetailDrawer v-if="reasonName" :title="'核对操作：'+reasonName" :dirty="!!reason" @close="reasonName=''"><form class="video-form" @submit.prevent="confirmReason"><p>将对 {{ selected?.workOrderNo }} 执行操作，请核对当前状态与后果。</p><label>原因<textarea v-model="reason" required maxlength="1000"></textarea></label><p v-if="error" class="video-error">{{ error }}</p><button :disabled="busy || !!uncertainWorkOrder">确认操作</button></form></DetailDrawer>
     <section v-if="canCreate" class="video-panel"><button class="primary" @click="creating=true">创建维修工单</button></section>
     <DetailDrawer v-if="creating" title="创建维修工单" wide :dirty="true" @close="creating=false"><WorkOrderCreate :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined" @created="async(id)=>{creating=false;await open(id);await reload()}" /></DetailDrawer>
   </div>
