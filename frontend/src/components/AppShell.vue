@@ -5,7 +5,7 @@ import { Layers3, MapPin, Bell, ChevronDown, LogOut, ShieldCheck, RefreshCw } fr
 import { pages } from '../router'
 import { logout, session } from '../session'
 import { request, type Health } from '../api'
-import { currentParkId, loadMe, me } from '../authorization'
+import { authorizedParks, currentParkId, selectPark, loadMe, me } from '../authorization'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,8 +21,9 @@ const visiblePages = computed(() =>
     return ['/administration', '/observability'].includes(page.path)
       ? admin
       : page.path === '/dashboard' || business
-  }),
+  }).sort((a,b)=>['/dashboard','/devices','/alarms','/workorders','/topology','/assistant','/events','/scenarios','/operation-records','/administration','/observability'].indexOf(a.path)-['/dashboard','/devices','/alarms','/workorders','/topology','/assistant','/events','/scenarios','/operation-records','/administration','/observability'].indexOf(b.path)),
 )
+async function changePark(event:Event){const id=(event.target as HTMLSelectElement).value;await router.replace({path:route.path,query:{}});selectPark(id)}
 
 async function checkHealth() {
   checking.value = true
@@ -50,7 +51,7 @@ onMounted(() => { void checkHealth(); void loadMe().catch(() => {}) })
     <aside class="sidebar" aria-label="主导航">
       <RouterLink class="brand" to="/dashboard" aria-label="CapyIoT 首页">
         <Layers3 :size="29" :stroke-width="1.7" />
-        <span>CapyIoT<small>智慧园区物联平台</small></span>
+        <span>CapyIoT<small>园区设备运维</small></span>
       </RouterLink>
       <nav>
         <RouterLink
@@ -74,11 +75,12 @@ onMounted(() => { void checkHealth(); void loadMe().catch(() => {}) })
         <div class="campus">
           <MapPin :size="16" /><span>{{ me ? currentParkId ? '当前授权园区' : '无园区业务范围' : '正在核验范围' }}</span
           ><span v-if="currentParkId" class="campus-code">{{ currentParkId }}</span>
+          <select v-if="authorizedParks.length>1" :value="currentParkId" aria-label="切换授权园区" @change="changePark"><option v-for="park in authorizedParks" :key="park" :value="park">{{ park }}</option></select>
         </div>
         <div class="topbar-actions">
           <div class="health-indicator" role="status" :title="error || health?.checkedAt">
             <span class="status-dot" :class="{ success: health, failed: error }"></span>
-            <span>{{ checking ? '正在检查连接' : health ? '服务已连接' : '服务连接失败' }}</span>
+            <span>{{ checking ? '正在检查入口' : health ? '入口可达' : '入口暂不可达' }}</span>
             <button
               class="icon-button"
               aria-label="重新检查服务连接"

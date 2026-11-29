@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import { clearSession, session } from './session'
 import LoginPage from './pages/LoginPage.vue'
+import { requireIdentity } from './authorization'
 
 const featurePages = {
   '/operation-records': () => import('./pages/OperationRecordsPage.vue'),
@@ -112,11 +113,23 @@ export const router = createRouter({
   ],
 })
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   if (session.value && !(Date.parse(session.value.expiresAt) > Date.now())) clearSession()
   if (!session.value && to.path !== '/login')
     return { path: '/login', query: { redirect: to.fullPath } }
   if (session.value && to.path === '/login') return '/dashboard'
+  if(session.value && to.path!=='/login') {
+    try {
+      const identity=await requireIdentity()
+      const required:Record<string,string>={'/devices':'device.read','/topology':'topology.read','/events':'event.read','/alarms':'incident.read','/workorders':'workorder.read','/assistant':'agent.use','/agent-drafts':'agent.draft.confirm','/scenarios':'device.read','/operation-records':'platform.audit.read','/administration':'platform.user.read'}
+      const key='/'+to.path.split('/')[1],permission=required[key]
+      if((permission&&!identity.permissionCodes.includes(permission))||(key==='/observability'&&!identity.roleCodes.includes('SYS_ADMIN')))
+        return {path:'/dashboard',query:{notice:'access-denied'}}
+    }catch {
+      if(!session.value)return {path:'/login',query:{redirect:to.fullPath,reason:'expired'}}
+      return false
+    }
+  }
   document.documentElement.dataset.theme = 'light'
   document.title = `${String(to.meta.title)} · CapyIoT`
 })
@@ -124,5 +137,5 @@ router.beforeEach((to) => {
 window.addEventListener('capyiot:unauthorized', () => {
   clearSession()
   if (router.currentRoute.value.path === '/login') return
-  void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+  void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath, reason:'expired' } })
 })

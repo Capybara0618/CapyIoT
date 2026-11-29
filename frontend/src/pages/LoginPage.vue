@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Layers3, ArrowRight, LoaderCircle, Eye, EyeOff } from 'lucide-vue-next'
 import { login } from '../session'
+import { loadMe } from '../authorization'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,15 +14,19 @@ const pending = ref(false)
 const error = ref('')
 
 async function submit() {
+  if(pending.value)return
   pending.value = true
   error.value = ''
   try {
     await login(username.value.trim(), password.value)
+    password.value=''
+    await loadMe()
     const destination = String(route.query.redirect ?? '/dashboard')
     await router.replace(
-      destination.startsWith('/') && !destination.startsWith('//') ? destination : '/dashboard',
+      /^\/(?![\/\\])/.test(destination) ? destination : '/dashboard',
     )
   } catch (cause) {
+    password.value=''
     error.value = (cause as Error).message
   } finally {
     pending.value = false
@@ -44,6 +49,7 @@ async function submit() {
       <section class="login-card" aria-labelledby="login-title">
         <h2 id="login-title">登录 CapyIoT</h2>
         <p>使用本地演示账号进入园区工作台</p>
+        <p v-if="route.query.reason==='expired'" class="video-notice" role="status">会话已失效，请重新登录。成功后将重新核验权限并返回原任务。</p>
         <form @submit.prevent="submit">
           <label for="username">账号</label
           ><input
@@ -52,7 +58,7 @@ async function submit() {
             name="username"
             autocomplete="username"
             maxlength="64"
-            placeholder="admin 或 operator"
+            placeholder="请输入账号，如 supervisor"
             required
             :disabled="pending"
           />
@@ -86,8 +92,7 @@ async function submit() {
           </button>
         </form>
         <div class="login-help">
-          演示密码请查看本地 .env 中的<br /><code>DEMO_ADMIN_PASSWORD</code> 或
-          <code>DEMO_OPERATOR_PASSWORD</code>
+          账号和凭据由部署人员提供。登录后仅能访问已授权的园区及业务功能。
         </div>
       </section>
     </div>

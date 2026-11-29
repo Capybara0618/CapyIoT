@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import ReadState from '../components/ReadState.vue'
@@ -7,6 +8,7 @@ import { loadMe, me, type Incident, type Order, type Page } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 type Summary = { total:number;online:number;offline:number;unknown:number;stale:number;abnormal:number|null;healthAvailability:string }
+const route=useRoute()
 const overview = useScopedRead(signal => scopedSnapshot<Summary>('/devices/summary',{signal}))
 function queue<T>(path:string){return useScopedRead(signal => scopedSnapshot<Page<T>>(path,{signal}),r=>r.items.length===0)}
 const review=queue<Incident>('/incidents?status=PENDING_REVIEW&size=8')
@@ -32,6 +34,7 @@ onMounted(()=>void refresh().catch(()=>{}))
 <template>
   <div class="video-page supervisor-workbench">
     <PageHeader><button @click="refresh">刷新概览</button></PageHeader>
+    <p v-if="route.query.notice==='access-denied'" class="video-notice" role="status">原目标页面不在当前权限范围内，已返回工作台。</p>
     <p class="video-muted">{{ me?.displayName }}，先处理需要你决策的事情。维修与独立验收由相应人员执行。</p>
     <section v-if="me?.roleCodes.includes('SYS_ADMIN')" class="video-panel"><h2>平台管理</h2><p>查看园区业务需另行授予对应角色和数据范围。</p><RouterLink to="/administration">管理用户与授权</RouterLink></section>
     <div class="video-metrics">
