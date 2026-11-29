@@ -480,6 +480,10 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return gate.close(actor, key, id, c);
   }
 
+  public Map<String,Object> closureCheck(AuthorizationContext actor,String id) {
+    return gate.closureCheck(actor,id);
+  }
+
   public void workOrderEvent(JsonNode event) {
     var body = event.path("body");
     if (!body.path("sourceType").asText().equals("INCIDENT")) return;

@@ -146,4 +146,9 @@ class FaultController {
       HttpServletRequest req) {
     return ok(faults.close(platform.current(jwt), key, id, body), req);
   }
+
+  @GetMapping("/incidents/{id}/closure-check")
+  ApiResponse<?> closureCheck(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,HttpServletRequest req) {
+    return ok(faults.closureCheck(platform.current(jwt),id),req);
+  }
 }
