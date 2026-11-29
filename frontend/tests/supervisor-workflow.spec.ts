@@ -71,6 +71,7 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   await waitCommand(supervisor, `/workorders/${id}/assign`, () =>
     dialog.getByRole('button', { name: '指派任务', exact: true }).click(),
   )
+  await expect(supervisor).toHaveURL(new RegExp('id=' + id))
   await expect(dialog.getByRole('button', { name: '提交验收结果' })).toHaveCount(0)
   const repairer = await login(browser, 'repairer')
   await repairer.goto('/workorders?id=' + id)
