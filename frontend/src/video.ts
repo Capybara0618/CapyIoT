@@ -1,5 +1,7 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { ApiError, request } from './api'
+import { loadMe, me, allowed, type Me } from './authorization'
+export { loadMe, me, allowed, type Me }
 
 export interface Page<T> {
   items: T[]
@@ -164,18 +166,6 @@ export interface Event {
   traceId: string
   payload?: unknown
 }
-export interface Me {
-  userId: string
-  displayName: string
-  permissionCodes: string[]
-  roleCodes: string[]
-}
-export const me = ref<Me | null>(null)
-export const allowed = (permission: string) =>
-  computed(() => me.value?.permissionCodes.includes(permission) ?? false)
-export async function loadMe() {
-  me.value = await core<Me>('/auth/me')
-}
 window.addEventListener('capyiot:unauthorized', () => {
   me.value = null
   pending.clear()
@@ -236,6 +226,11 @@ window.addEventListener('capyiot:session-changed', () => {
   pending.clear()
   uncertainWorkOrder.value = null
 })
+window.addEventListener('capyiot:authorization-invalidated', () => {
+  sessionGeneration++
+  pending.clear()
+  uncertainWorkOrder.value = null
+})
 export async function command<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
   const generation = sessionGeneration
   const unresolved = uncertainWorkOrder.value
@@ -258,7 +253,7 @@ export async function command<T>(path: string, body: unknown, method = 'POST'): 
       body: content,
       headers: { 'Idempotency-Key': key },
     })
-    if (generation !== sessionGeneration) return result
+    if (generation !== sessionGeneration) throw new DOMException('会话已变化', 'AbortError')
     pending.delete(signature)
     if (path.startsWith('/workorders')) uncertainWorkOrder.value = null
     return result

@@ -43,9 +43,10 @@ export function clearSession() {
 }
 
 export async function logout() {
+  const current = session.value
   try {
     await request('/auth/logout', { method: 'POST' })
   } finally {
-    clearSession()
+    if (session.value === current) clearSession()
   }
 }

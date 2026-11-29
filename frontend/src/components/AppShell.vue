@@ -5,6 +5,7 @@ import { Layers3, MapPin, Bell, ChevronDown, LogOut, ShieldCheck, RefreshCw } fr
 import { pages } from '../router'
 import { logout, session } from '../session'
 import { request, type Health } from '../api'
+import { currentParkId, loadMe, me } from '../authorization'
 
 const route = useRoute()
 const router = useRouter()
@@ -40,7 +41,7 @@ async function signOut() {
   await router.replace('/login')
 }
 
-onMounted(checkHealth)
+onMounted(() => { void checkHealth(); void loadMe().catch(() => {}) })
 </script>
 
 <template>
@@ -70,8 +71,8 @@ onMounted(checkHealth)
     <div class="workspace">
       <header class="topbar">
         <div class="campus">
-          <MapPin :size="16" /><span>演示园区</span
-          ><span class="campus-code">{{ 'CAMPUS-A' }}</span>
+          <MapPin :size="16" /><span>{{ me ? currentParkId ? '当前授权园区' : '无园区业务范围' : '正在核验范围' }}</span
+          ><span v-if="currentParkId" class="campus-code">{{ currentParkId }}</span>
         </div>
         <div class="topbar-actions">
           <div class="health-indicator" role="status" :title="error || health?.checkedAt">
