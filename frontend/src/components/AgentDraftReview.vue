@@ -9,7 +9,7 @@ const emit = defineEmits<{ decide: [action: 'confirm' | 'reject', reason?: strin
 const reviewed = ref(false),
   reason = ref('')
 watch(
-  () => [props.draft.draftId, props.draft.revision, props.draft.contentHash],
+  () => [props.draft.draftId, props.draft.revision, props.draft.contentHash, props.draft.evidenceStatus, props.canConfirm, props.draft.expiresAt],
   () => {
     reviewed.value = false
     reason.value = ''
@@ -30,6 +30,8 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
         >版本 {{ draft.revision }}</span
       >
     </div>
+    <p class="video-notice">当前审阅版本 {{ draft.revision }}。确认绑定本版本内容；需要修改时返回对话补充要求，生成新修订后重新审阅。</p>
+    <p v-if="draft.status!=='EXECUTED'" class="draft-not-created">草稿尚未取得正式工单成功回执</p>
     <p v-if="pending" class="video-notice">
       这是一份待确认的草稿。确认后才会创建正式维修工单，负责人和验收人由后续分配流程指定。
     </p>
@@ -83,7 +85,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
             <td>
               <RouterLink :to="{ path: '/devices', query: { id: item.deviceId } }">{{
                 deviceName(item.deviceId)
-              }}</RouterLink><small class="draft-device-id">{{ item.deviceId }}</small>
+              }}</RouterLink><small class="draft-device-id">{{ draft.devices.find(d=>d.deviceId===item.deviceId)?.assetCode }}</small>
             </td>
             <td>{{ item.deviceRole === 'MAIN' ? '主设备' : '关联设备' }}</td>
             <td>{{ item.issueDescription }}</td>
@@ -120,7 +122,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
           创建请求未通过业务校验或当前授权，请核查来源故障和账号权限后重新准备草稿。
         </p>
         <RouterLink
-          v-if="draft.execution.workOrderId"
+          v-if="draft.status==='EXECUTED' && draft.execution.workOrderId"
           :to="{ path: '/workorders', query: { id: draft.execution.workOrderId } }"
           >查看正式工单 {{ draft.execution.workOrderNo }}</RouterLink
         >
@@ -136,7 +138,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
       >
       <label>拒绝原因（可选）<textarea v-model="reason" maxlength="1000" :disabled="busy" /></label>
       <div class="video-actions">
-        <button class="primary" :disabled="busy || !reviewed" @click="emit('decide', 'confirm')">
+        <button class="primary" :disabled="busy || !reviewed || draft.evidenceStatus==='UNAVAILABLE'" @click="emit('decide', 'confirm')">
           确认创建正式工单</button
         ><button :disabled="busy" @click="emit('decide', 'reject', reason)">拒绝此草稿</button>
       </div>
@@ -151,6 +153,8 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
     >
       此草稿不可执行。如仍需维修，请重新生成草稿。
     </p>
+    <RouterLink to="/assistant">返回对话补充要求</RouterLink>
+    <details><summary>技术定位信息</summary><p>草稿 {{ draft.draftId }} · 版本 {{ draft.revision }}</p><p>内容指纹 {{ draft.contentHash }}</p></details>
   </section>
 </template>
 
