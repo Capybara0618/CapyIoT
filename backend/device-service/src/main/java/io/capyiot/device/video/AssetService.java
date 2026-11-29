@@ -134,20 +134,47 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         });
     }
     public Page<Map<String,Object>> devices(AuthorizationContext actor,String type,String areaId,String areaScope,String status,String connectivity,String mode,String freshness,String keyword,String pointId,int page,int size) {
-        checkPage(page,size); Set<String> visible=visibleDeviceIds(actor,"device.read");
-        Set<String> locations=null;
-        if(areaId!=null) { var a=area(areaId); requireArea(actor,"device.read",str(a,"park_id"),areaId); locations=areaScope.equals("EXACT")?Set.of(areaId):descendants(str(a,"park_id"),List.of(areaId)); }
-        final Set<String> selected=locations;
-        Set<String> bound=pointId==null?null:store.db.queryForList("SELECT ipc_device_id FROM monitoring_point_binding WHERE monitoring_point_id=? AND valid_to IS NULL",String.class,pointId).stream().collect(Collectors.toSet());
-        if(pointId!=null) point(actor,"device.read",pointId);
-        var items=store.db.queryForList("SELECT d.id FROM device d WHERE NOT d.legacy_only AND d.device_type IS NOT NULL ORDER BY d.created_at DESC,d.id DESC").stream()
-                .map(d->str(d,"id")).filter(visible::contains).map(this::summary)
-                .filter(d->type==null||type.equals(d.get("deviceType"))).filter(d->selected==null||selected.contains(d.get("areaId")))
-                .filter(d->status==null||status.equals(d.get("assetStatus"))).filter(d->connectivity==null||connectivity.equals(d.get("connectivityStatus")))
-                .filter(d->mode==null||mode.equals(d.get("operatingMode"))).filter(d->freshness==null||freshness.equals(d.get("dataFreshness")))
-                .filter(d->bound==null||bound.contains(d.get("deviceId")))
-                .filter(d->keyword==null||(d.get("name")+" "+d.get("assetCode")).toLowerCase(Locale.ROOT).contains(keyword.toLowerCase(Locale.ROOT))).toList();
-        var result=page(items,page,size);enrichHealth(result.items());return result;
+        return devices(actor,type,areaId,areaScope,status,connectivity,mode,freshness,keyword,pointId,page,size,null);
+    }
+    public Page<Map<String,Object>> devices(AuthorizationContext actor,String type,String areaId,String areaScope,String status,String connectivity,String mode,String freshness,String keyword,String pointId,int page,int size,String park) {
+        checkPage(page,size); requirePark(actor,"device.read",park);
+        var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("visible",visibleDeviceIds(actor,"device.read"));
+        if(((Collection<?>)params.getValue("visible")).isEmpty())return new Page<>(List.of(),0,page,size);
+        StringBuilder where=new StringBuilder(" WHERE NOT d.legacy_only AND d.device_type IS NOT NULL AND d.id IN (:visible)");
+        filter(where,params,"d.campus_id","park",park);filter(where,params,"d.device_type","type",type);
+        filter(where,params,"d.asset_status","status",status);
+        filter(where,params,"COALESCE(s.connectivity_status,'UNKNOWN')","connectivity",connectivity);
+        filter(where,params,"COALESCE(s.operating_mode,'UNKNOWN')","mode",mode);
+        filter(where,params,"COALESCE(s.data_freshness,'NO_DATA')","freshness",freshness);
+        if(areaId!=null){
+            var a=area(areaId);requireArea(actor,"device.read",str(a,"park_id"),areaId);
+            var areas=areaScope.equals("EXACT")?Set.of(areaId):descendants(str(a,"park_id"),List.of(areaId));
+            where.append(" AND d.area_id IN (:locations)");params.addValue("locations",areas);
+        }
+        if(pointId!=null){point(actor,"device.read",pointId);where.append(" AND EXISTS(SELECT 1 FROM monitoring_point_binding b WHERE b.ipc_device_id=d.id AND b.monitoring_point_id=:point AND b.valid_to IS NULL)");params.addValue("point",pointId);}
+        if(keyword!=null){where.append(" AND LOCATE(:keyword,LOWER(CONCAT(d.name,' ',d.device_code)))>0");params.addValue("keyword",keyword.toLowerCase(Locale.ROOT));}
+        String joins=" FROM device d JOIN area a ON a.id=d.area_id LEFT JOIN device_runtime_state s ON s.device_id=d.id";
+        var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+        long total=jdbc.queryForObject("SELECT COUNT(*)"+joins+where,params,Long.class);
+        params.addValue("limit",size).addValue("offset",(long)(page-1)*size);
+        var items=jdbc.queryForList(SUMMARY_SELECT+joins+where+" ORDER BY d.created_at DESC,d.id DESC LIMIT :limit OFFSET :offset",params).stream().map(this::summaryRow).toList();
+        enrichHealth(items);return new Page<>(items,total,page,size);
+    }
+    void requirePark(AuthorizationContext actor,String permission,String park) {
+        if(park!=null&&actor.require(permission).stream().noneMatch(g->park.equals(g.parkId())))throw ApiProblem.forbidden();
+    }
+    private static void filter(StringBuilder where,org.springframework.jdbc.core.namedparam.MapSqlParameterSource params,String column,String name,Object value){
+        if(value!=null){where.append(" AND ").append(column).append("=:").append(name);params.addValue(name,value);}
+    }
+    private static final String SUMMARY_SELECT="""
+        SELECT d.id AS deviceId,d.device_code AS assetCode,d.device_type AS deviceType,d.name,d.campus_id AS parkId,
+        d.area_id AS areaId,a.name AS areaName,d.asset_status AS assetStatus,d.version,d.updated_at AS updatedAt,
+        COALESCE(s.connectivity_status,'UNKNOWN') AS connectivityStatus,COALESCE(s.operating_mode,'UNKNOWN') AS operatingMode,
+        COALESCE(s.data_freshness,'NO_DATA') AS dataFreshness,COALESCE(s.version,0) AS stateVersion,
+        s.last_heartbeat_received_at AS lastHeartbeatReceivedAt,s.last_business_data_received_at AS lastBusinessDataReceivedAt
+        """;
+    private Map<String,Object> summaryRow(Map<String,Object> result){
+        result.put("healthStatus","UNKNOWN");result.put("healthAvailability","NOT_QUERIED");return Views.row(result);
     }
     private void enrichHealth(List<Map<String,Object>> rows) {
         if(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())throw new IllegalStateException("Health composition must run outside local transactions");
@@ -248,25 +275,48 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         }
         return result;
     }
-    public Map<String,Object> overview(AuthorizationContext actor) {
-        var rows=visibleDeviceIds(actor,"device.read").stream().map(this::summary).toList();
-        enrichHealth(rows);Map<String,Object> result=new LinkedHashMap<>();result.put("total",rows.size());
-        for(String state:List.of("ONLINE","OFFLINE","UNKNOWN"))result.put(state.toLowerCase(Locale.ROOT),rows.stream().filter(r->state.equals(r.get("connectivityStatus"))).count());
-        boolean healthComplete=rows.stream().allMatch(r->"AVAILABLE".equals(r.get("healthAvailability")));
-        result.put("healthAvailability",healthComplete?"AVAILABLE":"UNAVAILABLE");
-        result.put("abnormal",healthComplete?rows.stream().filter(r->Set.of("FAULT","WARNING").contains(r.get("healthStatus"))).count():null);
-        result.put("stale",rows.stream().filter(r->"STALE".equals(r.get("dataFreshness"))).count());return result;
+    public Map<String,Object> overview(AuthorizationContext actor) {return overview(actor,null);}
+    public Map<String,Object> overview(AuthorizationContext actor,String park) {
+        requirePark(actor,"device.read",park);
+        var ids=new ArrayList<>(visibleDeviceIds(actor,"device.read"));
+        Map<String,Object> result=new LinkedHashMap<>();long total=0,online=0,offline=0,unknown=0,stale=0,abnormal=0;boolean complete=true;
+        var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+        for(int i=0;i<ids.size();i+=100){
+            var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",ids.subList(i,Math.min(i+100,ids.size())));
+            var where=new StringBuilder(" WHERE d.id IN (:ids) AND NOT d.legacy_only AND d.device_type IS NOT NULL");
+            filter(where,params,"d.campus_id","park",park);
+            var grouped=jdbc.queryForMap("SELECT COUNT(*) AS total,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='ONLINE') AS online,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='OFFLINE') AS offline,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='UNKNOWN') AS unknownCount,SUM(s.data_freshness='STALE') AS stale FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id"+where,params);
+            total+=number(grouped,"total");online+=number(grouped,"online");offline+=number(grouped,"offline");unknown+=number(grouped,"unknownCount");stale+=number(grouped,"stale");
+            var healthRows=jdbc.queryForList("SELECT d.id AS deviceId FROM device d"+where,params);
+            enrichHealth(healthRows);
+            complete&=healthRows.stream().allMatch(r->"AVAILABLE".equals(r.get("healthAvailability")));
+            abnormal+=healthRows.stream().filter(r->Set.of("FAULT","WARNING").contains(r.get("healthStatus"))).count();
+        }
+        result.put("total",total);result.put("online",online);result.put("offline",offline);result.put("unknown",unknown);result.put("stale",stale);
+        result.put("healthAvailability",complete?"AVAILABLE":"UNAVAILABLE");result.put("abnormal",complete?abnormal:null);return result;
     }
+    private static long number(Map<String,Object> row,String key){return row.get(key) instanceof Number n?n.longValue():0;}
     public Map<String,Object> events(AuthorizationContext actor,String deviceId,String type,String status,Instant from,Instant to,int page,int size) {
+        return events(actor,deviceId,type,status,from,to,page,size,null);
+    }
+    public Map<String,Object> events(AuthorizationContext actor,String deviceId,String type,String status,Instant from,Instant to,int page,int size,String park) {
+        checkPage(page,size);requirePark(actor,"event.read",park);
         if(type!=null&&!Set.of("STATUS_OBSERVATION","DEVICE_FAULT","DEVICE_RECOVERED").contains(type))throw ApiProblem.invalid("事件类型无效；心跳不作为长期业务事件保存");
         if(status!=null&&!Set.of("APPLIED","IGNORED_STALE","DUPLICATE").contains(status))throw ApiProblem.invalid("处理状态无效");
         if(from!=null&&to!=null&&!from.isBefore(to))throw ApiProblem.invalid("时间范围无效");
         Set<String> visible=new HashSet<>(visibleDeviceIds(actor,"event.read"));visible.retainAll(visibleDeviceIds(actor,"device.read"));
-        var rows=store.db.queryForList("SELECT event_id AS eventId,device_id AS deviceId,event_type AS eventType,stream_key AS streamKey,sequence_no AS sequence,session_epoch AS sessionEpoch,occurred_at AS occurredAt,received_at AS receivedAt,source,processing_status AS processingStatus,trace_id AS traceId FROM device_event WHERE schema_version='1' ORDER BY received_at DESC,id DESC").stream()
-            .filter(r->visible.contains(r.get("deviceId"))&&(deviceId==null||deviceId.equals(r.get("deviceId"))))
-            .filter(r->type==null||type.equals(r.get("eventType"))).filter(r->status==null||status.equals(r.get("processingStatus")))
-            .filter(r->from==null||!DbTime.instant(r.get("receivedAt")).isBefore(from)).filter(r->to==null||DbTime.instant(r.get("receivedAt")).isBefore(to)).map(Views::row).toList();
-        return Views.page(rows,page,size);
+        if(visible.isEmpty())return Map.of("items",List.of(),"total",0,"page",page,"size",size);
+        var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("visible",visible);
+        var where=new StringBuilder(" WHERE e.schema_version='1' AND e.device_id IN (:visible)");
+        filter(where,params,"d.campus_id","park",park);filter(where,params,"e.device_id","device",deviceId);filter(where,params,"e.event_type","type",type);filter(where,params,"e.processing_status","status",status);
+        if(from!=null){where.append(" AND e.received_at>=:from");params.addValue("from",Timestamp.from(from));}
+        if(to!=null){where.append(" AND e.received_at<:to");params.addValue("to",Timestamp.from(to));}
+        var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+        String join=" FROM device_event e JOIN device d ON d.id=e.device_id";
+        long total=jdbc.queryForObject("SELECT COUNT(*)"+join+where,params,Long.class);
+        params.addValue("limit",size).addValue("offset",(long)(page-1)*size);
+        var rows=jdbc.queryForList("SELECT e.event_id AS eventId,e.device_id AS deviceId,d.name AS deviceName,d.device_code AS assetCode,e.event_type AS eventType,e.stream_key AS streamKey,e.sequence_no AS sequence,e.session_epoch AS sessionEpoch,e.occurred_at AS occurredAt,e.received_at AS receivedAt,e.source,e.processing_status AS processingStatus,e.trace_id AS traceId"+join+where+" ORDER BY e.received_at DESC,e.id DESC LIMIT :limit OFFSET :offset",params).stream().map(Views::row).toList();
+        return Map.of("items",rows,"total",total,"page",page,"size",size);
     }
     public Map<String,Object> event(AuthorizationContext actor,String id) {
         var rows=store.db.queryForList("SELECT event_id AS eventId,device_id AS deviceId,event_type AS eventType,stream_key AS streamKey,sequence_no AS sequence,session_epoch AS sessionEpoch,occurred_at AS occurredAt,received_at AS receivedAt,source,processing_status AS processingStatus,trace_id AS traceId,payload_json AS payload FROM device_event WHERE event_id=? AND schema_version='1'",id);
@@ -436,11 +486,18 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         return Map.of("targetId",target,"asOf",asOf,"nodes",selected.stream().sorted().map(this::summary).toList(),"relations",edges.stream().map(Views::row).toList(),"completeness",incomplete?"INCOMPLETE":"COMPLETE","unknownRelations",incomplete||edges.isEmpty(),"configurationStatus",edges.isEmpty()?"UNCONFIGURED":"CONFIGURED_RELATIONS_AVAILABLE");
     }
     public Page<Map<String,Object>> history(AuthorizationContext actor,String id,String dimension,Instant from,Instant to,int page,int size) {
-        requireVisibleDevices(actor,"device.read",List.of(id)); requireVisibleDevices(actor,"event.read",List.of(id)); checkPage(page,size);
-        var rows=store.db.queryForList("SELECT history_id AS historyId,state_dimension AS stateDimension,old_value AS oldValue,new_value AS newValue,source_event_id AS sourceEventId,occurred_at AS occurredAt,received_at AS receivedAt,stream_key AS streamKey,stream_sequence AS streamSequence,state_version AS stateVersion FROM device_status_history WHERE device_id=? ORDER BY received_at DESC,history_id DESC",id).stream()
-                .filter(h->dimension==null||dimension.equals(h.get("stateDimension"))).filter(h->from==null||!DbTime.instant(h.get("receivedAt")).isBefore(from))
-                .filter(h->to==null||DbTime.instant(h.get("receivedAt")).isBefore(to)).toList();
-        return page(rows,page,size);
+        requireVisibleDevices(actor,"device.read",List.of(id));requireVisibleDevices(actor,"event.read",List.of(id));checkPage(page,size);
+        if(from!=null&&to!=null&&!from.isBefore(to))throw ApiProblem.invalid("时间范围无效");
+        var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("device",id);
+        var where=new StringBuilder(" WHERE device_id=:device");
+        filter(where,params,"state_dimension","dimension",dimension);
+        if(from!=null){where.append(" AND received_at>=:from");params.addValue("from",Timestamp.from(from));}
+        if(to!=null){where.append(" AND received_at<:to");params.addValue("to",Timestamp.from(to));}
+        var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+        long total=jdbc.queryForObject("SELECT COUNT(*) FROM device_status_history"+where,params,Long.class);
+        params.addValue("limit",size).addValue("offset",(long)(page-1)*size);
+        var rows=jdbc.queryForList("SELECT history_id AS historyId,state_dimension AS stateDimension,old_value AS oldValue,new_value AS newValue,source_event_id AS sourceEventId,occurred_at AS occurredAt,received_at AS receivedAt,stream_key AS streamKey,stream_sequence AS streamSequence,state_version AS stateVersion FROM device_status_history"+where+" ORDER BY received_at DESC,history_id DESC LIMIT :limit OFFSET :offset",params).stream().map(Views::row).toList();
+        return new Page<>(rows,total,page,size);
     }
     private JsonNode write(AuthorizationContext actor,String key,String park,String type,Object command,Supplier<?> body) {
         return commands.execute(park,key,actor.userId(),type,command,()->{

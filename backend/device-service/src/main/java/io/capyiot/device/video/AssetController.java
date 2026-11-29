@@ -25,8 +25,8 @@ class AssetController {
     @GetMapping("/devices") ApiResponse<?> devices(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) DeviceType deviceType,@RequestParam(required=false) String areaId,
         @RequestParam(defaultValue="SUBTREE") AreaScope areaScope,@RequestParam(required=false) AssetStatus assetStatus,@RequestParam(required=false) Connectivity connectivityStatus,
         @RequestParam(required=false) OperatingMode operatingMode,@RequestParam(required=false) Freshness dataFreshness,@RequestParam(required=false) String keyword,@RequestParam(required=false) String monitoringPointId,
-        @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,HttpServletRequest req) {
-        return ok(assets.devices(platform.current(jwt),name(deviceType),areaId,areaScope.name(),name(assetStatus),name(connectivityStatus),name(operatingMode),name(dataFreshness),keyword,monitoringPointId,page,size),req);
+        @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,@RequestParam(required=false) String parkId,HttpServletRequest req) {
+        return ok(assets.devices(platform.current(jwt),name(deviceType),areaId,areaScope.name(),name(assetStatus),name(connectivityStatus),name(operatingMode),name(dataFreshness),keyword,monitoringPointId,page,size,parkId),req);
     }
     private org.springframework.http.ResponseEntity<?> created(com.fasterxml.jackson.databind.JsonNode body,HttpServletRequest req){return org.springframework.http.ResponseEntity.status(body.path("created").asBoolean()?201:200).body(ok(body,req));}
     enum AreaScope { EXACT,SUBTREE }

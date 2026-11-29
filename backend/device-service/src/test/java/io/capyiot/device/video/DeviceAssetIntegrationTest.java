@@ -197,6 +197,23 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void deviceSearchPaginatesBeyondFirstHundredAndKeepsAuthorizedTotals() {
+    String base = device("PAGE-BASE", DeviceType.IPC);
+    for (int i=0;i<120;i++) {
+      String id=UUID.randomUUID().toString();
+      store.db.update("INSERT INTO device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash) SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash FROM device WHERE id=?",id,"PAGE-"+i,"page camera "+i,base);
+      store.db.update("INSERT INTO device_runtime_state(device_id) VALUES(?)",id);
+    }
+    var first=assets.devices(supervisor,"IPC",null,"SUBTREE",null,null,null,null,"page",null,1,100,"CAMPUS-A");
+    var second=assets.devices(supervisor,"IPC",null,"SUBTREE",null,null,null,null,"page",null,2,100,"CAMPUS-A");
+    assertEquals(121,first.total());assertEquals(100,first.items().size());assertEquals(21,second.items().size());
+    var ids=first.items().stream().map(r->r.get("deviceId")).collect(java.util.stream.Collectors.toSet());
+    assertTrue(second.items().stream().noneMatch(r->ids.contains(r.get("deviceId"))));
+    assertThrows(ApiProblem.class,()->assets.devices(supervisor,null,null,"SUBTREE",null,null,null,null,null,null,1,20,"PARK-B"));
+    assertEquals(121,((Number)assets.overview(supervisor,"CAMPUS-A").get("total")).intValue());
+  }
+
+  @Test
   void newCanonicalLocationTreeDoesNotInventLegacyForeignKeys() {
     String suffix = UUID.randomUUID().toString();
     String building =
