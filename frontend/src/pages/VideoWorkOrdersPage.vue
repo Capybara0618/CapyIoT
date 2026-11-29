@@ -116,7 +116,7 @@ const listing = useScopedRead(
   (r) => !r.items.length,
 )
 async function reload() {
-  await url.update({ status: status.value, ...filters, page: rows.value.page })
+  void url.update({ status: status.value, ...filters, page: rows.value.page }).catch(() => {})
   await listing.refresh()
   if (listing.data.value) rows.value = listing.data.value
 }
@@ -135,7 +135,7 @@ async function open(id: string) {
   deviceResults.value = Object.fromEntries(o.deviceItems.map((d) => [d.deviceId, '']))
   checks.forEach((c) => (c.passed = false))
   acceptance.comment = ''
-  await url.update({ id })
+  void url.update({ id }).catch(() => {})
 }
 async function readPeople() {
   if (!selected.value) return

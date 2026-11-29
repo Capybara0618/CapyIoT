@@ -84,6 +84,7 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   await waitCommand(repairer, `/workorders/${id}/repair-records`, () =>
     repairer.getByRole('button', { name: '保存记录', exact: true }).click(),
   )
+  await expect(repairer.getByRole('button', { name: '提交验收', exact: true })).toBeEnabled()
   await repairer.getByLabel('完工总结', { exact: true }).fill('核查完成，请独立验收')
   await repairer.getByLabel(/的处置结果/).fill('连接和业务状态核查完成')
   await waitCommand(repairer, `/workorders/${id}/submit-completion`, () =>
