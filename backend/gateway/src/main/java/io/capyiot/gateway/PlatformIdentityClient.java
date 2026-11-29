@@ -100,16 +100,16 @@ class PlatformIdentityClient {
                               .exchangeToMono(
                                   response -> {
                                     if (!response.statusCode().is2xxSuccessful()) {
-                                      boolean rejected = response.statusCode().value() == 401;
-                                      return response
-                                          .releaseBody()
-                                          .then(
-                                              Mono.error(
-                                                  new ResponseStatusException(
-                                                      rejected
-                                                          ? HttpStatus.UNAUTHORIZED
-                                                          : HttpStatus.SERVICE_UNAVAILABLE,
-                                                      rejected ? "会话失效或账号密码错误" : "平台授权服务暂不可用")));
+                                      int upstreamStatus = response.statusCode().value();
+                                      return response.bodyToMono(byte[].class).defaultIfEmpty(new byte[0])
+                                          .flatMap(bytes -> {
+                                            String code = "UNKNOWN";
+                                            try { code = json.readTree(bytes).path("code").asText("UNKNOWN"); }
+                                            catch (Exception ignored) { /* A malformed service failure is not proof of a revoked user. */ }
+                                            boolean rejected = upstreamStatus == 401 && java.util.Set.of("SESSION_INVALID", "AUTHORIZATION_CHANGED", "LOGIN_FAILED", "TOKEN_INVALID", "ACTOR_TOKEN_INVALID").contains(code);
+                                            org.slf4j.LoggerFactory.getLogger(PlatformIdentityClient.class).warn("Platform identity rejection operation={} status={} code={}", operation.name(), upstreamStatus, code);
+                                            return Mono.error(new ResponseStatusException(rejected ? HttpStatus.UNAUTHORIZED : HttpStatus.SERVICE_UNAVAILABLE, rejected ? "会话失效或账号密码错误" : "平台授权服务暂不可用"));
+                                          });
                                     }
                                     return response
                                         .bodyToMono(byte[].class)

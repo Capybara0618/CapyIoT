@@ -22,6 +22,7 @@ import reactor.netty.http.server.HttpServer;
 class GatewayIntegrationTest {
   private static final AtomicBoolean REVOKED = new AtomicBoolean();
   private static final AtomicBoolean UNAVAILABLE = new AtomicBoolean();
+  private static final AtomicBoolean SERVICE_REJECTED = new AtomicBoolean();
   private static final java.util.concurrent.atomic.AtomicInteger READ_ATTEMPTS = new java.util.concurrent.atomic.AtomicInteger();
   private static final java.util.concurrent.atomic.AtomicInteger WRITE_ATTEMPTS = new java.util.concurrent.atomic.AtomicInteger();
   private static final com.nimbusds.jose.jwk.RSAKey SERVICE_KEY = serviceKey();
@@ -138,7 +139,7 @@ class GatewayIntegrationTest {
                                                 body,
                                                 "PLATFORM_LOGIN")
                                             || !body.contains("test-password"))
-                                          return res.status(401).send().then();
+                                          return res.status(401).header("Content-Type","application/json").sendString(Mono.just("{\"code\":\"LOGIN_FAILED\"}")).then();
                                         String json =
                                             "{\"userId\":\"USER-OPERATOR\",\"loginName\":\"operator\",\"displayName\":\"Operator\",\"authorizationVersion\":1,\"sessionId\":\"session-1\",\"jti\":\"token-1\",\"expiresAt\":\""
                                                 + Instant.now().plusSeconds(3600)
@@ -162,7 +163,8 @@ class GatewayIntegrationTest {
                                             "IDENTITY_CONTEXT"))
                                           return res.status(401).send().then();
                                         if (UNAVAILABLE.get()) return res.status(503).send().then();
-                                        if (REVOKED.get()) return res.status(401).send().then();
+                                        if (REVOKED.get()) return res.status(401).header("Content-Type","application/json").sendString(Mono.just("{\"code\":\"SESSION_INVALID\"}")).then();
+                                        if (SERVICE_REJECTED.get()) return res.status(401).header("Content-Type","application/json").sendString(Mono.just("{\"code\":\"SERVICE_TOKEN_INVALID\"}")).then();
                                         return res.header("Content-Type", "application/json")
                                             .sendString(
                                                 Mono.just(
@@ -313,6 +315,17 @@ class GatewayIntegrationTest {
       REVOKED.set(false);
       UNAVAILABLE.set(false);
     }
+  }
+
+  @Test
+  void serviceIdentityFailureDoesNotMasqueradeAsRevokedHumanSession() throws Exception {
+    String token=login();
+    try {
+      SERVICE_REJECTED.set(true);
+      client().get().uri("/api/v1/health").headers(h->h.setBearerAuth(token)).exchange().expectStatus().isEqualTo(503).expectBody().jsonPath("$.code").isEqualTo("AUTHORIZATION_UNAVAILABLE");
+      SERVICE_REJECTED.set(false);
+      client().get().uri("/api/v1/health").headers(h->h.setBearerAuth(token)).exchange().expectStatus().isOk();
+    } finally { SERVICE_REJECTED.set(false); }
   }
 
   @Test
