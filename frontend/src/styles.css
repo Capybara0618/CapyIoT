@@ -1,5 +1,5 @@
 :root {
-  --font-ui: 'Poppins', 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --font-ui: 'Noto Sans SC Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --font-editorial: 'Lora Variable', 'Noto Sans SC Variable', Georgia, serif;
   font-family: var(--font-ui);
   font-synthesis: none;
