@@ -214,11 +214,15 @@ class CloudNativeEnvironmentBoundaries(unittest.TestCase):
         value = cn.endpoint_objects(cn.check_infra(self.containers(), "network"))
         services = [x for x in value["items"] if x["kind"] == "Service"]
         slices = [x for x in value["items"] if x["kind"] == "EndpointSlice"]
-        self.assertEqual(len(services), 3)
+        self.assertEqual(len(services), 4)
+        self.assertEqual({x['metadata']['name'] for x in services}, {'mysql','kafka','emqx','redis'})
         self.assertTrue(all("selector" not in x["spec"] for x in services))
         kafka = next(x for x in slices if x["metadata"]["labels"]["kubernetes.io/service-name"] == "kafka")
         self.assertEqual(kafka["ports"][0]["port"], 39092)
         self.assertEqual(kafka["endpoints"][0]["addresses"], ["10.250.80.11"])
+        redis = next(x for x in slices if x['metadata']['labels']['kubernetes.io/service-name']=='redis')
+        self.assertEqual(redis['ports'][0]['port'],6379)
+        self.assertEqual(redis['endpoints'][0]['addresses'],['10.250.80.13'])
 
     def test_resource_shortage_blocks_before_kind_or_network_changes(self):
         target = self.target(self.fixture())

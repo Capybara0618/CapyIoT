@@ -488,8 +488,7 @@ class DeviceAssetIntegrationTest {
                 .with(jwt().jwt(token))
                 .param("actorUserId", "USER-ADMIN")
                 .param("parkId", "PARK-B"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.total").value(0));
+        .andExpect(status().isForbidden());
   }
 
   @Test

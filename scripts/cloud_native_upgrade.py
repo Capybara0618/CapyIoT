@@ -63,10 +63,10 @@ def upgrade_copy(target, backup, folder):
         if hashlib.sha256(db(mysql,statement).encode()).hexdigest()!=old_rows: raise AssertionError("Outbox migration changed existing column values")
         if not after["migrations"]["device_db.flyway_schema_history"].startswith(before["migrations"]["device_db.flyway_schema_history"]):
             raise AssertionError("Historical migration checksums changed")
-        if not after["migrations"]["device_db.flyway_schema_history"].splitlines()[-1].startswith("16\t"):
-            raise AssertionError("Device schema did not reach version 16")
+        if not after["migrations"]["device_db.flyway_schema_history"].splitlines()[-1].startswith("17\t"):
+            raise AssertionError("Device schema did not reach version 17")
         write_json(folder/"upgrade-proof.json",{"project":project,"sourceSqlSha256":original["sqlSha256"],
-            "schemaBefore":15,"schemaAfter":16,"historicalRowsPreserved":True,"outboxOldColumnsSha256":old_rows,
+            "schemaBefore":15,"schemaAfter":17,"historicalRowsPreserved":True,"outboxOldColumnsSha256":old_rows,
             "applicationWritersStarted":False,"inventoryBefore":before,"inventoryAfter":after})
     finally:
         subprocess.run(clone.compose("stop"),cwd=ROOT,env=command_env(clone.compose("stop")),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

@@ -715,7 +715,7 @@ services:
         VITE_GRAFANA_URL: http://localhost:${MS_GRAFANA_PORT:?}/d/capyiot
         VITE_JAEGER_URL: http://localhost:${MS_JAEGER_PORT:?}
     environment:
-      NGINX_ENVSUBST_FILTER: ^SESSION_PROXY_KEY$
+      NGINX_ENVSUBST_FILTER: ^(SESSION_PROXY_KEY|NGINX_RESOLVER|NGINX_GATEWAY_HOST)$
     ports:
     - 127.0.0.1:${MS_HTTP_PORT:?}:8080
     - 127.0.0.1:${MS_HTTPS_PORT:?}:8443

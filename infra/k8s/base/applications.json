@@ -327,7 +327,7 @@
         "CAPYIOT_DB_PASSWORD_NAME": "DEVICE_DB_PASSWORD",
         "CAPYIOT_FINGERPRINT_NAME": "DEVICE_COMMAND_FINGERPRINT_KEY",
         "DEVICE_DOMAIN_RUNTIME_ENABLED": "false",
-        "CAPYIOT_SCHEMA_VERSION": "16",
+        "CAPYIOT_SCHEMA_VERSION": "17",
         "DEVICE_RUNTIME_ENABLED": "false",
         "DEVICE_KEY_FILE": "/run/secrets/device-keys.json",
         "EMQX_MANAGEMENT_URL": "http://emqx:18083",

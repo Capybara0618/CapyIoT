@@ -419,6 +419,25 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void closurePreviewIsReadOnlyAndNeverTreatsUnknownAuthorityAsReady() {
+    String id = open();
+    var beforeIncident = store.db.queryForMap("SELECT * FROM incident WHERE incident_id=?", id);
+    var beforeGate = store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?", id);
+    var beforeOutbox = store.db.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class);
+    var beforeJournal = store.db.queryForObject("SELECT COUNT(*) FROM command_request", Integer.class);
+    for (int i=0;i<3;i++) assertEquals(false, gate.closureCheck(actor(),id).get("eligible"));
+    assertEquals(beforeIncident,store.db.queryForMap("SELECT * FROM incident WHERE incident_id=?",id));
+    assertEquals(beforeGate,store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?",id));
+    assertEquals(beforeOutbox,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event",Integer.class));
+    assertEquals(beforeJournal,store.db.queryForObject("SELECT COUNT(*) FROM command_request",Integer.class));
+    recovered(id);
+    orders.states.put(id,new FaultOrders.State(id,List.of(),List.of(),false,Instant.now()));
+    var preview=gate.closureCheck(actor(),id);
+    assertEquals(false,preview.get("eligible"));
+    assertTrue(preview.get("checks").toString().contains("UNKNOWN"));
+  }
+
+  @Test
   void healthyCloseCommitsJournalAndOutboxAndReplaysWithoutAnotherClose() throws Exception {
     String id = open();
     recovered(id);

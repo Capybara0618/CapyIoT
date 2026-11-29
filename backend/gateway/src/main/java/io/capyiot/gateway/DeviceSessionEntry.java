@@ -27,6 +27,7 @@ class DeviceSessionEntry implements WebFilter {
   private final byte[] proxyKey;
   private final ReactiveStringRedisTemplate redis;
   private final boolean distributed;
+  private final java.time.Clock clock;
   private static final DefaultRedisScript<Long> LIMIT = new DefaultRedisScript<>(
       "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],90) end; return n",Long.class);
   private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
@@ -37,6 +38,11 @@ class DeviceSessionEntry implements WebFilter {
   DeviceSessionEntry(@Value("${capyiot.auth.session-proxy-key}") String key,
       ObjectProvider<ReactiveStringRedisTemplate> provider,
       @Value("${capyiot.session-rate-limit.distributed:false}") boolean distributed) {
+    this(key,provider,distributed,java.time.Clock.systemUTC());
+  }
+
+  DeviceSessionEntry(String key,ObjectProvider<ReactiveStringRedisTemplate> provider,boolean distributed,java.time.Clock clock) {
+    this.clock=clock;
     this.redis=provider==null?null:provider.getIfAvailable();this.distributed=distributed;
     proxyKey = key.getBytes(StandardCharsets.UTF_8);
     if (proxyKey.length < 32)
@@ -53,7 +59,7 @@ class DeviceSessionEntry implements WebFilter {
         || !MessageDigest.isEqual(proxyKey, provided.getBytes(StandardCharsets.UTF_8)))
       return ApiErrors.write(
           exchange, HttpStatus.UPGRADE_REQUIRED, "DEVICE_HTTPS_REQUIRED", "设备会话必须通过受信 HTTPS 入口获取");
-    long minute = Instant.now().getEpochSecond() / 60;
+    long minute = clock.instant().getEpochSecond() / 60;
     if (windows.size() > 10_000) windows.entrySet().removeIf(e -> e.getValue().minute() < minute);
     String address = headers.getFirst("X-Real-IP");
     if (address == null) address = "unknown";

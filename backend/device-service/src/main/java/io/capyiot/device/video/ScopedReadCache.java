@@ -24,7 +24,7 @@ final class ScopedReadCache {
   ScopedReadCache(StringRedisTemplate redis,ObjectMapper json,MeterRegistry meters,@Value("${capyiot.read-cache.enabled:false}") boolean enabled){this.redis=redis;this.json=json;this.enabled=enabled;this.meters=meters;Arrays.setAll(locks,i->new Object());}
   Snapshot read(AuthorizationContext actor,String park,String query,Duration fresh,Duration hard,Supplier<?> load){
     actor.require("device.read");
-    if(park!=null&&actor.grants().stream().noneMatch(g->park.equals(g.parkId())))throw ApiProblem.forbidden();
+    if(park!=null&&actor.require("device.read").stream().noneMatch(g->park.equals(g.parkId())))throw ApiProblem.forbidden();
     if(!enabled)return origin(load,hard);
     String revision;String key;
     try{revision=Objects.toString(redis.opsForValue().get(PREFIX+"generation"),"0");key=PREFIX+digest(json.writeValueAsString(List.of(actor.userId(),actor.authorizationVersion(),actor.grants(),Objects.toString(park,"*"),query,revision)));}

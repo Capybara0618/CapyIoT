@@ -9,7 +9,9 @@ public final class AssetModels {
     public enum AssetStatus { REGISTERED,IN_SERVICE,OUT_OF_SERVICE,RETIRED }
     public enum AreaType { BUILDING,FLOOR,AREA }
     public record CreateArea(@Size(max=64) String parentAreaId,@NotNull AreaType areaType,
-                             @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String areaCode,@NotBlank @Size(max=100) String name) {}
+                             @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String areaCode,@NotBlank @Size(max=100) String name,@Size(max=64) String parkId) {
+        public CreateArea(String parentAreaId,AreaType areaType,String areaCode,String name) { this(parentAreaId,areaType,areaCode,name,null); }
+    }
     public record UpdateArea(@Size(max=64) String parentAreaId,@Size(min=1,max=100) String name,
                              @Pattern(regexp="ACTIVE|INACTIVE") String status,@NotNull @Min(0) Long expectedVersion) {}
     public record CreateDevice(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String assetCode,@NotNull DeviceType deviceType,

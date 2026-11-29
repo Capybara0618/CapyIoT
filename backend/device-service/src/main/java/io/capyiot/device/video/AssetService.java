@@ -117,9 +117,11 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         if(c.parentAreaId()!=null){var parent=area(c.parentAreaId());if(!parent.get("status").equals("ACTIVE")||c.areaType()==AreaType.FLOOR&&!parent.get("area_type").equals("BUILDING")||c.areaType()==AreaType.AREA&&!Set.of("FLOOR","AREA").contains(parent.get("area_type")))throw ApiProblem.invalid("上级区域层级无效或已停用");}
         String park;
         if(c.parentAreaId()==null) {
-            park="CAMPUS-A";
+            var parks=actor.require("device.manage").stream().filter(g->g.scopeType().equals("PARK")).map(AuthorizationContext.Grant::parkId).filter(Objects::nonNull).distinct().toList();
+            if(c.parkId()==null&&parks.size()!=1)throw ApiProblem.invalid("创建楼栋需要明确园区");
+            park=c.parkId()==null?parks.getFirst():c.parkId();
             if(actor.require("device.manage").stream().noneMatch(g->g.scopeType().equals("PARK")&&park.equals(g.parkId()))) throw ApiProblem.forbidden();
-        } else { var parent=area(c.parentAreaId()); park=str(parent,"park_id"); requireArea(actor,"device.manage",park,c.parentAreaId()); }
+        } else { var parent=area(c.parentAreaId()); park=str(parent,"park_id"); if(c.parkId()!=null&&!park.equals(c.parkId()))throw ApiProblem.invalid("上级区域不属于所选园区"); requireArea(actor,"device.manage",park,c.parentAreaId()); }
         return write(actor,key,park,"AreaCreated",c,()->{
             String id=id(); store.db.update("INSERT INTO area(id,park_id,parent_area_id,area_type,area_code,name) VALUES(?,?,?,?,?,?)",id,park,c.parentAreaId(),c.areaType().name(),c.areaCode(),c.name());
             events.append("AreaCreated",id,park,actor,Map.of("areaId",id)); return Map.of("areaId",id,"version",0);

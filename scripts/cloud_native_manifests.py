@@ -9,7 +9,7 @@ from microservices_common import APPS
 
 PORTS = dict(zip(APPS, (8087, 8082, 8083, 8084, 8080, 8081, 8086)))
 DATABASES = {"platform-service": ("platform", "PLATFORM", "4"),
-             "device-service": ("device", "DEVICE", "16"),
+             "device-service": ("device", "DEVICE", "17"),
              "alarm-service": ("alarm", "FAULT", "8"),
              "workflow-service": ("workflow", "WORKFLOW", "7")}
 
