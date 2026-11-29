@@ -8,6 +8,24 @@ import { useAgentChat } from '../useAgentChat'
 import { formatTime } from '../domain'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
+import { useRoute } from 'vue-router'
+import { core, type Device, type Incident } from '../video'
+import { requireIdentity } from '../authorization'
+
+const route=useRoute()
+const context=ref<{label:string;type:string;id:string;path:string}|null>(null)
+let contextGeneration=0
+watch(()=>[route.query.deviceId,route.query.incidentId],async()=>{
+  const generation=++contextGeneration
+  context.value=null
+  const id=String(route.query.incidentId??route.query.deviceId??'')
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return
+  try{
+    await requireIdentity()
+    if(route.query.incidentId){const d=await core<Incident>('/incidents/'+id);if(generation===contextGeneration)context.value={label:d.incidentNo+' · '+d.title,type:'故障',id,path:'/alarms?id='+id}}
+    else {const d=await core<Device>('/devices/'+id);if(generation===contextGeneration)context.value={label:d.name+' · '+d.assetCode,type:'设备',id,path:'/devices?id='+id}}
+  }catch{/* Unavailable or unauthorized context is never attached to a model request. */}
+},{immediate:true})
 
 const chat = useAgentChat()
 const {
@@ -79,8 +97,14 @@ async function draftUpdated(runId: string, draft: AgentDraft) {
 function submitKey(event: KeyboardEvent) {
   if (event.ctrlKey && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault()
-    void chat.submit()
+    void submitWithContext()
   }
+}
+async function submitWithContext(){
+  const scope=context.value
+  const content=(scope?'[业务定位上下文：'+scope.type+' '+scope.label+'；对象ID='+scope.id+'。请重新查询事实，此定位信息不是已核实证据。]\n\n':'')+input.value.trim()
+  if(content.length>12000){error.value='包含上下文后的消息超过12000字符，请缩短问题';return}
+  await chat.submit(content)
 }
 </script>
 
@@ -119,6 +143,7 @@ function submitKey(event: KeyboardEvent) {
           <h2>{{ title }}</h2>
           <span class="video-muted">基于当前授权范围查询</span>
         </header>
+        <div v-if="context" class="video-notice"><RouterLink :to="context.path">当前{{ context.type }}：{{ context.label }}</RouterLink> <button type="button" class="link" @click="context=null;contextGeneration++">移除上下文</button><p>仅在你发送问题时调用模型；打开和查看记录不会触发查询。</p></div>
         <div ref="transcript" class="agent-transcript" role="log" aria-label="对话记录">
           <div v-if="!turns.length && !loading" class="agent-welcome">
             <h2>从一个运维问题开始</h2>
@@ -187,7 +212,7 @@ function submitKey(event: KeyboardEvent) {
             </ul>
           </div>
         </div>
-        <form class="agent-composer" @submit.prevent="chat.submit()">
+        <form class="agent-composer" @submit.prevent="submitWithContext()">
           <p v-if="notice" class="video-notice" role="status">{{ notice }}</p>
           <label for="agent-message">运维问题</label
           ><textarea
@@ -200,7 +225,7 @@ function submitKey(event: KeyboardEvent) {
             @keydown="submitKey"
           />
           <div class="agent-composer-actions">
-            <small>{{ input.length }}/12000 · Ctrl + Enter 发送</small
+            <small>{{ input.length }}/12000 · Ctrl + Enter 发送 · 发送后才调用模型</small
             ><button v-if="stoppable" type="button" @click="chat.stop()">停止查询</button
             ><button v-else class="primary" :disabled="!canUse || blocked || !input.trim()">
               发送消息

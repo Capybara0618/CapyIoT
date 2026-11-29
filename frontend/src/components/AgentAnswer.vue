@@ -53,7 +53,7 @@ const evidenceNumber = (id: string) =>
         <li v-for="(item, index) in answer.unknowns" :key="index">{{ item }}</li>
       </ul>
     </section>
-    <details v-if="run.evidenceReferences.length" class="agent-evidence" open>
+    <details v-if="run.evidenceReferences.length" class="agent-evidence">
       <summary>来源证据 · {{ run.evidenceReferences.length }}</summary>
       <article
         v-for="(evidence, index) in run.evidenceReferences"

@@ -1,5 +1,6 @@
 import { ApiError, request, type ApiResponse } from './api'
 import { AgentEventDecoder, type AgentEvent } from './agentStream'
+import { assertSession, sessionVersion } from './readContext'
 
 export interface EvidenceObject {
   sourceType: string
@@ -122,6 +123,7 @@ export async function sendMessage(
   signal: AbortSignal,
   receive: (event: AgentEvent) => void,
 ): Promise<AgentRun | null> {
+  const version=sessionVersion(), token=sessionStorage.getItem('capyiot.token')
   const connection = new AbortController()
   const stop = () => connection.abort()
   signal.addEventListener('abort', stop, { once: true })
@@ -145,16 +147,19 @@ export async function sendMessage(
           'Idempotency-Key': key,
           'X-Request-Id': key,
           'X-Correlation-Id': key,
-          Authorization: 'Bearer ' + (sessionStorage.getItem('capyiot.token') ?? ''),
+          Authorization: 'Bearer ' + (token ?? ''),
         },
         body: JSON.stringify({ content }),
         signal: connection.signal,
       },
     )
     const type = response.headers.get('Content-Type') ?? ''
+    assertSession(version,token)
     if (!response.ok) {
       const error = await response.json().catch(() => null)
+      assertSession(version,token)
       if (response.status === 401) window.dispatchEvent(new Event('capyiot:unauthorized'))
+      if (response.status === 403) window.dispatchEvent(new Event('capyiot:authorization-invalidated'))
       throw new ApiError(
         error?.message ?? '消息未被受理，请核对运行状态',
         response.status,
@@ -164,6 +169,7 @@ export async function sendMessage(
     }
     if (type.includes('application/json')) {
       const replay = (await response.json()) as ApiResponse<AgentRun>
+      assertSession(version,token)
       if (replay.code !== 'OK' || !replay.data?.runId) throw new Error('重放结果无效')
       return replay.data
     }
@@ -172,6 +178,7 @@ export async function sendMessage(
     reader = response.body.getReader()
     while (true) {
       const { value, done } = await reader.read()
+      assertSession(version,token)
       if (done) break
       alive()
       decoder.feed(value)
