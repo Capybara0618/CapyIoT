@@ -176,7 +176,10 @@ export function core<T>(path: string, init: RequestInit = {}) {
   // Backend remains authoritative; a different login must not reuse cached permissions or command keys.
   const headers = new Headers(init.headers)
   headers.set('X-CapyIoT-Legacy-View', 'false')
-  return request<T>((init.method ?? 'GET').toUpperCase() === 'GET' ? parkPath(path) : path, { ...init, headers })
+  return request<T>((init.method ?? 'GET').toUpperCase() === 'GET' ? parkPath(path) : path, {
+    ...init,
+    headers,
+  })
 }
 const pending = new Map<string, string>()
 let sessionGeneration = 0

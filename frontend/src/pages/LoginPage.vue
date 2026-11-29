@@ -14,19 +14,17 @@ const pending = ref(false)
 const error = ref('')
 
 async function submit() {
-  if(pending.value)return
+  if (pending.value) return
   pending.value = true
   error.value = ''
   try {
     await login(username.value.trim(), password.value)
-    password.value=''
+    password.value = ''
     await loadMe()
     const destination = String(route.query.redirect ?? '/dashboard')
-    await router.replace(
-      /^\/(?![\/\\])/.test(destination) ? destination : '/dashboard',
-    )
+    await router.replace(/^\/(?![/\\])/.test(destination) ? destination : '/dashboard')
   } catch (cause) {
-    password.value=''
+    password.value = ''
     error.value = (cause as Error).message
   } finally {
     pending.value = false
@@ -49,7 +47,9 @@ async function submit() {
       <section class="login-card" aria-labelledby="login-title">
         <h2 id="login-title">登录 CapyIoT</h2>
         <p>使用本地演示账号进入园区工作台</p>
-        <p v-if="route.query.reason==='expired'" class="video-notice" role="status">会话已失效，请重新登录。成功后将重新核验权限并返回原任务。</p>
+        <p v-if="route.query.reason === 'expired'" class="video-notice" role="status">
+          会话已失效，请重新登录。成功后将重新核验权限并返回原任务。
+        </p>
         <form @submit.prevent="submit">
           <label for="username">账号</label
           ><input

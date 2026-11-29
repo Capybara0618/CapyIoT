@@ -14,16 +14,51 @@ const checking = ref(false)
 const error = ref('')
 const role = computed(() => session.value?.user.displayName ?? '当前用户')
 const visiblePages = computed(() =>
-  pages.filter((page) => {
-    if(page.path==='/operation-records')return me.value?.permissionCodes.includes('platform.audit.read')??false
-    const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')
-    const business = session.value?.user.roleCodes.some((role) => role !== 'SYS_ADMIN')
-    return ['/administration', '/observability'].includes(page.path)
-      ? admin
-      : page.path === '/dashboard' || business
-  }).sort((a,b)=>['/dashboard','/devices','/alarms','/workorders','/topology','/assistant','/events','/scenarios','/operation-records','/administration','/observability'].indexOf(a.path)-['/dashboard','/devices','/alarms','/workorders','/topology','/assistant','/events','/scenarios','/operation-records','/administration','/observability'].indexOf(b.path)),
+  pages
+    .filter((page) => {
+      if (page.path === '/operation-records')
+        return me.value?.permissionCodes.includes('platform.audit.read') ?? false
+      const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')
+      const business = session.value?.user.roleCodes.some((role) => role !== 'SYS_ADMIN')
+      return ['/administration', '/observability'].includes(page.path)
+        ? admin
+        : page.path === '/dashboard' || business
+    })
+    .sort(
+      (a, b) =>
+        [
+          '/dashboard',
+          '/devices',
+          '/alarms',
+          '/workorders',
+          '/topology',
+          '/assistant',
+          '/events',
+          '/scenarios',
+          '/operation-records',
+          '/administration',
+          '/observability',
+        ].indexOf(a.path) -
+        [
+          '/dashboard',
+          '/devices',
+          '/alarms',
+          '/workorders',
+          '/topology',
+          '/assistant',
+          '/events',
+          '/scenarios',
+          '/operation-records',
+          '/administration',
+          '/observability',
+        ].indexOf(b.path),
+    ),
 )
-async function changePark(event:Event){const id=(event.target as HTMLSelectElement).value;await router.replace({path:route.path,query:{}});selectPark(id)}
+async function changePark(event: Event) {
+  const id = (event.target as HTMLSelectElement).value
+  await router.replace({ path: route.path, query: {} })
+  selectPark(id)
+}
 
 async function checkHealth() {
   checking.value = true
@@ -43,7 +78,10 @@ async function signOut() {
   await router.replace('/login')
 }
 
-onMounted(() => { void checkHealth(); void loadMe().catch(() => {}) })
+onMounted(() => {
+  void checkHealth()
+  void loadMe().catch(() => {})
+})
 </script>
 
 <template>
@@ -73,9 +111,18 @@ onMounted(() => { void checkHealth(); void loadMe().catch(() => {}) })
     <div class="workspace">
       <header class="topbar">
         <div class="campus">
-          <MapPin :size="16" /><span>{{ me ? currentParkId ? '当前授权园区' : '无园区业务范围' : '正在核验范围' }}</span
+          <MapPin :size="16" /><span>{{
+            me ? (currentParkId ? '当前授权园区' : '无园区业务范围') : '正在核验范围'
+          }}</span
           ><span v-if="currentParkId" class="campus-code">{{ currentParkId }}</span>
-          <select v-if="authorizedParks.length>1" :value="currentParkId" aria-label="切换授权园区" @change="changePark"><option v-for="park in authorizedParks" :key="park" :value="park">{{ park }}</option></select>
+          <select
+            v-if="authorizedParks.length > 1"
+            :value="currentParkId"
+            aria-label="切换授权园区"
+            @change="changePark"
+          >
+            <option v-for="park in authorizedParks" :key="park" :value="park">{{ park }}</option>
+          </select>
         </div>
         <div class="topbar-actions">
           <div class="health-indicator" role="status" :title="error || health?.checkedAt">

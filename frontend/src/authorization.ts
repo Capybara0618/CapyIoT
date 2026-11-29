@@ -1,6 +1,12 @@
 import { computed, ref } from 'vue'
 import { ApiError, request } from './api'
-import { abortedRead, invalidateReads, onReadInvalidated, readVersion, sessionVersion } from './readContext'
+import {
+  abortedRead,
+  invalidateReads,
+  onReadInvalidated,
+  readVersion,
+  sessionVersion,
+} from './readContext'
 import { SharedReadPool } from './sharedReadPool'
 
 export interface ScopeSummary {
@@ -22,14 +28,15 @@ export interface Me {
 }
 export const me = ref<Me | null>(null)
 export const currentParkId = ref<string | null>(null)
-export const authorizedParks = computed(() => [...new Set(
-  me.value?.scopeSummaries.map(g => g.parkId).filter((p): p is string => !!p) ?? [],
-)])
-export const allowed = (permission: string) => computed(() => me.value?.permissionCodes.includes(permission) ?? false)
+export const authorizedParks = computed(() => [
+  ...new Set(me.value?.scopeSummaries.map((g) => g.parkId).filter((p): p is string => !!p) ?? []),
+])
+export const allowed = (permission: string) =>
+  computed(() => me.value?.permissionCodes.includes(permission) ?? false)
 const identityReads = new SharedReadPool()
 let verifiedAt = 0
 
-onReadInvalidated(reason => {
+onReadInvalidated((reason) => {
   if (reason === 'session' || reason === 'authorization') {
     me.value = null
     currentParkId.value = null
@@ -40,17 +47,25 @@ onReadInvalidated(reason => {
 
 export async function loadMe(signal?: AbortSignal) {
   const generation = sessionVersion()
-  const result = await identityReads.read<Me>('identity:' + generation, s => request<Me>('/auth/me', { signal: s }), signal)
+  const result = await identityReads.read<Me>(
+    'identity:' + generation,
+    (s) => request<Me>('/auth/me', { signal: s }),
+    signal,
+  )
   if (generation !== sessionVersion()) throw abortedRead()
   if (!Array.isArray(result.scopeSummaries) || !Number.isSafeInteger(result.authorizationVersion))
     throw new ApiError('身份范围响应不完整，请重新登录', 502, 'IDENTITY_INVALID')
   const prior = me.value
-  if (prior && (prior.userId !== result.userId || prior.authorizationVersion !== result.authorizationVersion))
+  if (
+    prior &&
+    (prior.userId !== result.userId || prior.authorizationVersion !== result.authorizationVersion)
+  )
     invalidateReads('authorization')
   me.value = result
   verifiedAt = Date.now()
   const parks = authorizedParks.value
-  if (!currentParkId.value || !parks.includes(currentParkId.value)) currentParkId.value = parks[0] ?? null
+  if (!currentParkId.value || !parks.includes(currentParkId.value))
+    currentParkId.value = parks[0] ?? null
   return result
 }
 
@@ -69,13 +84,25 @@ export function selectPark(parkId: string) {
 
 export function authorizationKey() {
   if (!me.value) throw abortedRead()
-  return JSON.stringify([sessionVersion(), readVersion(), me.value.userId,
-    me.value.authorizationVersion, currentParkId.value, me.value.scopeSummaries])
+  return JSON.stringify([
+    sessionVersion(),
+    readVersion(),
+    me.value.userId,
+    me.value.authorizationVersion,
+    currentParkId.value,
+    me.value.scopeSummaries,
+  ])
 }
 
 export function parkPath(path: string) {
   const url = new URL(path, 'http://local')
-  if (currentParkId.value && /^\/(devices(?:\/summary)?|events|incidents|anomalies|workorders|audit-records|areas|monitoring-points)$/.test(url.pathname) && !url.searchParams.has('parkId'))
+  if (
+    currentParkId.value &&
+    /^\/(devices(?:\/summary)?|events|incidents|anomalies|workorders|audit-records|areas|monitoring-points)$/.test(
+      url.pathname,
+    ) &&
+    !url.searchParams.has('parkId')
+  )
     url.searchParams.set('parkId', currentParkId.value)
   return url.pathname + url.search
 }

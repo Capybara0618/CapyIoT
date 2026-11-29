@@ -14,20 +14,26 @@ interface Entry {
 export class SharedReadPool {
   private entries = new Map<string, Entry>()
 
-  read<T>(key: string, load: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  read<T>(
+    key: string,
+    load: (signal: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (signal?.aborted) return Promise.reject(abortedRead())
     let entry = this.entries.get(key)
     if (!entry) {
       const controller = new AbortController()
       entry = { controller, subscribers: new Set(), settled: false, promise: Promise.resolve() }
       const created = entry
-      entry.promise = Promise.resolve().then(() => {
-        if (controller.signal.aborted) throw abortedRead()
-        return load(controller.signal)
-      }).finally(() => {
-        created.settled = true
-        if (this.entries.get(key) === created) this.entries.delete(key)
-      })
+      entry.promise = Promise.resolve()
+        .then(() => {
+          if (controller.signal.aborted) throw abortedRead()
+          return load(controller.signal)
+        })
+        .finally(() => {
+          created.settled = true
+          if (this.entries.get(key) === created) this.entries.delete(key)
+        })
       this.entries.set(key, entry)
     }
     const current = entry
@@ -48,8 +54,8 @@ export class SharedReadPool {
       current.subscribers.add(subscriber)
       signal?.addEventListener('abort', subscriber.cancel, { once: true })
       current.promise.then(
-        result => finish(() => resolve(result as T)),
-        error => finish(() => reject(error)),
+        (result) => finish(() => resolve(result as T)),
+        (error) => finish(() => reject(error)),
       )
       if (signal?.aborted) subscriber.cancel()
     })

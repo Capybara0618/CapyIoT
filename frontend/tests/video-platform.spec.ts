@@ -40,9 +40,7 @@ test('business pages keep the same light theme and navigation at desktop and mob
     ]) {
       await page.goto(path)
       await expect(page.locator('.page-header h1')).toBeVisible()
-      if (path === '/topology') {
-        await expect(page.locator('.vue-flow__controls-button svg').first()).toBeVisible()
-      }
+      if (path === '/topology') await expect(page.getByText('选择中心设备')).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
       await expect(page.locator('.video-error')).toHaveCount(0)
     }
@@ -54,7 +52,7 @@ test('an operator can inspect scope-limited assets but cannot register or replac
 }) => {
   await login(page, 'operator')
   await page.goto('/devices')
-  await expect(page.getByRole('heading', { name: '设备资产中心' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '设备资产' })).toBeVisible()
   await expect(page.getByText('注册设备', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '更换设备密钥' })).toHaveCount(0)
   await expect(page.locator('.video-error')).toHaveCount(0)
@@ -68,7 +66,8 @@ test('platform administrators manage identities without implicit business data a
   await expect(page.getByRole('heading', { name: '账号与授权' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'supervisor', exact: true })).toBeVisible()
   await page.goto('/devices')
-  await expect(page.locator('.video-error')).toContainText(/无权|授权|允许/)
+  await expect(page).toHaveURL(/dashboard\?notice=access-denied/)
+  await expect(page.getByText('原目标页面不在当前权限范围内，已返回工作台。')).toBeVisible()
 })
 
 for (const role of ['repairer', 'acceptor']) {
@@ -90,10 +89,10 @@ test('new assets expose a one-time credential and remain unknown until real inpu
   await login(page, 'supervisor')
   const code = 'UI-IPC-' + Date.now()
   await page.goto('/devices')
+  await page.getByRole('button', { name: '登记设备', exact: true }).click()
   const registration = page
-    .locator('details')
-    .filter({ has: page.locator('summary', { hasText: '注册设备' }) })
-  await registration.locator('summary').click()
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: '登记设备' }) })
   await registration.getByLabel('资产编号', { exact: true }).fill(code)
   await registration.getByLabel('设备名称', { exact: true }).fill(code)
   const area = registration.getByLabel('安装区域', { exact: true })
@@ -109,6 +108,7 @@ test('new assets expose a one-time credential and remain unknown until real inpu
   ).toBe(true)
   await page.getByRole('button', { name: '已保存，隐藏密钥' }).click()
   await expect(page.locator('.secret')).toHaveCount(0)
+  await page.getByRole('dialog').getByRole('button', { name: '关闭详情' }).click()
   await page.getByLabel('搜索设备').fill(code)
   await page.getByRole('button', { name: '查询', exact: true }).click()
   const row = page.locator('tbody tr').filter({ hasText: code }).first()

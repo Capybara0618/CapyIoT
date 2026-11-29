@@ -31,7 +31,12 @@ const featurePages = {
 }
 
 export const pages = [
-  { path: '/operation-records', title: '操作记录', icon: History, description: '查看当前授权范围内的业务操作记录' },
+  {
+    path: '/operation-records',
+    title: '操作记录',
+    icon: History,
+    description: '查看当前授权范围内的业务操作记录',
+  },
   {
     path: '/assistant',
     title: 'AI 运维助手',
@@ -96,7 +101,9 @@ export const pages = [
 
 export const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior(to,from,saved){return saved??(to.path===from.path?false:positions.get(to.fullPath)??{top:0})},
+  scrollBehavior(to, from, saved) {
+    return saved ?? (to.path === from.path ? false : (positions.get(to.fullPath) ?? { top: 0 }))
+  },
   routes: [
     { path: '/', redirect: '/dashboard' },
     { path: '/login', component: LoginPage, meta: { title: '登录' } },
@@ -114,24 +121,40 @@ export const router = createRouter({
   ],
 })
 
-const positions=new Map<string,{left:number;top:number}>()
-window.addEventListener('capyiot:session-changed',()=>positions.clear())
-router.beforeEach(async (to,from) => {
-  positions.set(from.fullPath,{left:window.scrollX,top:window.scrollY})
-  if(positions.size>100)positions.delete(positions.keys().next().value!)
+const positions = new Map<string, { left: number; top: number }>()
+window.addEventListener('capyiot:session-changed', () => positions.clear())
+router.beforeEach(async (to, from) => {
+  positions.set(from.fullPath, { left: window.scrollX, top: window.scrollY })
+  if (positions.size > 100) positions.delete(positions.keys().next().value!)
   if (session.value && !(Date.parse(session.value.expiresAt) > Date.now())) clearSession()
   if (!session.value && to.path !== '/login')
     return { path: '/login', query: { redirect: to.fullPath } }
   if (session.value && to.path === '/login') return '/dashboard'
-  if(session.value && to.path!=='/login') {
+  if (session.value && to.path !== '/login') {
     try {
-      const identity=await requireIdentity()
-      const required:Record<string,string>={'/devices':'device.read','/topology':'topology.read','/events':'event.read','/alarms':'incident.read','/workorders':'workorder.read','/assistant':'agent.use','/agent-drafts':'agent.draft.confirm','/scenarios':'device.read','/operation-records':'platform.audit.read','/administration':'platform.user.read'}
-      const key='/'+to.path.split('/')[1],permission=required[key]
-      if((permission&&!identity.permissionCodes.includes(permission))||(key==='/observability'&&!identity.roleCodes.includes('SYS_ADMIN')))
-        return {path:'/dashboard',query:{notice:'access-denied'}}
-    }catch {
-      if(!session.value)return {path:'/login',query:{redirect:to.fullPath,reason:'expired'}}
+      const identity = await requireIdentity()
+      const required: Record<string, string> = {
+        '/devices': 'device.read',
+        '/topology': 'topology.read',
+        '/events': 'event.read',
+        '/alarms': 'incident.read',
+        '/workorders': 'workorder.read',
+        '/assistant': 'agent.use',
+        '/agent-drafts': 'agent.draft.confirm',
+        '/scenarios': 'device.read',
+        '/operation-records': 'platform.audit.read',
+        '/administration': 'platform.user.read',
+      }
+      const key = '/' + to.path.split('/')[1],
+        permission = required[key]
+      if (
+        (permission && !identity.permissionCodes.includes(permission)) ||
+        (key === '/observability' && !identity.roleCodes.includes('SYS_ADMIN'))
+      )
+        return { path: '/dashboard', query: { notice: 'access-denied' } }
+    } catch {
+      if (!session.value)
+        return { path: '/login', query: { redirect: to.fullPath, reason: 'expired' } }
       return false
     }
   }
@@ -142,5 +165,8 @@ router.beforeEach(async (to,from) => {
 window.addEventListener('capyiot:unauthorized', () => {
   clearSession()
   if (router.currentRoute.value.path === '/login') return
-  void router.replace({ path: '/login', query: { redirect: router.currentRoute.value.fullPath, reason:'expired' } })
+  void router.replace({
+    path: '/login',
+    query: { redirect: router.currentRoute.value.fullPath, reason: 'expired' },
+  })
 })

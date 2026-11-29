@@ -7,7 +7,10 @@ const pool = new SharedReadPool()
 onReadInvalidated(() => pool.clear())
 
 /** Authenticated, deduplicated GET only; keys and values never enter browser storage. */
-export async function scopedSnapshot<T>(path: string, init: RequestOptions = {}): Promise<ReadSnapshot<T>> {
+export async function scopedSnapshot<T>(
+  path: string,
+  init: RequestOptions = {},
+): Promise<ReadSnapshot<T>> {
   if ((init.method ?? 'GET').toUpperCase() !== 'GET' || init.body)
     throw new Error('共享读取仅允许GET')
   if (/credential|secret|device-sessions|\/agent\//i.test(path))
@@ -18,7 +21,11 @@ export async function scopedSnapshot<T>(path: string, init: RequestOptions = {})
   const headers = new Headers(init.headers)
   headers.set('X-CapyIoT-Legacy-View', 'false')
   const key = authorizationKey() + ':' + path + ':' + JSON.stringify([...headers.entries()])
-  const result = await pool.read(key, signal => requestSnapshot<T>(path, { ...init, headers, signal }), init.signal ?? undefined)
+  const result = await pool.read(
+    key,
+    (signal) => requestSnapshot<T>(path, { ...init, headers, signal }),
+    init.signal ?? undefined,
+  )
   if (generation !== readVersion()) throw abortedRead()
   return structuredClone(result)
 }

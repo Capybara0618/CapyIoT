@@ -6,16 +6,30 @@ import { onReadInvalidated } from './readContext'
 import { loadMe } from './authorization'
 
 const route = useRoute()
-const viewGeneration = ref(0), forbidden = ref(false), retrying = ref(false)
-const unsubscribe = onReadInvalidated(reason => {
+const viewGeneration = ref(0),
+  forbidden = ref(false),
+  retrying = ref(false)
+const unsubscribe = onReadInvalidated((reason) => {
   if (reason === 'write') return
   ++viewGeneration.value
   forbidden.value = reason === 'authorization'
 })
-watch(() => route.fullPath, () => { forbidden.value = false })
+watch(
+  () => route.fullPath,
+  () => {
+    forbidden.value = false
+  },
+)
 async function retryAccess() {
   retrying.value = true
-  try { await loadMe(); forbidden.value = false } catch { forbidden.value=true } finally { retrying.value = false }
+  try {
+    await loadMe()
+    forbidden.value = false
+  } catch {
+    forbidden.value = true
+  } finally {
+    retrying.value = false
+  }
 }
 onBeforeUnmount(unsubscribe)
 </script>
