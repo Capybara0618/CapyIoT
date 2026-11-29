@@ -154,6 +154,8 @@ export interface Order {
   }[]
 }
 export interface Event {
+  deviceName?: string
+  assetCode?: string
   eventId: string
   deviceId: string
   eventType: string
