@@ -46,6 +46,7 @@ class WorkOrderController {
       @RequestParam(required = false) Instant to,
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String parkId,
       HttpServletRequest req) {
     return ok(
         orders.list(
@@ -59,7 +60,7 @@ class WorkOrderController {
             from,
             to,
             page,
-            size),
+            size, parkId),
         req);
   }
 

@@ -38,10 +38,11 @@ class FaultController {
       @RequestParam(required = false) Instant to,
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String parkId,
       HttpServletRequest req) {
     return ok(
         faults.anomalies(
-            platform.current(jwt), deviceId, anomalyType, severity, status, from, to, page, size),
+            platform.current(jwt), deviceId, anomalyType, severity, status, from, to, page, size, parkId),
         req);
   }
 
@@ -72,6 +73,7 @@ class FaultController {
       @RequestParam(required = false) Instant to,
       @RequestParam(defaultValue = "1") int page,
       @RequestParam(defaultValue = "20") int size,
+      @RequestParam(required = false) String parkId,
       HttpServletRequest req) {
     return ok(
         faults.incidents(
@@ -83,7 +85,7 @@ class FaultController {
             from,
             to,
             page,
-            size),
+            size, parkId),
         req);
   }
 

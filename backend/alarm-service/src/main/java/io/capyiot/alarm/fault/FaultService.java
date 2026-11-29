@@ -137,32 +137,15 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return result;
   }
 
-  public Map<String, Object> anomalies(
-      AuthorizationContext actor,
-      String deviceId,
-      String type,
-      String severity,
-      String status,
-      Instant from,
-      Instant to,
-      int page,
-      int size) {
-    Set<String> visible = devices.visibleDeviceIds(actor, "anomaly.read");
-    var rows =
-        store
-            .db
-            .queryForList("SELECT * FROM anomaly ORDER BY last_observed_at DESC,anomaly_id")
-            .stream()
-            .filter(a -> visible.contains(a.get("device_id")))
-            .filter(a -> deviceId == null || deviceId.equals(a.get("device_id")))
-            .filter(a -> type == null || type.equals(a.get("anomaly_type")))
-            .filter(a -> severity == null || severity.equals(a.get("severity")))
-            .filter(a -> status == null || status.equals(a.get("status")))
-            .filter(a -> from == null || !DbTime.instant(a.get("last_observed_at")).isBefore(from))
-            .filter(a -> to == null || DbTime.instant(a.get("last_observed_at")).isBefore(to))
-            .map(this::anomalySummary)
-            .toList();
-    return Views.page(rows, page, size);
+  public Map<String,Object> anomalies(AuthorizationContext actor,String deviceId,String type,String severity,String status,Instant from,Instant to,int page,int size){
+    return anomalies(actor,deviceId,type,severity,status,from,to,page,size,null);
+  }
+  public Map<String,Object> anomalies(AuthorizationContext actor,String deviceId,String type,String severity,String status,Instant from,Instant to,int page,int size,String park){
+    ReadPage.park(actor,"anomaly.read",park);
+    Set<String> visible=devices.visibleDeviceIds(actor,"anomaly.read");
+    var q=new ReadPage().eq("device_id","device",deviceId).eq("anomaly_type","type",type).eq("severity","severity",severity).eq("status","status",status).eq("park_id","park",park).range("last_observed_at",from,to);
+    if(visible.isEmpty())q.where.append(" AND 1=0");else {q.where.append(" AND device_id IN (:visible)");q.params.addValue("visible",visible);}
+    return q.fetch(store.db,"anomaly","*","last_observed_at DESC,anomaly_id",page,size,this::anomalySummary);
   }
 
   public Map<String, Object> anomalyDetail(AuthorizationContext actor, String id) {
@@ -225,36 +208,23 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return result;
   }
 
-  public Map<String, Object> incidents(
-      AuthorizationContext actor,
-      String status,
-      String priority,
-      String deviceId,
-      String areaId,
-      Instant from,
-      Instant to,
-      int page,
-      int size) {
-    Set<String> visible = devices.visibleDeviceIds(actor, "incident.read");
-    var rows =
-        store.db.queryForList("SELECT * FROM incident ORDER BY opened_at DESC,incident_id").stream()
-            .filter(
-                i -> {
-                  Set<String> ids = incidentDevices(i.get("incident_id").toString());
-                  return !ids.isEmpty()
-                      && visible.containsAll(ids)
-                      && (deviceId == null || ids.contains(deviceId))
-                      && (areaId == null
-                          || ids.stream()
-                              .anyMatch(id -> devices.device(id).areaId().equals(areaId)));
-                })
-            .filter(i -> status == null || status.equals(i.get("status")))
-            .filter(i -> priority == null || priority.equals(i.get("priority")))
-            .filter(i -> from == null || !DbTime.instant(i.get("opened_at")).isBefore(from))
-            .filter(i -> to == null || DbTime.instant(i.get("opened_at")).isBefore(to))
-            .map(this::incidentSummary)
-            .toList();
-    return Views.page(rows, page, size);
+  public Map<String,Object> incidents(AuthorizationContext actor,String status,String priority,String deviceId,String areaId,Instant from,Instant to,int page,int size){
+    return incidents(actor,status,priority,deviceId,areaId,from,to,page,size,null);
+  }
+  public Map<String,Object> incidents(AuthorizationContext actor,String status,String priority,String deviceId,String areaId,Instant from,Instant to,int page,int size,String park){
+    ReadPage.park(actor,"incident.read",park);
+    Set<String> visible=devices.visibleDeviceIds(actor,"incident.read");
+    var q=new ReadPage().eq("i.status","status",status).eq("i.priority","priority",priority).eq("i.park_id","park",park).range("i.opened_at",from,to);
+    String links=" FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE l.incident_id=i.incident_id AND l.unlinked_at IS NULL";
+    q.where.append(" AND EXISTS(SELECT 1").append(links).append(")");
+    if(visible.isEmpty())q.where.append(" AND 1=0");else {q.where.append(" AND NOT EXISTS(SELECT 1").append(links).append(" AND (a.device_id IS NULL OR a.device_id NOT IN (:visible)))");q.params.addValue("visible",visible);}
+    if(deviceId!=null){q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id=:device)");q.params.addValue("device",deviceId);}
+    if(areaId!=null){
+      Set<String> areaDevices=new HashSet<>();var ids=new ArrayList<>(visible);
+      for(int start=0;start<ids.size();start+=100)for(var ref:devices.requireVisibleDevices(actor,"incident.read",ids.subList(start,Math.min(start+100,ids.size()))))if(areaId.equals(ref.areaId()))areaDevices.add(ref.deviceId());
+      if(areaDevices.isEmpty())q.where.append(" AND 1=0");else{q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id IN (:areaDevices))");q.params.addValue("areaDevices",areaDevices);}
+    }
+    return q.fetch(store.db,"incident i","i.*","i.opened_at DESC,i.incident_id",page,size,this::incidentSummary);
   }
 
   private Map<String, Object> incidentSummary(Map<String, Object> raw) {

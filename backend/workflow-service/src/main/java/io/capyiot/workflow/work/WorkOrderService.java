@@ -319,38 +319,18 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
     }
   }
 
-  public Map<String, Object> list(
-      AuthorizationContext actor,
-      String deviceId,
-      String incidentId,
-      String status,
-      String priority,
-      String repairer,
-      String acceptor,
-      Instant from,
-      Instant to,
-      int page,
-      int size) {
-    Set<String> visible = devices.visibleDeviceIds(actor, "workorder.read");
-    var rows =
-        store.db.queryForList("SELECT * FROM work_order ORDER BY updated_at DESC,id DESC").stream()
-            .filter(
-                order -> {
-                  var ids = deviceIds(((Number) order.get("id")).longValue());
-                  return !ids.isEmpty()
-                      && visible.containsAll(ids)
-                      && (deviceId == null || ids.contains(deviceId));
-                })
-            .filter(o -> incidentId == null || incidentId.equals(o.get("incident_id")))
-            .filter(o -> status == null || status.equals(o.get("status")))
-            .filter(o -> priority == null || priority.equals(o.get("priority")))
-            .filter(o -> repairer == null || repairer.equals(o.get("assigned_repairer_id")))
-            .filter(o -> acceptor == null || acceptor.equals(o.get("designated_acceptor_id")))
-            .filter(o -> from == null || !DbTime.instant(o.get("created_at")).isBefore(from))
-            .filter(o -> to == null || DbTime.instant(o.get("created_at")).isBefore(to))
-            .map(this::summary)
-            .toList();
-    return Views.page(rows, page, size);
+  public Map<String,Object> list(AuthorizationContext actor,String deviceId,String incidentId,String status,String priority,String repairer,String acceptor,Instant from,Instant to,int page,int size){
+    return list(actor,deviceId,incidentId,status,priority,repairer,acceptor,from,to,page,size,null);
+  }
+  public Map<String,Object> list(AuthorizationContext actor,String deviceId,String incidentId,String status,String priority,String repairer,String acceptor,Instant from,Instant to,int page,int size,String park){
+    ReadPage.park(actor,"workorder.read",park);
+    Set<String> visible=devices.visibleDeviceIds(actor,"workorder.read");
+    var q=new ReadPage().eq("o.incident_id","incident",incidentId).eq("o.status","status",status).eq("o.priority","priority",priority).eq("o.assigned_repairer_id","repairer",repairer).eq("o.designated_acceptor_id","acceptor",acceptor).eq("o.campus_id","park",park).range("o.created_at",from,to);
+    String items=" FROM work_order_device_item item WHERE item.work_order_id=o.id";
+    q.where.append(" AND EXISTS(SELECT 1").append(items).append(")");
+    if(visible.isEmpty())q.where.append(" AND 1=0");else{q.where.append(" AND NOT EXISTS(SELECT 1").append(items).append(" AND (item.device_id IS NULL OR item.device_id NOT IN (:visible)))");q.params.addValue("visible",visible);}
+    if(deviceId!=null){q.where.append(" AND EXISTS(SELECT 1").append(items).append(" AND item.device_id=:device)");q.params.addValue("device",deviceId);}
+    return q.fetch(store.db,"work_order o","o.*","o.updated_at DESC,o.id DESC",page,size,this::summary);
   }
 
   private Map<String, Object> summary(Map<String, Object> raw) {
