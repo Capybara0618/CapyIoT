@@ -1,5 +1,5 @@
 import { requestSnapshot, type ReadSnapshot, type RequestOptions } from './api'
-import { authorizationKey, requireIdentity } from './authorization'
+import { authorizationKey, parkPath, requireIdentity } from './authorization'
 import { abortedRead, onReadInvalidated, readVersion } from './readContext'
 import { SharedReadPool } from './sharedReadPool'
 
@@ -13,6 +13,7 @@ export async function scopedSnapshot<T>(path: string, init: RequestOptions = {})
   if (/credential|secret|device-sessions|\/agent\//i.test(path))
     throw new Error('敏感数据和Agent不允许共享读取')
   await requireIdentity(init.signal ?? undefined)
+  path = parkPath(path)
   const generation = readVersion()
   const headers = new Headers(init.headers)
   headers.set('X-CapyIoT-Legacy-View', 'false')

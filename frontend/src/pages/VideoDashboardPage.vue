@@ -1,137 +1,61 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
-import { core, label, loadMe, me, type Incident, type Order, type Page } from '../video'
-const summary = ref<{
-  total: number
-  online: number
-  offline: number
-  unknown: number
-  abnormal: number | null
-  healthAvailability?: string
-  stale: number
-} | null>(null)
-const incidents = ref<Incident[]>([]),
-  orders = ref<Order[]>([]),
-  activeAnomalies = ref<number | null>(null)
-const error = ref(''),
-  busy = ref(false)
-async function load() {
-  busy.value = true
-  error.value = ''
-  summary.value = null
-  activeAnomalies.value = null
-  incidents.value = []
-  orders.value = []
-  try {
-    await loadMe()
-    const permissions = me.value?.permissionCodes ?? []
-    const tasks: Promise<void>[] = []
-    if (permissions.includes('device.read'))
-      tasks.push(
-        core<typeof summary.value>('/devices/summary').then((v) => {
-          summary.value = v
-        }),
-      )
-    if (permissions.includes('anomaly.read'))
-      tasks.push(
-        core<Page<unknown>>('/anomalies?status=ACTIVE&size=1').then((v) => {
-          activeAnomalies.value = v.total
-        }),
-      )
-    if (permissions.includes('incident.read'))
-      tasks.push(
-        core<Page<Incident>>('/incidents?size=8').then((v) => {
-          incidents.value = v.items
-        }),
-      )
-    if (permissions.includes('workorder.read'))
-      tasks.push(
-        core<Page<Order>>('/workorders?size=8').then((v) => {
-          orders.value = v.items
-        }),
-      )
-    const results = await Promise.allSettled(tasks)
-    const failure = results.find((r) => r.status === 'rejected')
-    if (failure?.status === 'rejected')
-      error.value = '部分数据未能加载：' + (failure.reason as Error).message
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    busy.value = false
-  }
+import ReadState from '../components/ReadState.vue'
+import { loadMe, me, type Incident, type Order, type Page } from '../video'
+import { scopedSnapshot } from '../scopedReads'
+import { useScopedRead } from '../composables/useScopedRead'
+type Summary = { total:number;online:number;offline:number;unknown:number;stale:number;abnormal:number|null;healthAvailability:string }
+const overview = useScopedRead(signal => scopedSnapshot<Summary>('/devices/summary',{signal}))
+function queue<T>(path:string){return useScopedRead(signal => scopedSnapshot<Page<T>>(path,{signal}),r=>r.items.length===0)}
+const review=queue<Incident>('/incidents?status=PENDING_REVIEW&size=8')
+const dispatch=queue<Order>('/workorders?status=OPEN&size=8')
+const acceptance=queue<Order>('/workorders?status=VERIFYING&size=8')
+const closure=queue<Incident>('/incidents?status=PENDING_CLOSE&size=8')
+const groups=[
+  {title:'待研判故障',read:review,permission:'incident.read',path:'/alarms',action:'查看并研判'},
+  {title:'待派工',read:dispatch,permission:'workorder.read',path:'/workorders',action:'安排维修'},
+  {title:'待独立验收',read:acceptance,permission:'workorder.read',path:'/workorders',action:'查看进度'},
+  {title:'待核查关闭',read:closure,permission:'incident.read',path:'/alarms',action:'核查关闭条件'},
+]
+async function refresh(){
+  await loadMe()
+  await Promise.allSettled([
+    ...(me.value?.permissionCodes.includes('device.read')?[overview.refresh()]:[]),
+    ...groups.filter(g=>me.value?.permissionCodes.includes(g.permission)).map(g=>g.read.refresh()),
+  ])
 }
-onMounted(load)
+const recordId=(item:Incident|Order)=>'workOrderId' in item?item.workOrderId:item.incidentId
+onMounted(()=>void refresh().catch(()=>{}))
 </script>
 <template>
-  <div class="video-page">
-    <PageHeader><button :disabled="busy" @click="load">刷新概览</button></PageHeader>
-    <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-    <p class="video-muted">{{ me?.displayName }}，这里展示你当前有权查看的设备、故障与维修任务。</p>
-    <p class="video-muted">数据在进入页面或点击刷新时获取。</p>
-    <p
-      v-if="summary?.healthAvailability && summary.healthAvailability !== 'AVAILABLE'"
-      class="video-notice"
-    >
-      健康评估暂不可用，异常设备数量待核对。
-    </p>
-    <div v-if="summary" class="video-metrics">
-      <section class="video-metric">
-        <span>纳管设备</span><strong>{{ summary.total }}</strong
-        ><span class="video-muted">IPC / NVR / 交换机</span>
-      </section>
-      <section class="video-metric">
-        <span>在线设备</span><strong>{{ summary.online }}</strong
-        ><span class="video-muted">离线 {{ summary.offline }} · 未知 {{ summary.unknown }}</span>
-      </section>
-      <section class="video-metric">
-        <span>健康异常设备</span><strong>{{ summary.abnormal ?? '—' }}</strong
-        ><span class="video-muted">在线不代表业务健康</span>
-      </section>
-      <section class="video-metric">
-        <span>活动异常</span><strong>{{ activeAnomalies ?? '—' }}</strong
-        ><span class="video-muted">数据陈旧设备 {{ summary.stale }}</span>
+  <div class="video-page supervisor-workbench">
+    <PageHeader><button @click="refresh">刷新概览</button></PageHeader>
+    <p class="video-muted">{{ me?.displayName }}，先处理需要你决策的事情。维修与独立验收由相应人员执行。</p>
+    <section v-if="me?.roleCodes.includes('SYS_ADMIN')" class="video-panel"><h2>平台管理</h2><p>查看园区业务需另行授予对应角色和数据范围。</p><RouterLink to="/administration">管理用户与授权</RouterLink></section>
+    <div class="video-metrics">
+      <section v-for="group in groups.filter(g=>me?.permissionCodes.includes(g.permission))" :key="group.title" class="video-metric">
+        <span>{{ group.title }}</span><strong>{{ group.read.data.value?.total ?? '—' }}</strong>
+        <span class="video-muted">{{ group.title === '待独立验收' ? '主管跟踪，验收人执行' : group.title === '待核查关闭' ? '候选任务，仍须核查权威条件' : '当前授权范围' }}</span>
       </section>
     </div>
-    <section v-if="me?.roleCodes.includes('SYS_ADMIN')" class="video-panel">
-      <h2>平台管理</h2>
-      <p>平台管理员管理账号和授权。查看园区业务需另行授予对应角色和数据范围。</p>
-      <RouterLink to="/administration">管理用户与授权</RouterLink>
-    </section>
-    <div v-if="summary" class="video-grid">
-      <section class="video-panel">
-        <h2>近期故障</h2>
-        <div v-for="i in incidents" :key="i.incidentId" class="video-timeline">
-          <RouterLink :to="'/alarms?id=' + i.incidentId">{{ i.title }}</RouterLink>
-          <p class="video-muted">
-            {{ i.incidentNo }} · {{ i.priority }} · {{ label(i.rootCauseStatus) }}
-          </p>
-          <ValueBadge :value="i.status" />
+    <div class="video-grid">
+      <section v-for="group in groups.filter(g=>me?.permissionCodes.includes(g.permission))" :key="group.title" class="video-panel">
+        <div class="video-actions"><h2>{{ group.title }}</h2><button class="link" @click="group.read.refresh()">更新此区域</button></div>
+        <ReadState :status="group.read.status.value" :error="group.read.error.value" :updated-at="group.read.snapshot.value?.meta.generatedAt ?? group.read.snapshot.value?.meta.receivedAt" @retry="group.read.refresh()" />
+        <div v-for="item in group.read.data.value?.items" :key="String(recordId(item))" class="video-timeline">
+          <RouterLink :to="group.path+'?id='+recordId(item)">{{ item.title }}</RouterLink>
+          <div class="video-actions"><ValueBadge :value="item.status" /><span class="priority">{{ item.priority }}</span><RouterLink :to="group.path+'?id='+recordId(item)">{{ group.action }}</RouterLink></div>
         </div>
-        <p v-if="!incidents.length" class="video-muted">暂无可见故障。</p>
-      </section>
-      <section class="video-panel">
-        <h2>近期维修任务</h2>
-        <div v-for="o in orders" :key="o.workOrderId" class="video-timeline">
-          <RouterLink :to="'/workorders?id=' + o.workOrderId"
-            >{{ o.workOrderNo }} · {{ o.title }}</RouterLink
-          >
-          <p class="video-muted">{{ o.deviceItems.length }} 台设备 · {{ label(o.sourceType) }}</p>
-          <ValueBadge :value="o.status" />
-        </div>
-        <p v-if="!orders.length" class="video-muted">暂无可见工单。</p>
+        <RouterLink :to="group.path">查看全部{{ group.title }}</RouterLink>
       </section>
     </div>
-    <section class="video-panel">
-      <h2>设备接入与运维流程</h2>
-      <p>
-        注册资产与点位 → 建立网络、供电和录像关系 → 设备上报状态 → 研判异常与故障 → 创建维修工单 →
-        独立验收 → 核查并关闭故障。
-      </p>
-      <p class="video-muted">
-        当前没有实体设备，接入数据来自虚拟设备。异常关联是研判线索，根因须结合证据人工确认。
-      </p>
+    <section v-if="me?.permissionCodes.includes('device.read')" class="video-panel">
+      <h2>设备概况</h2>
+      <ReadState :status="overview.status.value" :error="overview.error.value" :updated-at="overview.snapshot.value?.meta.generatedAt ?? overview.snapshot.value?.meta.receivedAt" @retry="overview.refresh()" />
+      <div v-if="overview.data.value" class="video-toolbar"><span>纳管 {{ overview.data.value.total }}</span><span>在线 {{ overview.data.value.online }}</span><span>离线 {{ overview.data.value.offline }}</span><span>未知 {{ overview.data.value.unknown }}</span><span>数据陈旧 {{ overview.data.value.stale }}</span><span>健康异常 {{ overview.data.value.abnormal ?? '待核对' }}</span></div>
+      <p class="video-muted">在线不代表录像业务正常。设备观测时间与页面快照时间分别核查。</p>
     </section>
   </div>
 </template>

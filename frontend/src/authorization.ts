@@ -6,7 +6,7 @@ import { SharedReadPool } from './sharedReadPool'
 export interface ScopeSummary {
   grantId: string
   roleCode: string
-  scopeType: 'NONE' | 'PARK' | 'AREA_SUBTREE' | 'ASSIGNED'
+  scopeType: 'NONE' | 'PARK' | 'AREA_SUBTREE' | 'ASSIGNED_TO_ME'
   parkId: string | null
   rootAreaIds: string[]
   assignmentRelation: string | null
@@ -71,4 +71,11 @@ export function authorizationKey() {
   if (!me.value) throw abortedRead()
   return JSON.stringify([sessionVersion(), readVersion(), me.value.userId,
     me.value.authorizationVersion, currentParkId.value, me.value.scopeSummaries])
+}
+
+export function parkPath(path: string) {
+  const url = new URL(path, 'http://local')
+  if (currentParkId.value && /^\/(devices(?:\/summary)?|events|incidents|anomalies|workorders|audit-records|areas|monitoring-points)$/.test(url.pathname) && !url.searchParams.has('parkId'))
+    url.searchParams.set('parkId', currentParkId.value)
+  return url.pathname + url.search
 }

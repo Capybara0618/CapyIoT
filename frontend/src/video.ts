@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { ApiError, request } from './api'
-import { loadMe, me, allowed, type Me } from './authorization'
+import { loadMe, me, allowed, parkPath, type Me } from './authorization'
 export { loadMe, me, allowed, type Me }
 
 export interface Page<T> {
@@ -174,7 +174,7 @@ export function core<T>(path: string, init: RequestInit = {}) {
   // Backend remains authoritative; a different login must not reuse cached permissions or command keys.
   const headers = new Headers(init.headers)
   headers.set('X-CapyIoT-Legacy-View', 'false')
-  return request<T>(path, { ...init, headers })
+  return request<T>((init.method ?? 'GET').toUpperCase() === 'GET' ? parkPath(path) : path, { ...init, headers })
 }
 const pending = new Map<string, string>()
 let sessionGeneration = 0
