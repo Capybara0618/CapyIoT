@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import DevicePicker from '../components/DevicePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import {
@@ -171,10 +172,6 @@ onMounted(() =>
   run(async () => {
     await loadMe()
     await reload()
-    if (canCreate.value)
-      devices.value = (await core<Page<Device>>('/devices?size=100')).items.filter(
-        (d) => d.assetStatus !== 'RETIRED',
-      )
     if (route.query.incidentId) {
       incident.value = await core<Incident>('/incidents/' + String(route.query.incidentId))
       selectedIds.value = [...new Set(incident.value.anomalyLinks?.map((a) => a.deviceId) ?? [])]
@@ -530,11 +527,7 @@ onMounted(() =>
               maxlength="1000"
             ></textarea></label
           ><label
-            >维修设备<select v-model="selectedIds" multiple required>
-              <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">
-                {{ d.name }} · {{ d.assetCode }}
-              </option>
-            </select></label
+            >维修设备<DevicePicker v-model="selectedIds" multiple label="维修设备" @resolved="devices = $event" /></label
           ><label
             >其中的主设备<select v-model="mainId" required>
               <option value="">请选择</option>

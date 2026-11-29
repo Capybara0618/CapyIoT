@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import DevicePicker from '../components/DevicePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import VideoTopologyGraph from '../components/VideoTopologyGraph.vue'
 import {
@@ -13,7 +14,6 @@ import {
   type Area,
   type Binding,
   type Device,
-  type Page,
   type Point,
   type Relation,
   type Topology,
@@ -54,7 +54,6 @@ async function run(task: () => Promise<void>) {
   }
 }
 async function load() {
-  devices.value = (await core<Page<Device>>('/devices?size=100')).items
   areas.value = await core<Area[]>('/areas')
   points.value = await core<Point[]>('/monitoring-points')
 }
@@ -164,7 +163,6 @@ onMounted(() =>
   run(async () => {
     await loadMe()
     await load()
-    if (!target.value) target.value = devices.value[0]?.deviceId ?? ''
     await inspect()
   }),
 )
@@ -175,12 +173,7 @@ onMounted(() =>
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section class="video-panel">
       <form class="video-toolbar" @submit.prevent="run(inspect)">
-        <select v-model="target" required aria-label="中心设备">
-          <option value="">请选择设备</option>
-          <option v-for="d in devices" :key="d.deviceId" :value="d.deviceId">
-            {{ d.name }} · {{ d.assetCode }}
-          </option></select
-        ><label>历史时刻<input v-model="asOf" type="datetime-local" /></label
+        <DevicePicker v-model="target" label="中心设备"  /><label>历史时刻<input v-model="asOf" type="datetime-local" /></label
         ><label
           >关系深度<select v-model="depth">
             <option v-for="n in 3" :key="n" :value="n">{{ n }} 层</option>
@@ -246,31 +239,9 @@ onMounted(() =>
               </option>
             </select></label
           ><label
-            >上游设备<select v-model="relation.source" required>
-              <option value="">请选择</option>
-              <option
-                v-for="d in devices.filter(
-                  (d) => d.deviceType === (relation.kind === 'VIDEO' ? 'NVR' : 'SWITCH'),
-                )"
-                :key="d.deviceId"
-                :value="d.deviceId"
-              >
-                {{ d.name }}
-              </option>
-            </select></label
+            >上游设备<DevicePicker v-model="relation.source" label="上游设备" :device-type="relation.kind === 'VIDEO' ? 'NVR' : 'SWITCH'" /></label
           ><label
-            >目标设备<select v-model="relation.target" required>
-              <option value="">请选择</option>
-              <option
-                v-for="d in devices.filter(
-                  (d) => relation.kind === 'NETWORK' || d.deviceType === 'IPC',
-                )"
-                :key="d.deviceId"
-                :value="d.deviceId"
-              >
-                {{ d.name }}
-              </option>
-            </select></label
+            >目标设备<DevicePicker v-model="relation.target" label="目标设备" :device-type="relation.kind === 'NETWORK' ? '' : 'IPC'" /></label
           ><label v-if="relation.kind !== 'VIDEO'"
             >上游端口<input
               v-model="relation.port"
@@ -319,16 +290,7 @@ onMounted(() =>
               </option>
             </select></label
           ><label
-            >绑定摄像机<select v-model="bind.deviceId" required>
-              <option value="">请选择 IPC</option>
-              <option
-                v-for="d in devices.filter((d) => d.deviceType === 'IPC')"
-                :key="d.deviceId"
-                :value="d.deviceId"
-              >
-                {{ d.name }}
-              </option>
-            </select></label
+            >绑定摄像机<DevicePicker v-model="bind.deviceId" label="绑定摄像机" device-type="IPC" /></label
           ><label
             >绑定或更换原因<textarea
               v-model="bind.reason"
