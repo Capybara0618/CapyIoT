@@ -49,7 +49,7 @@
   gap: 10px;
 }
 .device-title svg {
-  color: #6e88ac;
+  color: var(--icon-muted);
 }
 .device-title strong {
   font-weight: 500;
@@ -87,9 +87,9 @@
 }
 .task-summary {
   padding: 22px;
-  border: 1px solid #d8e5f7;
+  border: 1px solid var(--border);
   border-radius: var(--radius-panel);
-  background: #f6f9ff;
+  background: var(--surface-tint);
 }
 .task-summary-heading {
   display: flex;
@@ -211,7 +211,7 @@
   justify-content: center;
   text-align: center;
   padding: 32px;
-  border: 1px dashed #c8d8ec;
+  border: 1px dashed #cbd5e8;
   border-radius: var(--radius-panel);
   margin-top: 20px;
   background: #fafcff;
@@ -231,7 +231,7 @@
   list-style: none;
 }
 .connection-steps li {
-  border-top: 2px solid #dbe6f6;
+  border-top: 2px solid var(--border);
   padding-top: 14px;
 }
 .connection-steps li > span {
@@ -257,7 +257,7 @@
 }
 .detail-drawer .video-panel {
   padding: 20px;
-  background: #fbfcff;
+  background: var(--surface-tint);
 }
 @media (max-width: 650px) {
   .connection-steps {
@@ -320,9 +320,17 @@
     border-color var(--motion-feedback),
     background-color var(--motion-feedback);
 }
+.video-page a.workbench-counter,
+.video-page a.queue-title {
+  color: var(--text);
+}
+.video-page a.workbench-counter:hover .counter-arrow,
+.video-page a.queue-title:hover {
+  color: var(--accent);
+}
 .video-page .workbench-counter:hover {
-  border-color: #a9c1e9;
-  background: #fbfdff;
+  border-color: #afbddf;
+  background: var(--surface-hover);
 }
 .counter-icon {
   display: grid;
@@ -367,7 +375,7 @@
 }
 .queue-panel h2 > svg,
 .overview-panel h2 > svg {
-  color: #6e88ac;
+  color: var(--icon-muted);
 }
 .queue-count {
   font-size: 12px;
@@ -504,7 +512,7 @@
   color: var(--text-muted);
 }
 .workbench-guide > svg {
-  color: #708aad;
+  color: var(--icon-muted);
 }
 .workbench-guide h3 {
   color: var(--text);

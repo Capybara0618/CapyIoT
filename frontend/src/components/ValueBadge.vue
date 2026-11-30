@@ -15,6 +15,8 @@ defineProps<{ value: string }>()
         'UNKNOWN',
         'NO_DATA',
         'REGISTERED',
+        'IN_SERVICE',
+        'FRESH',
         'OUT_OF_SERVICE',
         'RETIRED',
         'CANCELLED',

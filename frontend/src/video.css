@@ -320,7 +320,7 @@
   overflow-wrap: anywhere;
 }
 .video-table tr:hover td {
-  background: #f8fafc;
+  background: var(--surface-hover);
 }
 .video-table th {
   font-weight: 500;
@@ -416,8 +416,8 @@
 .video-page input:not([type='checkbox']):not([type='radio']):focus-visible,
 .video-page select:focus-visible,
 .video-page textarea:focus-visible {
-  border-color: #7a9ed7;
-  outline: 2px solid rgb(37 99 235 / 16%);
+  border-color: var(--focus-border);
+  outline: 2px solid rgb(var(--accent-rgb) / 16%);
   outline-offset: 1px;
 }
 .video-page button:hover:not(:disabled):not(.primary):not(.link) {

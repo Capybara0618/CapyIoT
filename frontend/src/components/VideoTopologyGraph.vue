@@ -34,7 +34,7 @@ const nodes = computed<Node[]>(() => {
         border: '1px solid #cad7e9',
         borderRadius: '8px',
         background: '#fff',
-        color: '#1f2937',
+        color: 'var(--text)',
         whiteSpace: 'pre-line',
       },
     }
@@ -49,7 +49,8 @@ const edges = computed<Edge[]>(() =>
       target: r.targetDeviceId,
       label: label(r.relationType) + (r.channelNo ? ' ' + r.channelNo : ''),
       style: {
-        stroke: kind.value === 'POWER' ? '#a7752a' : kind.value === 'VIDEO' ? '#39816b' : '#5488d0',
+        stroke:
+          kind.value === 'POWER' ? '#a7752a' : kind.value === 'VIDEO' ? '#39816b' : 'var(--accent)',
         strokeWidth: 2,
       },
     })),

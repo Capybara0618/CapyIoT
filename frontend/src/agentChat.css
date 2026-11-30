@@ -312,10 +312,10 @@
   line-height: 1.9;
 }
 .agent-conversation-title {
-  background: #fbfcff;
+  background: var(--surface-tint);
 }
 .agent-composer textarea:focus-visible {
-  border-color: #7a9ed7;
+  border-color: var(--focus-border);
 }
 @media (max-width: 760px) {
   .agent-history-toggle {

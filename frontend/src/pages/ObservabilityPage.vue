@@ -59,7 +59,7 @@ const definitions = [
     id: 'httpP95',
     label: 'API 延迟 P95',
     unit: 'ms',
-    color: '#2563eb',
+    color: '#4667c8',
     hint: '请求直方图 · 五分钟窗口',
   },
   {
