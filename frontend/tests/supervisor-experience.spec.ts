@@ -61,12 +61,10 @@ test('query changes preserve the active creation form and reduced motion disable
     await app.__vue_app__!.config.globalProperties.$router.replace('/devices?page=2')
   })
   await expect(dialog.getByLabel('资产编号', { exact: true })).toHaveValue('UNSAVED-LOADING-REVIEW')
-  const motion = await page
-    .locator('.asset-page')
-    .evaluate((el) => ({
-      transition: getComputedStyle(el).transitionDuration,
-      animation: getComputedStyle(el).animationName,
-    }))
+  const motion = await page.locator('.asset-page').evaluate((el) => ({
+    transition: getComputedStyle(el).transitionDuration,
+    animation: getComputedStyle(el).animationName,
+  }))
   expect(motion.transition).toBe('0s')
   expect(motion.animation).toBe('none')
 })
