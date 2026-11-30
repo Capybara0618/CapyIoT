@@ -215,6 +215,8 @@ class DeviceAssetIntegrationTest {
     assertEquals(121,monitor.path("total").asInt());assertEquals(40,monitor.path("nodes").size());
     var last=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,null,null,"page",4,40));
     assertEquals(1,last.path("nodes").size());
+    var overview=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
+    assertEquals(121,overview.path("nodes").size());assertEquals("OVERVIEW",overview.path("relationCoverage").asText());assertFalse(overview.path("nodesTruncated").asBoolean());
   }
 
   @Test
@@ -228,6 +230,9 @@ class DeviceAssetIntegrationTest {
     assertEquals(3,result.path("nodes").size());assertEquals(3,result.path("total").asInt());
     assertTrue(result.path("nodes").toString().contains(isolated));assertFalse(result.toString().contains(outside));
     assertEquals(1,result.path("relations").size());assertEquals("PAGE_ONLY",result.path("relationCoverage").asText());
+    var overview=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
+    assertEquals(3,overview.path("nodes").size());assertEquals(1,overview.path("relations").size());assertFalse(overview.toString().contains(outside));
+    assertThrows(ApiProblem.class,()->assets.monitorOverview(supervisor,"PARK-B"));
     var context=json.valueToTree(assets.monitorContext(supervisor,"CAMPUS-A",camera));
     assertEquals("CONTEXT",context.path("relationCoverage").asText());assertEquals(2,context.path("nodes").size());
     assertTrue(context.path("nodes").toString().contains("UNAVAILABLE"));

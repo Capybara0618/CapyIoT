@@ -466,6 +466,25 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         var ids=devices.items().stream().map(d->d.get("deviceId").toString()).toList();
         if(!visibleDeviceIds(actor,"topology.read").containsAll(ids))throw ApiProblem.missing();
         Instant now=Instant.now();
+        var relations=monitorRelations(ids,now);
+        return Map.of("nodes",devices.items(),"relations",relations.get("relations"),"total",devices.total(),"page",page,"size",size,"asOf",now,"relationCoverage","PAGE_ONLY","relationsTruncated",relations.get("truncated"));
+    }
+    /** Whole authorized-park view, bounded to 240 nodes. Never implies completeness above the cap. */
+    public Map<String,Object> monitorOverview(AuthorizationContext actor,String park) {
+        actor.require("topology.read");
+        var first=devices(actor,null,null,"SUBTREE",null,null,null,null,null,null,1,60,park);
+        var nodes=new ArrayList<Map<String,Object>>(first.items());
+        for(int page=2;page<=4 && nodes.size()<first.total();page++) {
+            var next=devices(actor,null,null,"SUBTREE",null,null,null,null,null,null,page,60,park);
+            nodes.addAll(next.items());
+            if(next.items().isEmpty())break;
+        }
+        var ids=nodes.stream().map(n->n.get("deviceId").toString()).distinct().toList();
+        if(!visibleDeviceIds(actor,"topology.read").containsAll(ids))throw ApiProblem.missing();
+        var now=Instant.now();var relations=monitorRelations(ids,now);
+        return Map.of("nodes",nodes,"relations",relations.get("relations"),"total",first.total(),"page",1,"size",240,"asOf",now,"relationCoverage","OVERVIEW","relationsTruncated",relations.get("truncated"),"nodesTruncated",first.total()>nodes.size(),"maxNodes",240);
+    }
+    private Map<String,Object> monitorRelations(List<String> ids,Instant now) {
         List<Map<String,Object>> edges=new ArrayList<>();
         boolean truncated=false;
         if(!ids.isEmpty()) {
@@ -484,7 +503,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
                 }
             }
         }
-        return Map.of("nodes",devices.items(),"relations",edges,"total",devices.total(),"page",page,"size",size,"asOf",now,"relationCoverage","PAGE_ONLY","relationsTruncated",truncated);
+        return Map.of("relations",edges,"truncated",truncated);
     }
     public Map<String,Object> monitorContext(AuthorizationContext actor,String park,String id) {
         requirePark(actor,"device.read",park);

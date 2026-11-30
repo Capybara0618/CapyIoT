@@ -21,9 +21,9 @@ class DeviceMonitorController {
         @RequestParam(required=false) AssetModels.DeviceType deviceType,
         @RequestParam(required=false) AssetController.Connectivity connectivityStatus,
         @RequestParam(required=false) String keyword,@RequestParam(defaultValue="1") int page,
-        @RequestParam(defaultValue="40") int size,@RequestParam(required=false) String deviceId,HttpServletRequest req){
+        @RequestParam(defaultValue="40") int size,@RequestParam(required=false) String deviceId,@RequestParam(defaultValue="false") boolean overview,HttpServletRequest req){
         var actor=identity.current(jwt);
-        var data=deviceId==null?assets.monitor(actor,parkId,areaId,deviceType==null?null:deviceType.name(),connectivityStatus==null?null:connectivityStatus.name(),keyword,page,size):assets.monitorContext(actor,parkId,deviceId);
+        var data=overview?assets.monitorOverview(actor,parkId):deviceId==null?assets.monitor(actor,parkId,areaId,deviceType==null?null:deviceType.name(),connectivityStatus==null?null:connectivityStatus.name(),keyword,page,size):assets.monitorContext(actor,parkId,deviceId);
         // A monitoring snapshot has a hard display limit even when its next refresh fails.
         return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store")
             .header("X-CapyIoT-Generated-At",Instant.now().toString())
