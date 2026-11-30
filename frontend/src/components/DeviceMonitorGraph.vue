@@ -10,7 +10,8 @@ import {
   type VueFlowInstance,
 } from '@xyflow/vue'
 import { label, type Device, type Relation, type Area } from '../video'
-import { monitorPositions } from '../deviceMonitor'
+import { monitorLayout, monitorTone } from '../deviceMonitor'
+import MonitorRelationEdge from './MonitorRelationEdge.vue'
 import { Layers } from 'lucide-vue-next'
 import MonitorDeviceNode from './MonitorDeviceNode.vue'
 import '@xyflow/vue/style.css'
@@ -23,10 +24,16 @@ const props = defineProps<{
   heartbeat: string[]
   groupAreas?: boolean
   areas?: Area[]
+  motion?: boolean
 }>()
 defineEmits<{ select: [id: string]; area: [id: string] }>()
 const flow = shallowRef<VueFlowInstance>(),
-  positions = shallowRef(new Map<string, { x: number; y: number }>())
+  layout = shallowRef(
+    monitorLayout(
+      props.devices,
+      props.relations.filter((r) => r.relationType === props.kind),
+    ),
+  )
 const root = ref<HTMLElement | null>(null)
 let observer: ResizeObserver | undefined
 let width = 0
@@ -58,7 +65,7 @@ const fingerprint = computed(
 watch(
   fingerprint,
   () => {
-    positions.value = monitorPositions(props.devices, relevant.value)
+    layout.value = monitorLayout(props.devices, relevant.value)
     void flow.value?.fitView({ padding: '10%', maxZoom: 1 })
   },
   { immediate: true },
@@ -105,22 +112,53 @@ const areaGroups = computed(() => {
 const nodes = computed<Node[]>(() =>
   grouped.value
     ? areaGroups.value
-    : props.devices.map((d) => ({
-        id: d.deviceId,
-        type: 'monitor',
-        position: positions.value.get(d.deviceId) ?? { x: 0, y: 0 },
-        selected: props.selectedId === d.deviceId,
-        draggable: false,
-        connectable: false,
-        ariaLabel: d.name + '，' + label(d.connectivityStatus),
-        data: {
-          device: d,
-          changed: props.changed.includes(d.deviceId),
-          heartbeat: props.heartbeat.includes(d.deviceId),
-          dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
-        },
-      })),
+    : [
+        ...layout.value.sections.map((section) => ({
+          id: 'monitor-section-' + section.id,
+          type: 'section',
+          position: { x: section.x, y: section.y },
+          data: { label: section.label },
+          style: {
+            width: section.width + 'px',
+            height: section.height + 'px',
+            pointerEvents: 'none',
+          },
+          zIndex: -1,
+          selectable: false,
+          focusable: false,
+          draggable: false,
+        })),
+        ...props.devices.map((d) => ({
+          id: d.deviceId,
+          type: 'monitor',
+          position: layout.value.positions.get(d.deviceId) ?? { x: 0, y: 0 },
+          selected: props.selectedId === d.deviceId,
+          draggable: false,
+          connectable: false,
+          ariaLabel: d.name + '，' + label(d.connectivityStatus),
+          data: {
+            device: d,
+            changed: props.changed.includes(d.deviceId),
+            heartbeat: props.heartbeat.includes(d.deviceId),
+            dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
+            motion: props.motion,
+          },
+        })),
+      ],
 )
+const byId = computed(() => new Map(props.devices.map((d) => [d.deviceId, d])))
+function edgeState(relation: Relation) {
+  const source = byId.value.get(relation.sourceDeviceId),
+    target = byId.value.get(relation.targetDeviceId)
+  const tones = [source ? monitorTone(source) : 'unknown', target ? monitorTone(target) : 'unknown']
+  return tones.includes('fault')
+    ? 'fault'
+    : tones.includes('unknown')
+      ? 'unknown'
+      : tones.includes('warning')
+        ? 'warning'
+        : 'healthy'
+}
 const edges = computed<Edge[]>(() =>
   grouped.value
     ? []
@@ -128,17 +166,12 @@ const edges = computed<Edge[]>(() =>
         id: r.relationId,
         source: r.sourceDeviceId,
         target: r.targetDeviceId,
-        type: 'smoothstep',
+        type: 'monitor',
         animated: false,
-        style: {
-          stroke:
-            r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
-              ? 'var(--accent)'
-              : '#b4c3db',
-          strokeWidth:
-            r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
-              ? 2.5
-              : 1.5,
+        data: {
+          tone: edgeState(r),
+          flowing: props.motion && edgeState(r) === 'healthy',
+          focused: r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId,
         },
       })),
 )
@@ -149,7 +182,8 @@ function locate() {
       (d.healthAvailability === 'AVAILABLE' && ['FAULT', 'WARNING'].includes(d.healthStatus)),
   )
   void flow.value?.fitView({
-    nodes: abnormal.length ? abnormal.map((d) => ({ id: d.deviceId })) : undefined,
+    nodes:
+      !grouped.value && abnormal.length ? abnormal.map((d) => ({ id: d.deviceId })) : undefined,
     padding: '12%',
     maxZoom: 1,
   })
@@ -178,10 +212,22 @@ defineExpose({ locate })
       <template #node-monitor="node"
         ><MonitorDeviceNode
           :data="
-            node.data as { device: Device; changed: boolean; heartbeat: boolean; dimmed: boolean }
+            node.data as {
+              device: Device
+              changed: boolean
+              heartbeat: boolean
+              dimmed: boolean
+              motion?: boolean
+            }
           "
           :selected="node.selected"
       /></template>
+      <template #edge-monitor="edge"><MonitorRelationEdge v-bind="edge" /></template>
+      <template #node-section="node"
+        ><div class="monitor-topology-section">
+          <span>{{ node.data.label }}</span>
+        </div></template
+      >
       <template #node-area="node"
         ><div class="monitor-area-node">
           <Layers :size="25" /><strong>{{ node.data.name }}</strong

@@ -283,6 +283,7 @@
   color: var(--text);
 }
 .monitor-graph {
+  --xy-edge-stroke: #b4c3db;
   flex: 1;
   min-height: 390px;
   position: relative;
@@ -299,43 +300,85 @@
   background: transparent;
 }
 .monitor-node {
+  --node-color: #8493a6;
+  --node-border: #d8e0eb;
+  --node-bg: #fbfcfe;
   width: 184px;
-  min-height: 83px;
+  min-height: 88px;
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 15px 13px;
+  background: var(--node-bg);
+  border: 1.5px solid var(--node-border);
+  border-radius: 12px;
   color: var(--text);
   position: relative;
   transition:
-    opacity 160ms ease,
-    border-color 160ms ease;
+    opacity 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
 }
-.monitor-node > svg {
-  flex-shrink: 0;
-  color: var(--icon-muted);
+.monitor-node.tone-healthy {
+  --node-color: #379661;
+  --node-border: #8ccaa3;
+  --node-bg: #f4fbf6;
+}
+.monitor-node.tone-fault {
+  --node-color: #ce5656;
+  --node-border: #e6a2a2;
+  --node-bg: #fff6f5;
+}
+.monitor-node.tone-warning {
+  --node-color: #ae812b;
+  --node-border: #e5c888;
+  --node-bg: #fffbf1;
+}
+.monitor-node.tone-unknown {
+  --node-color: #8b98a9;
+  --node-border: #d7dfe9;
+  --node-bg: #f8fafd;
 }
 .monitor-node > div:not(.vue-flow__handle) {
   min-width: 0;
+  flex: 1;
+}
+.monitor-node .monitor-node-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  margin: 0;
+  color: var(--node-color);
+  flex-shrink: 0;
+  position: relative;
 }
 .monitor-node strong {
   display: block;
-  font-size: 12px;
+  padding-right: 4px;
+  font-size: 13px;
   font-weight: 550;
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.monitor-node span {
+.monitor-node .monitor-node-state {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-top: 7px;
-  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--node-color);
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.monitor-node .monitor-node-health {
+  display: inline;
+  margin: 0;
+  font-size: 11px;
+}
+.monitor-node .monitor-node-state .monitor-status-dot {
+  width: 6px;
+  height: 6px;
+  margin: 0;
 }
 .monitor-node small {
   display: block;
@@ -343,75 +386,47 @@
   color: var(--text-muted);
   margin-top: 5px;
 }
-.monitor-node.online {
-  border-color: #a5c6b0;
-  background: #f9fcfa;
-}
-.monitor-node.offline {
-  border-color: #dfb2ad;
-  background: #fff9f8;
-}
 .monitor-node.selected {
-  border: 2px solid var(--accent);
-  padding: 11px;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--accent-soft);
 }
 .monitor-node.node-dimmed {
-  opacity: 0.5;
+  opacity: 0.72;
 }
 .monitor-node .monitor-health-alert {
-  color: var(--warning);
+  color: var(--node-color);
 }
-.monitor-area-node {
-  display: grid;
-  gap: 8px;
-  width: 210px;
-  padding: 18px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  color: var(--text);
+.monitor-node .monitor-node-beacon {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  top: 9px;
+  right: 10px;
+  background: var(--node-color);
+  border-radius: 50%;
+  margin: 0;
 }
-.monitor-area-node > svg {
-  color: var(--accent);
-}
-.monitor-area-node strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-.monitor-area-node span,
-.monitor-area-node small {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.monitor-group-note {
-  margin: 5px 0 10px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.monitor-node .vue-flow__handle {
-  width: 5px;
-  height: 5px;
-  opacity: 0.5;
-  background: var(--icon-muted);
-  border: 0;
-}
-.node-changed {
-  animation: monitor-state-change 1600ms ease-out;
-}
-.node-heartbeat::after {
+.monitor-node.node-running .monitor-node-beacon::after {
   content: '';
   position: absolute;
-  right: 8px;
-  top: 8px;
-  width: 10px;
-  height: 10px;
-  border: 1px solid var(--success);
+  inset: -4px;
+  border: 1px solid var(--node-color);
   border-radius: 50%;
-  animation: monitor-heartbeat 1200ms ease-out;
-  pointer-events: none;
+  animation: monitor-running-ring 3.8s ease-out infinite;
 }
-.monitor-legend {
+.monitor-node.node-running .monitor-node-icon::after {
+  content: '';
+  position: absolute;
+  width: 23px;
+  height: 2px;
+  bottom: -2px;
+  left: 6px;
+  border-radius: 2px;
+  background: var(--node-color);
+  animation: monitor-running-breath 3.8s ease-in-out infinite;
+}
+.monitor-node.monitor-legend {
   position: absolute;
   bottom: 12px;
   left: 135px;

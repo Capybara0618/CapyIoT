@@ -60,6 +60,18 @@ const contextId = ref(
   heartbeat = ref<string[]>([]),
   changes = ref<MonitorChange[]>([])
 const graphRef = ref<InstanceType<typeof DeviceMonitorGraph> | null>(null)
+const collapseAreas = ref(false),
+  motion = ref(true),
+  feedFailed = ref(false)
+const overviewMode = computed(
+  () =>
+    mode.value === 'topology' &&
+    !contextId.value &&
+    !filters.areaId &&
+    !filters.keyword &&
+    !filters.deviceType &&
+    !filters.connectivityStatus,
+)
 const areas = useScopedRead((signal) => scopedSnapshot<Area[]>('/areas', { signal }))
 const summary = useScopedRead((signal) => scopedSnapshot<Summary>('/devices/summary', { signal }))
 const monitor = useScopedRead(
@@ -67,16 +79,25 @@ const monitor = useScopedRead(
     scopedSnapshot<MonitorSnapshot>(
       '/topology/monitor?' +
         query(
-          contextId.value
-            ? { deviceId: contextId.value }
-            : { ...filters, page: page.value, size: mode.value === 'list' ? 20 : 40 },
+          overviewMode.value
+            ? { overview: 'true' }
+            : contextId.value
+              ? { deviceId: contextId.value }
+              : { ...filters, page: page.value, size: mode.value === 'list' ? 20 : 40 },
         ),
       { signal },
     ),
   (r) => !r.nodes.length,
 )
 const scopeKey = computed(() =>
-  JSON.stringify([currentParkId.value, filters, contextId.value, page.value, mode.value]),
+  JSON.stringify([
+    currentParkId.value,
+    filters,
+    contextId.value,
+    page.value,
+    mode.value,
+    overviewMode.value,
+  ]),
 )
 let previous: Device[] = [],
   previousKey = '',
@@ -108,12 +129,22 @@ const syncText = computed(() =>
             : '等待同步',
 )
 const documentHidden = ref(document.hidden)
+const motionActive = computed(
+  () =>
+    motion.value &&
+    auto.value &&
+    !documentHidden.value &&
+    !feedFailed.value &&
+    !monitor.error.value &&
+    ['ready', 'refreshing'].includes(monitor.status.value),
+)
 watch(monitor.snapshot, (snapshot) => {
   if (!snapshot) {
     previous = []
     previousKey = ''
     return
   }
+  feedFailed.value = snapshot.meta.stale
   const current = snapshot.data.nodes
   clearTimeout(flash)
   if (previousKey === scopeKey.value) {
@@ -141,6 +172,9 @@ watch(monitor.snapshot, (snapshot) => {
     changed.value = []
     heartbeat.value = []
   }, 1600)
+})
+watch(monitor.error, (error) => {
+  if (error) feedFailed.value = true
 })
 function schedule() {
   clearTimeout(timer)
@@ -417,21 +451,38 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <button v-if="mode === 'topology'" class="monitor-locate" @click="graphRef?.locate()">
-            <Crosshair :size="15" />定位本页异常
+            <Crosshair :size="15" />定位异常
           </button>
+          <div v-if="mode === 'topology'" class="monitor-display-options">
+            <label><input v-model="collapseAreas" type="checkbox" />区域折叠</label
+            ><button
+              :aria-pressed="motion"
+              class="link"
+              title="在线状态动效，仅为运行状态示意，不代表实时流量；同步暂停或数据过期时停止。"
+              @click="motion = !motion"
+            >
+              状态动效 {{ motion ? '开' : '关' }}
+            </button>
+          </div>
         </div>
         <div class="monitor-scope-line">
           <span
             >{{ contextId ? '设备关联视图' : selectedArea }} ·
             {{ monitor.data.value?.nodes.length ?? '—' }} 台</span
           ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button
-          ><span v-else>仅显示本页设备间的已登记关系</span>
+          ><span v-else>{{
+            overviewMode ? '授权园区总览 · 已登记关系' : '仅显示本页设备间的已登记关系'
+          }}</span>
         </div>
         <p
-          v-if="!filters.areaId && !contextId && (monitor.data.value?.nodes.length ?? 0) > 16"
+          v-if="collapseAreas && (monitor.data.value?.nodes.length ?? 0) > 16"
           class="monitor-group-note"
         >
-          设备较多，已按安装区域折叠本页节点。选择区域可展开设备。
+          当前视图已按安装区域折叠。取消勾选可查看设备拓扑。
+        </p>
+        <p v-if="monitor.data.value?.nodesTruncated" class="video-notice">
+          已展示 {{ monitor.data.value.nodes.length }} /
+          {{ monitor.data.value.total }} 台，请选择楼栋或楼层查看其余设备。
         </p>
         <ReadState :status="monitor.status.value" :error="monitor.error.value" @retry="refresh()" />
         <p v-if="monitor.data.value?.relationsTruncated" class="video-notice">
@@ -446,7 +497,8 @@ onBeforeUnmount(() => {
           :selected-id="selectedId"
           :changed="changed"
           :heartbeat="heartbeat"
-          :group-areas="!filters.areaId && !contextId"
+          :group-areas="collapseAreas"
+          :motion="motionActive"
           :areas="areas.data.value ?? []"
           @select="selectDevice"
           @area="areaSelect"
@@ -488,7 +540,7 @@ onBeforeUnmount(() => {
           正在准备监控视图
         </div>
         <nav
-          v-if="monitor.data.value && !contextId"
+          v-if="monitor.data.value && !contextId && !overviewMode"
           class="monitor-pager"
           aria-label="设备监控分页"
         >
