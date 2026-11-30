@@ -426,7 +426,7 @@
   background: var(--node-color);
   animation: monitor-running-breath 3.8s ease-in-out infinite;
 }
-.monitor-node.monitor-legend {
+.monitor-legend {
   position: absolute;
   bottom: 12px;
   left: 135px;

@@ -241,9 +241,10 @@ defineExpose({ locate })
       />
     </VueFlow>
     <div class="monitor-legend">
-      <span><i class="monitor-status-dot online"></i>在线</span
-      ><span><i class="monitor-status-dot offline"></i>离线</span
-      ><span><i class="monitor-status-dot unknown"></i>未知</span>
+      <span><i class="monitor-status-dot online"></i>正常</span
+      ><span><i class="monitor-status-dot offline"></i>离线／故障</span
+      ><span><i class="monitor-status-dot warning"></i>需关注</span
+      ><span><i class="monitor-status-dot unknown"></i>待核对</span>
     </div>
   </div>
 </template>
