@@ -221,6 +221,7 @@ onMounted(() =>
 <template>
   <div class="video-page">
     <PageHeader
+      ><RouterLink to="/devices">返回设备监控</RouterLink
       ><button
         v-if="manage && !asOf"
         :aria-expanded="maintenanceOpen"

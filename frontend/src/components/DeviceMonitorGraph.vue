@@ -1,0 +1,135 @@
+<script setup lang="ts">
+import { computed, watch, shallowRef } from 'vue'
+import {
+  VueFlow,
+  Background,
+  Controls,
+  MiniMap,
+  type Node,
+  type Edge,
+  type VueFlowInstance,
+} from '@xyflow/vue'
+import { label, type Device, type Relation } from '../video'
+import { monitorPositions } from '../deviceMonitor'
+import MonitorDeviceNode from './MonitorDeviceNode.vue'
+import '@xyflow/vue/style.css'
+const props = defineProps<{
+  devices: Device[]
+  relations: Relation[]
+  kind: string
+  selectedId: string
+  changed: string[]
+  heartbeat: string[]
+}>()
+defineEmits<{ select: [id: string] }>()
+const flow = shallowRef<VueFlowInstance>(),
+  positions = shallowRef(new Map<string, { x: number; y: number }>())
+const relevant = computed(() => props.relations.filter((r) => r.relationType === props.kind))
+const fingerprint = computed(
+  () =>
+    props.kind +
+    ':' +
+    props.devices
+      .map((d) => d.deviceId)
+      .sort()
+      .join('|') +
+    ':' +
+    relevant.value
+      .map((r) => r.relationId)
+      .sort()
+      .join('|'),
+)
+watch(
+  fingerprint,
+  () => {
+    positions.value = monitorPositions(props.devices, relevant.value)
+  },
+  { immediate: true },
+)
+const connected = computed(() => {
+  const ids = new Set<string>([props.selectedId])
+  for (const r of relevant.value)
+    if (r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId) {
+      ids.add(r.sourceDeviceId)
+      ids.add(r.targetDeviceId)
+    }
+  return ids
+})
+const nodes = computed<Node[]>(() =>
+  props.devices.map((d) => ({
+    id: d.deviceId,
+    type: 'monitor',
+    position: positions.value.get(d.deviceId) ?? { x: 0, y: 0 },
+    selected: props.selectedId === d.deviceId,
+    draggable: false,
+    connectable: false,
+    ariaLabel: d.name + '，' + label(d.connectivityStatus),
+    data: {
+      device: d,
+      changed: props.changed.includes(d.deviceId),
+      heartbeat: props.heartbeat.includes(d.deviceId),
+      dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
+    },
+  })),
+)
+const edges = computed<Edge[]>(() =>
+  relevant.value.map((r) => ({
+    id: r.relationId,
+    source: r.sourceDeviceId,
+    target: r.targetDeviceId,
+    type: 'smoothstep',
+    animated: false,
+    style: {
+      stroke:
+        r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
+          ? 'var(--accent)'
+          : '#b4c3db',
+      strokeWidth:
+        r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId ? 2.5 : 1.5,
+    },
+  })),
+)
+function locate() {
+  const abnormal = props.devices.filter(
+    (d) =>
+      d.connectivityStatus === 'OFFLINE' ||
+      (d.healthAvailability === 'AVAILABLE' && ['FAULT', 'WARNING'].includes(d.healthStatus)),
+  )
+  void flow.value?.fitView({
+    nodes: abnormal.length ? abnormal.map((d) => ({ id: d.deviceId })) : undefined,
+    padding: '12%',
+    maxZoom: 1,
+  })
+}
+defineExpose({ locate })
+</script>
+<template>
+  <div class="monitor-graph" aria-label="设备状态拓扑画布">
+    <VueFlow
+      :nodes="nodes"
+      :edges="edges"
+      fit-view
+      :fit-view-options="{ padding: '12%', maxZoom: 1 }"
+      :nodes-draggable="false"
+      :nodes-connectable="false"
+      :edges-reconnectable="false"
+      :min-zoom="0.2"
+      :max-zoom="1.8"
+      @init="flow = $event"
+      @node-click="$emit('select', $event.node.id)"
+    >
+      <template #node-monitor="node"
+        ><MonitorDeviceNode :data="node.data" :selected="node.selected"
+      /></template>
+      <Background color="#dce4f1" :gap="20" /><Controls :show-interactive="false" /><MiniMap
+        :pannable="true"
+        :zoomable="true"
+      />
+    </VueFlow>
+    <div class="monitor-legend">
+      <span><i class="monitor-status-dot online"></i>在线</span
+      ><span><i class="monitor-status-dot offline"></i>离线</span
+      ><span><i class="monitor-status-dot unknown"></i>未知</span>
+    </div>
+  </div>
+</template>

@@ -18,6 +18,7 @@ const role = computed(() => session.value?.user.displayName ?? '当前用户')
 const visiblePages = computed(() =>
   pages
     .filter((page) => {
+      if (page.path === '/topology') return false
       if (page.path === '/operation-records')
         return me.value?.permissionCodes.includes('platform.audit.read') ?? false
       const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')

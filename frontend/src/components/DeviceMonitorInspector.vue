@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { X, Cctv, Network, Database, ArrowUpRight, Clock3 } from 'lucide-vue-next'
+import { allowed, label, type Device, type Incident, type Page } from '../video'
+import { scopedSnapshot } from '../scopedReads'
+import { useScopedRead } from '../composables/useScopedRead'
+import { formatTime } from '../domain'
+import ReadState from './ReadState.vue'
+import DeviceReference from './DeviceReference.vue'
+import ValueBadge from './ValueBadge.vue'
+const props = defineProps<{ deviceId: string; revision: number }>()
+defineEmits<{ close: []; context: [id: string]; manage: [id: string] }>()
+const tab = ref('overview'),
+  canIncidents = allowed('incident.read')
+const read = useScopedRead(async (signal) => {
+  const result = await scopedSnapshot<Device>('/devices/' + encodeURIComponent(props.deviceId), {
+    signal,
+  })
+  return {
+    ...result,
+    meta: { ...result.meta, validUntil: new Date(Date.now() + 20000).toISOString() },
+  }
+})
+const faults = useScopedRead(
+  (signal) =>
+    scopedSnapshot<Page<Incident>>(
+      '/incidents?deviceId=' + encodeURIComponent(props.deviceId) + '&size=3',
+      { signal },
+    ),
+  (r) => !r.items.length,
+)
+const device = read.data
+const upstream = computed(() =>
+  device.value?.networkDependencies?.find((r) => r.targetDeviceId === props.deviceId),
+)
+watch(
+  () => props.deviceId,
+  () => {
+    read.clear()
+    faults.clear()
+    tab.value = 'overview'
+    void read.refresh()
+    if (canIncidents.value) void faults.refresh()
+  },
+  { immediate: true },
+)
+watch(
+  () => props.revision,
+  () => {
+    if (!read.loading.value) void read.refresh()
+    if (canIncidents.value && !faults.loading.value) void faults.refresh()
+  },
+)
+</script>
+<template>
+  <aside class="monitor-inspector" aria-label="设备详情">
+    <header>
+      <h2>设备详情</h2>
+      <button class="link" aria-label="关闭设备详情" @click="$emit('close')">
+        <X :size="18" />
+      </button>
+    </header>
+    <ReadState :status="read.status.value" :error="read.error.value" @retry="read.refresh()" />
+    <template v-if="device"
+      ><div class="monitor-inspector-title">
+        <span class="monitor-device-icon"
+          ><component
+            :is="
+              device.deviceType === 'IPC'
+                ? Cctv
+                : device.deviceType === 'SWITCH'
+                  ? Network
+                  : Database
+            "
+            :size="26"
+        /></span>
+        <div>
+          <h3>{{ device.name }}</h3>
+          <p>{{ device.assetCode }}</p>
+        </div>
+      </div>
+      <div class="monitor-inspector-status">
+        <ValueBadge :value="device.connectivityStatus" /><ValueBadge
+          v-if="device.healthAvailability === 'AVAILABLE'"
+          :value="device.healthStatus"
+        /><span v-else class="monitor-unknown-health">健康待核查</span>
+      </div>
+      <div class="monitor-inspector-tabs">
+        <button :class="{ active: tab === 'overview' }" @click="tab = 'overview'">概览</button
+        ><button :class="{ active: tab === 'records' }" @click="tab = 'records'">关联记录</button>
+      </div>
+      <template v-if="tab === 'overview'"
+        ><dl class="monitor-device-fields">
+          <div>
+            <dt>位置</dt>
+            <dd>{{ device.areaName }}</dd>
+          </div>
+          <div>
+            <dt>最近心跳</dt>
+            <dd>{{ formatTime(device.lastHeartbeatReceivedAt) }}</dd>
+          </div>
+          <div>
+            <dt>业务观测</dt>
+            <dd>{{ formatTime(device.lastBusinessDataReceivedAt) }}</dd>
+          </div>
+          <div>
+            <dt>数据新鲜度</dt>
+            <dd>{{ label(device.dataFreshness) }}</dd>
+          </div>
+          <div v-if="upstream">
+            <dt>网络上游</dt>
+            <dd><DeviceReference :device-id="upstream.sourceDeviceId" :link="false" /></dd>
+          </div>
+        </dl>
+        <button class="monitor-context-link" @click="$emit('context', deviceId)">
+          查看关联路径<ArrowUpRight :size="14" />
+        </button>
+      </template>
+      <section v-if="canIncidents" class="monitor-faults">
+        <h3>关联故障</h3>
+        <ReadState
+          :status="faults.status.value"
+          :error="faults.error.value"
+          @retry="faults.refresh()"
+        /><RouterLink
+          v-for="incident in faults.data.value?.items"
+          :key="incident.incidentId"
+          :to="'/alarms?id=' + encodeURIComponent(incident.incidentId)"
+          class="monitor-fault-link"
+          ><span>{{ incident.title }}</span
+          ><ValueBadge :value="incident.status" /></RouterLink
+        ><RouterLink
+          v-if="(faults.data.value?.total ?? 0) > 3"
+          :to="'/alarms?deviceId=' + encodeURIComponent(deviceId)"
+          >查看全部故障</RouterLink
+        >
+      </section>
+      <div class="monitor-inspector-actions">
+        <button @click="$emit('manage', deviceId)">设备资料<ArrowUpRight :size="14" /></button
+        ><RouterLink :to="'/devices/manage?id=' + encodeURIComponent(deviceId) + '&tab=history'"
+          ><Clock3 :size="14" />状态历史</RouterLink
+        ><RouterLink
+          v-if="tab === 'records'"
+          :to="'/workorders?deviceId=' + encodeURIComponent(deviceId)"
+          >维修记录<ArrowUpRight :size="14" /></RouterLink
+        ><RouterLink
+          v-if="tab === 'records'"
+          :to="'/events?deviceId=' + encodeURIComponent(deviceId)"
+          >设备事件<ArrowUpRight :size="14"
+        /></RouterLink>
+      </div>
+    </template>
+  </aside>
+</template>

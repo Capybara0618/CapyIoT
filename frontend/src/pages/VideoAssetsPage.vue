@@ -245,6 +245,8 @@ onMounted(
         list.refresh(),
       ])
       if (route.query.id) await open(String(route.query.id))
+      if (route.query.register === 'true' && canManage.value) registration.value = true
+      if (selected.value && route.query.tab === 'history') await readTab('history')
       const failed = results.find((r) => r.status === 'rejected')
       if (failed?.status === 'rejected') throw failed.reason
     }),
@@ -258,6 +260,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="video-page asset-page">
     <PageHeader
+      ><RouterLink to="/devices">返回设备监控</RouterLink
       ><button :disabled="list.loading.value" @click="list.refresh()">
         <RefreshCw :size="15" :class="{ spinning: list.loading.value }" />刷新</button
       ><button v-if="canManage" @click="areaPanel = true">
@@ -370,7 +373,8 @@ onBeforeUnmount(() => {
     <DetailDrawer
       v-if="selected"
       :title="selected.name + ' · ' + selected.assetCode"
-      :dirty="dirty"
+      :dirty="dirty || (rotation && !!rotationReason)"
+      :busy="busy"
       @close="close"
     >
       <p class="video-muted">

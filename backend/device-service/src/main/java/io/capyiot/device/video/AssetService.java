@@ -486,6 +486,20 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         }
         return Map.of("nodes",devices.items(),"relations",edges,"total",devices.total(),"page",page,"size",size,"asOf",now,"relationCoverage","PAGE_ONLY","relationsTruncated",truncated);
     }
+    public Map<String,Object> monitorContext(AuthorizationContext actor,String park,String id) {
+        requirePark(actor,"device.read",park);
+        var device=requireVisibleDevices(actor,"device.read",List.of(id)).getFirst();
+        if(park!=null&&!park.equals(device.parkId()))throw ApiProblem.missing();
+        var context=topology(actor,id,null,Instant.now(),2);
+        @SuppressWarnings("unchecked") var raw=(List<Map<String,Object>>)context.get("nodes");
+        var visible=visibleDeviceIds(actor,"device.read");
+        var nodes=raw.stream().filter(n->visible.contains(n.get("deviceId"))).sorted(Comparator.comparing(n->!id.equals(n.get("deviceId")))).limit(60).toList();
+        enrichHealth(nodes);
+        var ids=nodes.stream().map(n->n.get("deviceId")).collect(Collectors.toSet());
+        @SuppressWarnings("unchecked") var edges=(List<Map<String,Object>>)context.get("relations");
+        var selected=edges.stream().filter(e->ids.contains(e.get("sourceDeviceId"))&&ids.contains(e.get("targetDeviceId"))).limit(1000).toList();
+        return Map.of("nodes",nodes,"relations",selected,"total",nodes.size(),"page",1,"size",60,"asOf",context.get("asOf"),"relationCoverage","CONTEXT","relationsTruncated",raw.size()!=nodes.size()||edges.size()!=selected.size()||!"COMPLETE".equals(context.get("completeness")));
+    }
     public Map<String,Object> topology(AuthorizationContext actor,String deviceId,String pointId,Instant asOf,int depth) {
         if(depth<1||depth>3) throw ApiProblem.invalid("拓扑深度必须为 1–3");
         if(deviceId==null&&pointId==null) throw ApiProblem.invalid("必须提供设备或点位");

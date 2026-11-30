@@ -20,7 +20,7 @@ import { requireIdentity } from './authorization'
 const featurePages = {
   '/operation-records': () => import('./pages/OperationRecordsPage.vue'),
   '/assistant': () => import('./pages/AgentChatPage.vue'),
-  '/devices': () => import('./pages/VideoAssetsPage.vue'),
+  '/devices': () => import('./pages/DeviceMonitorPage.vue'),
   '/events': () => import('./pages/VideoEventsPage.vue'),
   '/dashboard': () => import('./pages/VideoDashboardPage.vue'),
   '/topology': () => import('./pages/VideoTopologyPage.vue'),
@@ -58,7 +58,7 @@ export const pages = [
   },
   {
     path: '/devices',
-    title: '设备资产',
+    title: '设备监控',
     icon: HardDrive,
     description: '设备资产与运行状态管理',
   },
@@ -109,15 +109,42 @@ export const router = createRouter({
     { path: '/', redirect: '/dashboard' },
     { path: '/login', component: LoginPage, meta: { title: '登录' } },
     {
+      path: '/devices/manage',
+      component: () => import('./pages/VideoAssetsPage.vue'),
+      meta: { title: '设备资产维护' },
+    },
+    {
+      path: '/devices/relations',
+      component: () => import('./pages/VideoTopologyPage.vue'),
+      meta: { title: '设备关系维护' },
+    },
+    {
+      path: '/topology',
+      redirect: (to) =>
+        to.query.asOf
+          ? { path: '/devices/relations', query: to.query }
+          : {
+              path: '/devices',
+              query: {
+                ...to.query,
+                id: to.query.deviceId,
+                deviceId: undefined,
+                context: to.query.deviceId ? 'true' : undefined,
+              },
+            },
+    },
+    {
       path: '/agent-drafts/:draftId?',
       component: () => import('./pages/AgentDraftPage.vue'),
       meta: { title: '工单草稿审阅', description: '核查设备范围和证据，确认后创建正式维修工单' },
     },
-    ...pages.map((page) => ({
-      path: page.path === '/assistant' ? '/assistant/:conversationId?' : page.path,
-      component: featurePages[page.path],
-      meta: page,
-    })),
+    ...pages
+      .filter((page) => page.path !== '/topology')
+      .map((page) => ({
+        path: page.path === '/assistant' ? '/assistant/:conversationId?' : page.path,
+        component: featurePages[page.path],
+        meta: page,
+      })),
     { path: '/:pathMatch(.*)*', redirect: '/dashboard' },
   ],
 })
