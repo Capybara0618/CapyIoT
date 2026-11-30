@@ -217,6 +217,13 @@ class DeviceAssetIntegrationTest {
     assertEquals(1,last.path("nodes").size());
     var overview=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
     assertEquals(121,overview.path("nodes").size());assertEquals("OVERVIEW",overview.path("relationCoverage").asText());assertFalse(overview.path("nodesTruncated").asBoolean());
+    String switchId=device("OVERVIEW-SW",DeviceType.SWITCH);
+    assets.network(supervisor,key(),new Network(switchId,base,"p1",null,"跨页连接"));
+    var acrossPages=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
+    assertEquals(122,acrossPages.path("nodes").size());assertEquals(1,acrossPages.path("relations").size());
+    for(int i=0;i<130;i++)store.db.update("INSERT INTO device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash) SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash FROM device WHERE id=?",UUID.randomUUID().toString(),"BOUND-"+i,"bound camera "+i,base);
+    var bounded=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
+    assertEquals(252,bounded.path("total").asInt());assertEquals(240,bounded.path("nodes").size());assertTrue(bounded.path("nodesTruncated").asBoolean());
   }
 
   @Test

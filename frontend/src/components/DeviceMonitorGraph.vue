@@ -200,7 +200,7 @@ defineExpose({ locate })
       :nodes-draggable="false"
       :nodes-connectable="false"
       :edges-reconnectable="false"
-      :min-zoom="0.2"
+      :min-zoom="0.08"
       :max-zoom="1.8"
       @init="flow = $event"
       @node-click="
