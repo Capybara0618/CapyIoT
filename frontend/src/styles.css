@@ -370,130 +370,10 @@ svg {
 .primary-button:hover {
   background: var(--accent-hover);
 }
-.login-page {
-  min-height: 100vh;
-  padding: 32px 48px 24px;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-}
-.login-brand {
-  font-family: var(--font-editorial);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 24px;
-  font-weight: 500;
-  letter-spacing: -0.7px;
-}
-.login-brand svg {
-  color: var(--accent);
-}
-.login-layout {
-  width: min(100%, 1040px);
-  margin: auto;
-  padding: 60px 0;
-  display: grid;
-  grid-template-columns: 1fr 400px;
-  align-items: center;
-  gap: 64px;
-}
-.intro-line {
-  display: block;
-  width: 36px;
-  height: 3px;
-  margin-bottom: 24px;
-  background: var(--accent);
-}
-.login-intro > p {
-  color: var(--accent);
-  font-size: 13px;
-  letter-spacing: 2px;
-}
-.login-intro h1 {
-  font-size: 43px;
-  font-weight: 400;
-  line-height: 1.55;
-  letter-spacing: -1.5px;
-  margin: 20px 0;
-}
-.login-intro .intro-description {
-  color: var(--text-muted);
-  line-height: 2;
-  font-size: 14px;
-  letter-spacing: 0;
-}
-.login-card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 36px;
-  box-shadow: 0 8px 32px #1f293706;
-}
-.login-card h2 {
-  font-size: 23px;
-  font-weight: 600;
-}
-.login-card > p {
-  margin: 8px 0 32px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.login-card label {
-  display: block;
-  font-size: 13px;
-  margin: 20px 0 8px;
-}
-.login-card input {
-  width: 100%;
-  height: 44px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0 12px;
-  color: var(--text);
-  background: var(--panel);
-}
-.login-card input::placeholder {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.password-field {
-  position: relative;
-}
-.password-field input {
-  padding-right: 44px;
-}
-.password-field button {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-}
-.login-submit {
-  margin-top: 28px;
-  width: 100%;
-  height: 44px;
-}
 .form-error {
   color: var(--danger);
   font-size: 12px;
   margin-top: 12px;
-}
-.login-help {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.9;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-}
-.login-help code {
-  font-size: 10px;
-  overflow-wrap: anywhere;
-}
-.login-footer {
-  color: var(--text-muted);
-  font-size: 11px;
-  text-align: center;
 }
 .spinning {
   animation: spin 1s linear infinite;
@@ -523,13 +403,6 @@ svg {
   }
   .page-content {
     padding: 24px;
-  }
-  .login-layout {
-    gap: 40px;
-    grid-template-columns: 1fr 380px;
-  }
-  .login-intro h1 {
-    font-size: 34px;
   }
 }
 @media (max-width: 760px) {
@@ -581,20 +454,6 @@ svg {
   }
   .workspace-footer > span:last-child {
     display: none;
-  }
-  .login-page {
-    padding: 24px;
-  }
-  .login-layout {
-    display: block;
-    width: min(100%, 400px);
-    padding: 40px 0;
-  }
-  .login-intro {
-    display: none;
-  }
-  .login-card {
-    padding: 28px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
