@@ -279,7 +279,7 @@ def compose_scene(target, scenario, seconds):
         args += ["--fault-switch", "SCENE-GATE-SW", "--fault-seconds", str(seconds)]
     override = target.bundle / "experience-scene.compose.json"
     write_json(override, {"services": {"simulator": {"command": args}}})
-    return target.compose("-f", str(override), "--profile", "simulation", "up", "-d", "--no-deps", "--no-build", "simulator", active=True)
+    return target.compose("-f", str(override), "--profile", "public", "--profile", "ingress", "--profile", "simulation", "up", "-d", "--no-deps", "--no-build", "simulator", active=True)
 
 
 def main():
