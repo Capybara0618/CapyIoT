@@ -23,6 +23,14 @@
   --sidebar: #ffffff;
   --topbar: #ffffff;
   --active: var(--accent-soft);
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-feature: 24px;
+  --space-unit: 4px;
+  --motion-feedback: 140ms;
+  --motion-panel: 220ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --shadow-float: 0 12px 36px rgb(35 60 100 / 10%);
 }
 * {
   box-sizing: border-box;
@@ -33,6 +41,7 @@ body {
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
 a {
   color: inherit;
@@ -46,6 +55,8 @@ textarea {
 }
 button {
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color var(--motion-feedback), border-color var(--motion-feedback), color var(--motion-feedback);
 }
 button:disabled {
   cursor: default;
@@ -125,6 +136,7 @@ svg {
   padding: 16px 12px;
   display: grid;
   gap: 6px;
+  overflow-y: auto;
 }
 .sidebar nav a {
   display: flex;
@@ -134,6 +146,8 @@ svg {
   border-radius: 6px;
   color: var(--text-muted);
   position: relative;
+  font-size: 13px;
+  transition: background-color var(--motion-feedback), color var(--motion-feedback);
 }
 .sidebar nav a:hover {
   background: var(--panel-soft);
@@ -170,6 +184,8 @@ svg {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-width: 0;
+  animation: workspace-arrive 240ms var(--ease-out);
 }
 .topbar {
   height: 64px;
@@ -180,6 +196,11 @@ svg {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: rgb(255 255 255 / 94%);
+  backdrop-filter: blur(12px);
 }
 .campus {
   display: flex;
@@ -229,7 +250,7 @@ svg {
   border: 0;
   width: 32px;
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   color: var(--text-muted);
 }
 .icon-button:hover {
@@ -270,7 +291,7 @@ svg {
   border: 1px solid var(--border);
   background: var(--panel);
   border-radius: 8px;
-  box-shadow: 0 8px 30px #0002;
+  box-shadow: var(--shadow-float);
   z-index: 40;
 }
 .user-popover > span {
@@ -293,8 +314,11 @@ svg {
   background: var(--panel-soft);
 }
 .page-content {
-  padding: 24px 28px;
+  padding: 28px 32px;
   flex: 1;
+  min-width: 0;
+  width: min(100%, 1680px);
+  margin: 0 auto;
 }
 .breadcrumb {
   font-size: 12px;
@@ -311,11 +335,13 @@ svg {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
+  gap: 20px;
+  flex-wrap: wrap;
 }
 .page-header h1 {
   font-size: 24px;
   line-height: 1.4;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.5px;
 }
 .page-header p {
@@ -362,7 +388,7 @@ svg {
   background: var(--accent);
   color: white;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   font-weight: 600;
   min-height: 40px;
   padding: 8px 20px;
@@ -377,6 +403,38 @@ svg {
 }
 .spinning {
   animation: spin 1s linear infinite;
+}
+.page-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mobile-nav-trigger { display: none; }
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 12px;
+  z-index: 100;
+  padding: 8px 16px;
+  background: var(--panel);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-control);
+  transform: translateY(-160%);
+}
+.skip-link:focus { transform: translateY(0); }
+.mobile-navigation { display: grid; gap: 4px; }
+.mobile-navigation a {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--radius-control);
+}
+.mobile-navigation a[aria-current='page'] { background: var(--accent-soft); }
+@keyframes workspace-arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes spin {
@@ -407,7 +465,7 @@ svg {
 }
 @media (max-width: 760px) {
   .sidebar {
-    width: 72px;
+    display: none;
   }
   .brand {
     justify-content: center;
@@ -429,11 +487,12 @@ svg {
     left: -8px;
   }
   .workspace {
-    margin-left: 72px;
-    width: calc(100% - 72px);
+    margin-left: 0;
+    width: 100%;
   }
   .topbar {
     padding: 0 16px;
+    gap: 10px;
   }
   .health-indicator > span:not(.status-dot),
   .header-alarms,
@@ -455,12 +514,17 @@ svg {
   .workspace-footer > span:last-child {
     display: none;
   }
+  .mobile-nav-trigger { display: inline-flex; flex-shrink: 0; }
+  .campus { margin-right: auto; min-width: 0; white-space: normal; font-size: 12px; }
+  .campus select { max-width: 110px; }
+  .icon-button { min-width: 44px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
