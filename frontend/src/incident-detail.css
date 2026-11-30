@@ -278,12 +278,6 @@
   color: var(--text-muted);
   font-size: 13px;
 }
-.detail-drawer > .video-notice[role='alert'] {
-  position: sticky;
-  top: 62px;
-  z-index: 4;
-  border: 1px solid var(--border);
-}
 @media (max-width: 650px) {
   .detail-drawer .incident-summary {
     gap: 12px;

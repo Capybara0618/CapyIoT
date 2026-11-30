@@ -398,3 +398,23 @@ test('resource groups paginate without discarding records and malformed evidence
   await expect(groups).toHaveCount(6)
   expect(state.writes).toEqual([])
 })
+
+test('mobile close stays on one line and the unsaved notice sits below the sticky title', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const dialog = await open(page)
+  const close = dialog.getByRole('button', { name: '关闭详情' })
+  expect((await close.boundingBox())!.height).toBeLessThanOrEqual(48)
+  await dialog.getByRole('button', { name: '确认需要处置', exact: true }).click()
+  await dialog.getByLabel('依据与原因', { exact: true }).fill('手机端未保存依据')
+  await page.keyboard.press('Escape')
+  const notice = dialog.getByRole('alert')
+  await expect(notice).toBeVisible()
+  const heading = (await dialog.locator('.drawer-heading').boundingBox())!
+  const prompt = (await notice.boundingBox())!
+  expect(prompt.y).toBeGreaterThanOrEqual(heading.y + heading.height)
+  await notice.getByRole('button', { name: '继续编辑' }).click()
+  await expect(dialog.getByLabel('依据与原因', { exact: true })).toHaveValue('手机端未保存依据')
+})

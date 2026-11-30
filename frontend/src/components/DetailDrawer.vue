@@ -114,14 +114,51 @@ watch(
       @click="backdropClick"
     >
       <header>
-        <h2 :id="titleId">{{ title }}</h2>
-        <button type="button" aria-label="关闭详情" :disabled="busy" @click="close">关闭</button>
+        <div class="drawer-heading">
+          <h2 :id="titleId">{{ title }}</h2>
+          <button
+            class="drawer-close-button"
+            type="button"
+            aria-label="关闭详情"
+            :disabled="busy"
+            @click="close"
+          >
+            关闭
+          </button>
+        </div>
+        <div v-if="leaving" class="video-notice drawer-leave-notice" role="alert">
+          还有未保存的内容。<button type="button" @click="continueEditing">继续编辑</button
+          ><button type="button" :disabled="busy" @click="discard">放弃并关闭</button>
+        </div>
       </header>
-      <div v-if="leaving" class="video-notice" role="alert">
-        还有未保存的内容。<button type="button" @click="continueEditing">继续编辑</button
-        ><button type="button" :disabled="busy" @click="discard">放弃并关闭</button>
-      </div>
       <slot />
     </dialog>
   </Teleport>
 </template>
+<style scoped>
+.detail-drawer > header {
+  display: block;
+}
+.drawer-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.drawer-heading h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.drawer-close-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.drawer-leave-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+</style>
