@@ -214,6 +214,27 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void monitorIncludesIsolatedDevicesAndOnlyEdgesBetweenScopedPageNodes() {
+    String upstream=device("MON-SW",DeviceType.SWITCH);
+    String camera=device("MON-CAMERA",DeviceType.IPC);
+    String isolated=device("MON-ISOLATED",DeviceType.NVR);
+    String outside=create("MON-OUTSIDE",DeviceType.IPC,"AREA-B",Map.of()).path("device").path("deviceId").asText();
+    assets.network(supervisor,key(),new Network(upstream,camera,"port-1",null,"监控图验证"));
+    var result=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,null,null,"MON-",1,40));
+    assertEquals(3,result.path("nodes").size());assertEquals(3,result.path("total").asInt());
+    assertTrue(result.path("nodes").toString().contains(isolated));assertFalse(result.toString().contains(outside));
+    assertEquals(1,result.path("relations").size());assertEquals("PAGE_ONLY",result.path("relationCoverage").asText());
+    var filtered=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,"IPC",null,"MON-",1,40));
+    assertEquals(1,filtered.path("nodes").size());assertEquals(0,filtered.path("relations").size());
+    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"PARK-B",null,null,null,null,1,40));
+    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"CAMPUS-A",null,null,null,null,1,61));
+    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"CAMPUS-A",null,null,null,null,0,40));
+    assertThrows(ApiProblem.class,()->assets.monitor(actor("SYS_ADMIN","PARK","CAMPUS-A",List.of()),"CAMPUS-A",null,null,null,null,1,40));
+    var subset=json.valueToTree(assets.monitor(actor("OPS_OPERATOR","AREA_SUBTREE","CAMPUS-A",List.of("AREA-1-1")),"CAMPUS-A","AREA-1-1",null,null,"MON-",1,1));
+    assertEquals(3,subset.path("total").asInt());assertEquals(1,subset.path("nodes").size());assertEquals(0,subset.path("relations").size());
+  }
+
+  @Test
   void newCanonicalLocationTreeDoesNotInventLegacyForeignKeys() {
     String suffix = UUID.randomUUID().toString();
     String building =

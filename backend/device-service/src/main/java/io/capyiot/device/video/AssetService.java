@@ -458,6 +458,34 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
     @Override public List<Map<String,Object>> networkRelations(String park,Instant asOf) {
         return store.db.queryForList("SELECT dependency_id AS relationId,upstream_switch_id AS upstreamSwitchId,downstream_device_id AS downstreamDeviceId,upstream_port_ref AS upstreamPortRef,valid_from AS validFrom,valid_to AS validTo,version FROM network_dependency WHERE park_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",park,DbTime.sql(asOf),DbTime.sql(asOf));
     }
+    /** Bounded area monitor. Nodes do not depend on relationships; edges only join this page. */
+    public Map<String,Object> monitor(AuthorizationContext actor,String park,String areaId,String type,String connectivity,String keyword,int page,int size) {
+        if(size>60)throw ApiProblem.invalid("监控画布每页最多60台设备");
+        actor.require("topology.read");
+        var devices=devices(actor,type,areaId,"SUBTREE",null,connectivity,null,null,keyword,null,page,size,park);
+        var ids=devices.items().stream().map(d->d.get("deviceId").toString()).toList();
+        if(!visibleDeviceIds(actor,"topology.read").containsAll(ids))throw ApiProblem.missing();
+        Instant now=Instant.now();
+        List<Map<String,Object>> edges=new ArrayList<>();
+        boolean truncated=false;
+        if(!ids.isEmpty()) {
+            var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+            var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",ids).addValue("now",DbTime.sql(now));
+            for(var r:RELATIONS.values()) {
+                var rows=jdbc.queryForList("SELECT * FROM "+r.table()+" WHERE "+r.source()+" IN (:ids) AND "+r.target()+" IN (:ids) AND valid_from<=:now AND (valid_to IS NULL OR valid_to>:now) ORDER BY "+r.id()+" LIMIT 1001",params);
+                for(var edge:rows) {
+                    if(edges.size()>=1000){truncated=true;break;}
+                    Map<String,Object> view=new LinkedHashMap<>();
+                    view.put("relationId",edge.get(r.id()));view.put("relationType",r.kind());view.put("sourceDeviceId",edge.get(r.source()));view.put("targetDeviceId",edge.get(r.target()));view.put("version",edge.get("version"));
+                    if(edge.containsKey("upstream_port_ref"))view.put("upstreamPortRef",edge.get("upstream_port_ref"));
+                    if(edge.containsKey("poe_port"))view.put("poePort",edge.get("poe_port"));
+                    if(edge.containsKey("channel_no"))view.put("channelNo",edge.get("channel_no"));
+                    edges.add(Views.row(view));
+                }
+            }
+        }
+        return Map.of("nodes",devices.items(),"relations",edges,"total",devices.total(),"page",page,"size",size,"asOf",now,"relationCoverage","PAGE_ONLY","relationsTruncated",truncated);
+    }
     public Map<String,Object> topology(AuthorizationContext actor,String deviceId,String pointId,Instant asOf,int depth) {
         if(depth<1||depth>3) throw ApiProblem.invalid("拓扑深度必须为 1–3");
         if(deviceId==null&&pointId==null) throw ApiProblem.invalid("必须提供设备或点位");
