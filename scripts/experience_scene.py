@@ -315,6 +315,10 @@ def main():
             if {d["assetCode"] for d in config} != {"SCENE-" + d[0] for d in DEVICES}:
                 raise ValueError("Expected the exact nine-device scene configuration")
             run(compose_scene(target, "steady" if args.action == "steady" else "switch-outage", args.fault_seconds))
+            time.sleep(3)
+            live = [c for c in containers(target.project) if c["service"] == "simulator" and c["running"]]
+            if len(live) != 1:
+                raise RuntimeError("Scene simulator exited during startup; inspect logs and explicitly restore steady mode")
             print("Scene simulator started: " + args.action + "; no model invocation", flush=True)
 
 
