@@ -9,10 +9,26 @@ import org.springframework.web.bind.annotation.*;
 class WorkInternalController {
   private final WorkFacts facts;
   private final WorkOperations operations;
+  private final WorkOrderStore store;
 
-  WorkInternalController(WorkFacts facts, WorkOperations operations) {
+  WorkInternalController(WorkFacts facts, WorkOperations operations, WorkOrderStore store) {
     this.facts = facts;
     this.operations = operations;
+    this.store=store;
+  }
+
+  @PostMapping("/internal/v1/incidents/order-summaries")
+  ApiResponse<?> summaries(@RequestBody WorkOrderApi.SummaryRequest body,HttpServletRequest req){
+    var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",body.incidentIds());
+    var db=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
+    var orders=db.queryForList("SELECT incident_id,COUNT(*) total,SUM(status NOT IN ('CLOSED','CANCELLED')) active,SUM(status='VERIFYING') verifying FROM work_order WHERE incident_id IN (:ids) GROUP BY incident_id",params);
+    var pending=db.queryForList("SELECT incident_id,COUNT(*) pending FROM work_order_operation WHERE incident_id IN (:ids) AND state NOT IN ('COMMITTED','ABORTED') GROUP BY incident_id",params);
+    var result=new java.util.ArrayList<WorkOrderApi.Summary>();var at=java.time.Instant.now();
+    for(var id:body.incidentIds()){
+      var o=orders.stream().filter(r->id.equals(r.get("incident_id"))).findFirst().orElse(java.util.Map.of());
+      var p=pending.stream().filter(r->id.equals(r.get("incident_id"))).findFirst().orElse(java.util.Map.of());
+      result.add(new WorkOrderApi.Summary(id,((Number)o.getOrDefault("total",0)).longValue(),((Number)o.getOrDefault("active",0)).longValue(),((Number)o.getOrDefault("verifying",0)).longValue(),((Number)p.getOrDefault("pending",0)).longValue(),at));
+    }return ok(new WorkOrderApi.Summaries(result),req);
   }
 
   private <T> ApiResponse<T> ok(T value, HttpServletRequest req) {

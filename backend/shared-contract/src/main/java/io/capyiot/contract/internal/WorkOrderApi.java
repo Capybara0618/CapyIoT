@@ -48,6 +48,9 @@ public final class WorkOrderApi {
         }
     }
     public record IncidentOrdersPageRequest(String cursor){public IncidentOrdersPageRequest {ContractChecks.text(cursor,256);}}
+    public record SummaryRequest(List<String> incidentIds){public SummaryRequest {incidentIds=ContractChecks.ids(incidentIds,false);}}
+    public record Summary(String incidentId,long total,long active,long verifying,long pending,Instant checkedAt) {}
+    public record Summaries(List<Summary> items){public Summaries {items=ContractChecks.batch(items,true);}}
     public record IncidentOrderState(String incidentId, List<OrderRef> orders, List<String> pendingOperationIds,
                                      boolean complete, Instant checkedAt, String nextCursor) {
         public IncidentOrderState {

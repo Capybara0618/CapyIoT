@@ -122,6 +122,8 @@ class GatewayRoutes {
                 route
                     .path(
                         "/api/v1/anomalies",
+                        "/api/v1/issues",
+                        "/api/v1/issues/**",
                         "/api/v1/anomalies/**",
                         "/api/v1/incidents",
                         "/api/v1/incidents/**")

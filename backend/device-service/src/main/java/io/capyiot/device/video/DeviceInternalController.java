@@ -17,7 +17,8 @@ class DeviceInternalController {
     DeviceApi.Resource reference(String id){
         var value=assets.device(id);var row=store.db.queryForMap("SELECT version FROM device WHERE id=?",id);var ancestors=new ArrayList<String>();String area=value.areaId();
         while(area!=null&&ancestors.size()<100&&!ancestors.contains(area)){ancestors.add(area);var parents=store.db.queryForList("SELECT parent_area_id FROM area WHERE id=?",String.class,area);area=parents.isEmpty()?null:parents.getFirst();}
-        return new DeviceApi.Resource(id,value.parkId(),value.areaId(),value.assetCode(),value.deviceType(),value.name(),value.assetStatus(),ancestors,((Number)row.get("version")).longValue());
+        var names=new ArrayList<String>();for(var ancestor:ancestors.reversed()){var rows=store.db.queryForList("SELECT name FROM area WHERE id=?",String.class,ancestor);if(!rows.isEmpty())names.add(rows.getFirst());}
+        return new DeviceApi.Resource(id,value.parkId(),value.areaId(),value.assetCode(),value.deviceType(),value.name(),value.assetStatus(),ancestors,((Number)row.get("version")).longValue(),String.join(" / ",names));
     }
     @PostMapping("/internal/v1/resources/validate") ApiResponse<?> resources(@RequestBody DeviceApi.ResourceValidation body,HttpServletRequest req){return ok(new DeviceApi.ResourceValidity(body.parkId(),assets.parkExists(body.parkId()),assets.areasBelongToPark(body.parkId(),body.areaIds()),0,Instant.now()),req);}
     @PostMapping("/internal/v1/resources/audit-scope") ApiResponse<?> audit(@AuthenticationPrincipal Jwt jwt,@RequestBody DeviceApi.AuditScopeRequest body,HttpServletRequest req){return ok(new DeviceApi.AuditScopeResult(assets.auditVisible(users.current(jwt),body.parkId(),body.deviceIds(),body.areaIds()),Instant.now()),req);}

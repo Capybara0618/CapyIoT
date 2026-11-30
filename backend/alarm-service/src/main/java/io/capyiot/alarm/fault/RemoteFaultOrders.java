@@ -73,6 +73,14 @@ final class RemoteFaultOrders implements FaultOrders, WorkOrderQueryPort {
         id, List.copyOf(orders.values()), pending.stream().sorted().toList(), true, checked);
   }
 
+  java.util.Map<String,WorkOrderApi.Summary> summaries(java.util.List<String> ids){
+    FaultDevices.outside();if(ids.isEmpty())return java.util.Map.of();
+    var value=client.call(InternalEndpoint.INCIDENT_ORDER_SUMMARIES,null,new WorkOrderApi.SummaryRequest(ids),WorkOrderApi.Summaries.class,RequestCalls.budget(),RequestCalls.correlation());
+    var result=new java.util.HashMap<String,WorkOrderApi.Summary>();
+    for(var item:value.items())if(result.put(item.incidentId(),item)!=null)throw invalid();
+    if(!result.keySet().equals(new java.util.HashSet<>(ids)))throw invalid();return result;
+  }
+
   public List<OrderRef> forIncident(String id) {
     return state(id).orders().stream()
         .map(

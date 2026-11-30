@@ -33,7 +33,10 @@ public final class DeviceApi {
             ContractChecks.id(sessionId);ContractChecks.version(sessionEpoch);ContractChecks.version(credentialVersion);ContractChecks.required(expiresAt);ContractChecks.optionalId(monitoringPointId);}
     }
     public record Resource(String deviceId, String parkId, String areaId, String assetCode, String deviceType,
-                           String name, String assetStatus, List<String> ancestorAreaIds, long version) {
+                           String name, String assetStatus, List<String> ancestorAreaIds, long version, String areaPath) {
+        public Resource(String deviceId,String parkId,String areaId,String assetCode,String deviceType,String name,String assetStatus,List<String> ancestorAreaIds,long version) {
+            this(deviceId,parkId,areaId,assetCode,deviceType,name,assetStatus,ancestorAreaIds,version,null);
+        }
         public Resource {
             ContractChecks.id(deviceId); ContractChecks.id(parkId); ContractChecks.optionalId(areaId);
             ContractChecks.text(assetCode,64); ContractChecks.text(deviceType,32); ContractChecks.text(name,200);

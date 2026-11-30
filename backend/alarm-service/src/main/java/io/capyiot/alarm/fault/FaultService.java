@@ -215,7 +215,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     ReadPage.park(actor,"incident.read",park);
     Set<String> visible=devices.visibleDeviceIds(actor,"incident.read");
     var q=new ReadPage().eq("i.status","status",status).eq("i.priority","priority",priority).eq("i.park_id","park",park).range("i.opened_at",from,to);
-    String links=" FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE l.incident_id=i.incident_id AND l.unlinked_at IS NULL";
+    String links=" FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE l.incident_id=i.incident_id";
     q.where.append(" AND EXISTS(SELECT 1").append(links).append(")");
     if(visible.isEmpty())q.where.append(" AND 1=0");else {q.where.append(" AND NOT EXISTS(SELECT 1").append(links).append(" AND (a.device_id IS NULL OR a.device_id NOT IN (:visible)))");q.params.addValue("visible",visible);}
     if(deviceId!=null){q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id=:device)");q.params.addValue("device",deviceId);}
@@ -245,7 +245,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             .db
             .queryForList(
                 "SELECT l.*,a.device_id FROM incident_anomaly_link l JOIN anomaly a ON"
-                    + " a.anomaly_id=l.anomaly_id WHERE incident_id=? AND unlinked_at IS NULL",
+                    + " a.anomaly_id=l.anomaly_id WHERE incident_id=?",
                 id)
             .stream()
             .map(Views::row)
@@ -256,7 +256,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             .db
             .queryForList(
                 "SELECT e.* FROM anomaly_evidence e JOIN incident_anomaly_link l ON"
-                    + " l.anomaly_id=e.anomaly_id WHERE l.incident_id=? AND l.unlinked_at IS NULL"
+                    + " l.anomaly_id=e.anomaly_id WHERE l.incident_id=?"
                     + " ORDER BY e.received_at",
                 id)
             .stream()

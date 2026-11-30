@@ -41,6 +41,7 @@ public enum InternalEndpoint {
             ServiceId.WORKFLOW),
     ASSIGNMENT_FACTS(ServiceId.WORKFLOW, "POST", "/assignments/scope-facts", true, false, "assignments.read",
             ServiceId.DEVICE),
+    INCIDENT_ORDER_SUMMARIES(ServiceId.WORKFLOW,"POST","/incidents/order-summaries",true,false,"orders.authority",ServiceId.FAULT),
     INCIDENT_ORDER_STATE(ServiceId.WORKFLOW, "GET", "/incidents/{id}/order-state", true, false, "orders.authority",
             ServiceId.FAULT),
     INCIDENT_ORDER_PAGE(ServiceId.WORKFLOW,"POST","/incidents/{id}/order-state-page",true,false,"orders.authority",ServiceId.FAULT),

@@ -61,6 +61,18 @@ final class FaultDevices implements DeviceQueryPort {
     return List.copyOf(result);
   }
 
+  List<DeviceApi.Resource> resources(AuthorizationContext actor, String permission, Collection<String> ids) {
+    outside();
+    var all=List.copyOf(ids);var result=new ArrayList<DeviceApi.Resource>();
+    for(int start=0;start<all.size();start+=100){
+      var batch=all.subList(start,Math.min(start+100,all.size()));
+      var response=client.call(InternalEndpoint.DEVICE_SCOPE,RequestCalls.actor(),new DeviceApi.ScopeRequest(permission,batch),DeviceApi.ScopeResult.class,RequestCalls.budget(),RequestCalls.correlation());
+      if(response.devices().size()!=batch.size() || !new HashSet<>(batch).equals(response.devices().stream().map(DeviceApi.Resource::deviceId).collect(java.util.stream.Collectors.toSet())))throw unavailable();
+      result.addAll(response.devices());
+    }
+    return List.copyOf(result);
+  }
+
   public Set<String> visibleDeviceIds(AuthorizationContext actor, String permission) {
     outside();
     String cursor = null;
