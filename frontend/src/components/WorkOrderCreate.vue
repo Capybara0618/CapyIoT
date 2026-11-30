@@ -90,8 +90,7 @@ onMounted(async () => {
       :class="{ current: step === index + 1, done: step > index + 1 }"
       :aria-current="step === index + 1 ? 'step' : undefined"
     >
-      <span>{{ index + 1 }}</span
-      >{{ name }}
+      <span>{{ index + 1 }}</span>{{ name }}
     </li>
   </ol>
   <p class="video-muted">

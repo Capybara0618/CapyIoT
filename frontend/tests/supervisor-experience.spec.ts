@@ -17,6 +17,50 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/dashboard$/)
 }
 
+test('mobile navigation keeps full content width and returns keyboard focus after closing', async ({
+  page,
+}) => {
+  await login(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const trigger = page.getByRole('button', { name: '打开主导航' })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '导航', exact: true })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await dialog.getByRole('link', { name: '设备资产', exact: true }).click()
+  await expect(page).toHaveURL(/\/devices$/)
+  await expect(dialog).toHaveCount(0)
+  const content = await page.locator('#main-content').boundingBox()
+  expect(content!.width).toBeGreaterThan(360)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const first = page.locator('.asset-table tbody tr').first()
+  await expect(first).toBeVisible()
+  expect(await first.evaluate((el) => getComputedStyle(el).display)).toBe('grid')
+  await first.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+})
+
+test('mobile assistant prioritizes conversation and expands history without creating a Run', async ({
+  page,
+}) => {
+  await login(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const runs: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/agent\//.test(r.url())) runs.push(r.url())
+  })
+  await page.goto('/assistant')
+  await expect(page.getByRole('navigation', { name: '会话列表' })).toBeHidden()
+  await page.getByRole('button', { name: '查看历史对话' }).click()
+  await expect(page.getByRole('navigation', { name: '会话列表' })).toBeVisible()
+  await page.getByRole('button', { name: '收起历史对话' }).click()
+  await expect(page.getByLabel('运维问题', { exact: true })).toBeVisible()
+  expect(runs).toEqual([])
+})
+
 test('AC-01: overview failure leaves all four action queues available without acceptance authority', async ({
   page,
 }) => {
