@@ -113,7 +113,7 @@ test('mobile assistant prioritizes conversation and expands history without crea
   expect(runs).toEqual([])
 })
 
-test('AC-01: overview failure leaves all four action queues available without acceptance authority', async ({
+test('AC-01: overview failure leaves task tabs and acceptance progress available without acceptance authority', async ({
   page,
 }) => {
   await login(page)
@@ -122,8 +122,10 @@ test('AC-01: overview failure leaves all four action queues available without ac
   )
   await page.reload()
   await expect(page.getByText('概览依赖暂不可用')).toBeVisible()
-  for (const name of ['待研判故障', '待派工', '待独立验收', '待核查关闭'])
-    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  for (const name of ['待研判故障', '待派工', '待核查关闭'])
+    await expect(page.getByRole('tab', { name: new RegExp(name) })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '维修进度', exact: true })).toBeVisible()
+  await expect(page.getByText('待独立验收', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /验收通过|提交验收结果/ })).toHaveCount(0)
 })
 

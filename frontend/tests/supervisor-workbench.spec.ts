@@ -1,0 +1,235 @@
+import { expect, test, type Page } from '@playwright/test'
+
+function incident(n: number, priority = 'P2') {
+  return {
+    incidentId: `incident-${n}`,
+    incidentNo: `INC-${n}`,
+    title: '交换机及下联设备通信异常',
+    priority,
+    status: 'PENDING_REVIEW',
+    openedAt: '2026-11-30T01:00:00Z',
+    candidateRootDeviceId: `switch-${n}`,
+  }
+}
+function order(n: number, status = 'OPEN') {
+  return {
+    workOrderId: String(n),
+    workOrderNo: `WO-${n}`,
+    title: `入口设备维修 ${n}`,
+    priority: 'P1',
+    status,
+    createdAt: '2026-11-30T02:00:00Z',
+    deviceItems: [
+      {
+        deviceId: 'ipc',
+        deviceRole: 'MAIN',
+        deviceNameSnapshot: '入口摄像机',
+        assetCodeSnapshot: 'IPC-01',
+      },
+    ],
+  }
+}
+async function fixture(page: Page, options: { empty?: boolean; operator?: boolean } = {}) {
+  const state = {
+    overviewFailure: false,
+    dispatchFailure: false,
+    requests: [] as string[],
+    holdPriority: false,
+    release: undefined as (() => void) | undefined,
+    writes: [] as string[],
+  }
+  const user = {
+    userId: 'fixture-supervisor',
+    loginName: 'supervisor',
+    displayName: '运维主管',
+    roleCodes: [options.operator ? 'OPS_OPERATOR' : 'OPS_SUPERVISOR'],
+    authorizationVersion: 1,
+    permissionCodes: [
+      'device.read',
+      'incident.read',
+      'workorder.read',
+      ...(options.operator
+        ? []
+        : ['workorder.create', 'workorder.assign', 'incident.review', 'incident.close']),
+    ],
+    scopeSummaries: [
+      {
+        grantId: 'fixture-grant',
+        roleCode: 'OPS_SUPERVISOR',
+        scopeType: 'PARK',
+        parkId: 'CAMPUS-A',
+        rootAreaIds: [],
+        assignmentRelation: null,
+      },
+    ],
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname.replace('/api/v1', '')
+    const ok = (data: unknown) => route.fulfill({ json: { code: 'OK', data } })
+    const fail = (message: string) =>
+      route.fulfill({ status: 503, json: { code: 'DEPENDENCY_DOWN', message } })
+    if (path === '/auth/login')
+      return ok({
+        accessToken: 'offline-ui-fixture',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        user,
+      })
+    if (request.method() !== 'GET') {
+      state.writes.push(path)
+      return fail('Unexpected write')
+    }
+    if (path === '/auth/me') return ok(user)
+    if (path === '/health') return ok({ status: 'UP' })
+    state.requests.push(url.pathname + url.search)
+    if (path === '/devices/summary')
+      return state.overviewFailure
+        ? fail('概览暂不可用')
+        : ok({ total: 29, online: 4, offline: 21, unknown: 4, stale: 0, abnormal: 10 })
+    if (path.startsWith('/devices/'))
+      return ok({
+        deviceId: path.split('/').at(-1),
+        name: `门岗交换机 ${path.split('-').at(-1)}`,
+        areaName: '入口门岗',
+      })
+    if (path === '/incidents' || path === '/workorders') {
+      const status = url.searchParams.get('status'),
+        priority = url.searchParams.get('priority')
+      if (path === '/workorders' && status === 'OPEN' && state.dispatchFailure)
+        return fail('派工列表暂不可用')
+      if (path === '/incidents' && status === 'PENDING_REVIEW' && priority && state.holdPriority)
+        await new Promise<void>((resolve) => {
+          state.release = resolve
+        })
+      const all = options.empty
+        ? []
+        : path === '/incidents'
+          ? status === 'PENDING_CLOSE'
+            ? []
+            : priority === 'P1'
+              ? [incident(99, 'P1')]
+              : Array.from({ length: 8 }, (_, i) => incident(i + 1))
+          : status === 'VERIFYING'
+            ? Array.from({ length: 4 }, (_, i) => order(i + 10, 'VERIFYING'))
+            : [order(1)]
+      return ok({
+        items: all.slice(0, Number(url.searchParams.get('size') ?? 20)),
+        total: all.length,
+        page: 1,
+        size: Number(url.searchParams.get('size') ?? 20),
+      })
+    }
+    return ok([])
+  })
+  await page.goto('/login')
+  await page.getByLabel('账号', { exact: true }).fill('supervisor')
+  await page.getByLabel('密码', { exact: true }).fill('offline-fixture')
+  await page.getByRole('button', { name: '进入工作台' }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByRole('button', { name: '刷新概览' })).toBeEnabled()
+  return state
+}
+
+test('first screen bounds task and progress previews and distinguishes identical incident titles', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const state = await fixture(page)
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
+  await expect(page.locator('.wb-progress-list > li')).toHaveCount(3)
+  await expect(page.locator('.wb-task-list')).toContainText('INC-1')
+  await expect(page.locator('.wb-task-list')).toContainText('门岗交换机 1')
+  await expect(page.locator('.wb-task-list')).toContainText('入口门岗')
+  await expect(page.locator('.workbench-counters, .queue-panel')).toHaveCount(0)
+  const progress = await page.locator('.wb-progress').boundingBox()
+  expect(progress!.y + progress!.height).toBeLessThanOrEqual(900)
+  expect(state.writes).toEqual([])
+})
+
+test('priority filtering queries the server and can find an urgent record outside the recent preview', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await page.getByLabel('待办优先级', { exact: true }).selectOption('P1')
+  await expect(page.locator('.wb-task-list')).toContainText('INC-99')
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(1)
+  expect(
+    state.requests.some((p) => p.includes('priority=P1') && p.includes('status=PENDING_REVIEW')),
+  ).toBe(true)
+  await expect(page.getByRole('link', { name: '查看全部待研判故障', exact: true })).toHaveAttribute(
+    'href',
+    /priority=P1/,
+  )
+  await expect(page.locator('.wb-progress').getByRole('button')).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
+
+test('overview and queue failures remain independent and a failed tab can be retried', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.overviewFailure = true
+  state.dispatchFailure = true
+  await page.getByRole('button', { name: '刷新概览' }).click()
+  await expect(page.getByText('概览暂不可用', { exact: true })).toBeVisible()
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
+  await page.getByRole('tab', { name: /待派工/ }).click()
+  await expect(page.getByText('派工列表暂不可用', { exact: true })).toBeVisible()
+  state.dispatchFailure = false
+  await page.getByRole('tabpanel').getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('tabpanel')).toContainText('入口摄像机')
+  await expect(page.getByText('派工列表暂不可用', { exact: true })).toHaveCount(0)
+})
+
+test('empty queues collapse into one neutral state and observer roles have no dispatch or creation actions', async ({
+  page,
+}) => {
+  await fixture(page, { empty: true, operator: true })
+  await expect(page.locator('.wb-empty')).toHaveCount(1)
+  await expect(page.locator('.wb-progress-empty')).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(3)
+  await expect(page.getByRole('heading', { name: '业务事项', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '创建维修工单', exact: true })).toHaveCount(0)
+  await page.getByRole('tab', { name: /待派工/ }).click()
+  await expect(page.locator('.wb-empty')).toContainText('暂无待派工')
+})
+
+test('keyboard tabs and narrow screens preserve all task controls without horizontal overflow', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.getByRole('tab', { name: /待研判故障/ }).focus()
+  await page.keyboard.press('End')
+  await expect(page.getByRole('tab', { name: /待核查关闭/ })).toBeFocused()
+  await expect(page.getByRole('tab', { name: /待核查关闭/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await page.keyboard.press('Home')
+  for (const width of [1024, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByLabel('待办优先级', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
+test('late priority results cannot replace the newly selected task group', async ({ page }) => {
+  const state = await fixture(page)
+  state.holdPriority = true
+  await page.getByLabel('待办优先级', { exact: true }).selectOption('P1')
+  await expect.poll(() => typeof state.release).toBe('function')
+  await page.getByRole('tab', { name: /待派工/ }).click()
+  await expect(page.getByRole('tabpanel')).toContainText('WO-1')
+  state.release!()
+  await expect(page.getByRole('tabpanel')).not.toContainText('INC-99')
+  await expect(page.getByRole('tabpanel')).toContainText('WO-1')
+})
+
+test('the workbench creation shortcut opens an unsubmitted work order form', async ({ page }) => {
+  const state = await fixture(page)
+  await page.getByRole('link', { name: '创建维修工单', exact: true }).click()
+  await expect(page).toHaveURL(/\/workorders\?create=true$/)
+  await expect(page.getByRole('dialog', { name: '创建维修工单', exact: true })).toBeVisible()
+  expect(state.writes).toEqual([])
+})

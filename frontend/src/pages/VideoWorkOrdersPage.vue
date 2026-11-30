@@ -220,7 +220,12 @@ onMounted(() =>
     await loadMe()
     rows.value.page = url.page.value
     await reload()
-    if (route.query.incidentId) creating.value = true
+    if (
+      canCreate.value &&
+      !uncertainWorkOrder.value &&
+      (route.query.incidentId || route.query.create === 'true')
+    )
+      creating.value = true
     if (route.query.id) await open(String(route.query.id))
   }),
 )

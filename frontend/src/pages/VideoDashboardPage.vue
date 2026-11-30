@@ -1,21 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import {
-  ArrowUpRight,
-  ClipboardList,
-  ShieldCheck,
-  Activity,
-  CircleHelp,
-  Server,
-  RefreshCw,
-} from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { ArrowUpRight, ClipboardList, Check, ShieldCheck, Server, RefreshCw } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
-import ValueBadge from '../components/ValueBadge.vue'
 import ReadState from '../components/ReadState.vue'
-import { loadMe, me, type Incident, type Order, type Page } from '../video'
+import WorkbenchTaskContext from '../components/WorkbenchTaskContext.vue'
+import { allowed, loadMe, me, type Incident, type Order, type Page } from '../video'
+import { formatTime } from '../domain'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
+
 type Summary = {
   total: number
   online: number
@@ -26,6 +20,8 @@ type Summary = {
   healthAvailability: string
 }
 const route = useRoute()
+const canCreate = allowed('workorder.create')
+const supervisor = computed(() => me.value?.roleCodes.includes('OPS_SUPERVISOR'))
 const overview = useScopedRead((signal) => scopedSnapshot<Summary>('/devices/summary', { signal }))
 function queue<T>(path: string) {
   return useScopedRead(
@@ -33,186 +29,351 @@ function queue<T>(path: string) {
     (r) => r.items.length === 0,
   )
 }
-const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=8')
-const dispatch = queue<Order>('/workorders?status=OPEN&size=8')
-const acceptance = queue<Order>('/workorders?status=VERIFYING&size=8')
-const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=8')
+const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=5')
+const dispatch = queue<Order>('/workorders?status=OPEN&size=5')
+const acceptance = queue<Order>('/workorders?status=VERIFYING&size=3')
+const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=5')
 const groups = [
   {
     title: '待研判故障',
     status: 'PENDING_REVIEW',
-    icon: Activity,
     read: review,
     permission: 'incident.read',
+    actionPermission: 'incident.review',
     path: '/alarms',
+    api: '/incidents',
     action: '查看并研判',
+    order: '最新登记',
   },
   {
     title: '待派工',
     status: 'OPEN',
-    icon: ClipboardList,
     read: dispatch,
     permission: 'workorder.read',
+    actionPermission: 'workorder.assign',
     path: '/workorders',
+    api: '/workorders',
     action: '安排维修',
-  },
-  {
-    title: '待独立验收',
-    status: 'VERIFYING',
-    icon: ShieldCheck,
-    read: acceptance,
-    permission: 'workorder.read',
-    path: '/workorders',
-    action: '查看进度',
+    order: '最近更新',
   },
   {
     title: '待核查关闭',
     status: 'PENDING_CLOSE',
-    icon: CircleHelp,
     read: closure,
     permission: 'incident.read',
+    actionPermission: 'incident.close',
     path: '/alarms',
+    api: '/incidents',
     action: '核查关闭条件',
+    order: '最新登记',
   },
 ]
 const visibleGroups = computed(() =>
   groups.filter((g) => me.value?.permissionCodes.includes(g.permission)),
 )
-const queuePath = (group: (typeof groups)[number]) => group.path + '?status=' + group.status
-async function refresh() {
-  await loadMe()
-  await Promise.allSettled([
-    ...(me.value?.permissionCodes.includes('device.read') ? [overview.refresh()] : []),
-    ...groups
-      .filter((g) => me.value?.permissionCodes.includes(g.permission))
-      .map((g) => g.read.refresh()),
-  ])
-}
+const selected = ref('PENDING_REVIEW')
+const active = computed(
+  () => visibleGroups.value.find((g) => g.status === selected.value) ?? visibleGroups.value[0],
+)
+const priority = ref('')
+const filtered = useScopedRead(
+  (signal) =>
+    scopedSnapshot<Page<Incident | Order>>(
+      `${active.value!.api}?status=${active.value!.status}&priority=${priority.value}&size=5`,
+      { signal },
+    ),
+  (r) => r.items.length === 0,
+)
+const activeRead = computed(() => (priority.value ? filtered : active.value?.read))
+const tasks = computed(() => activeRead.value?.data.value?.items.slice(0, 5) ?? [])
+const refreshing = ref(false),
+  refreshError = ref('')
+let userSelected = false
 const recordId = (item: Incident | Order) =>
   'workOrderId' in item ? item.workOrderId : item.incidentId
-onMounted(() => void refresh().catch(() => {}))
+const recordNo = (item: Incident | Order) =>
+  'workOrderId' in item ? item.workOrderNo : item.incidentNo
+const recordTime = (item: Incident | Order) =>
+  'workOrderId' in item ? item.createdAt : item.openedAt
+function shortTime(value: string) {
+  const date = new Date(value)
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(date)
+    : '时间待核对'
+}
+function taskPath(item?: Incident | Order) {
+  const group = active.value!
+  return `${group.path}?status=${group.status}${priority.value ? '&priority=' + priority.value : ''}${item ? '&id=' + encodeURIComponent(recordId(item)) : ''}`
+}
+function selectGroup(status: string) {
+  userSelected = true
+  selected.value = status
+}
+async function moveTab(event: KeyboardEvent, index: number) {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const count = visibleGroups.value.length
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? count - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + count) % count
+  selectGroup(visibleGroups.value[next]!.status)
+  await nextTick()
+  document.getElementById('task-tab-' + selected.value)?.focus()
+}
+watch(
+  () => [active.value?.status, priority.value],
+  () => {
+    filtered.clear()
+    if (priority.value && active.value) void filtered.refresh()
+  },
+)
+async function refresh(initial = false) {
+  if (refreshing.value) return
+  refreshing.value = true
+  refreshError.value = ''
+  try {
+    await loadMe()
+    await Promise.allSettled([
+      ...(me.value?.permissionCodes.includes('device.read') ? [overview.refresh()] : []),
+      ...(me.value?.permissionCodes.includes('workorder.read') ? [acceptance.refresh()] : []),
+      ...visibleGroups.value.map((g) => g.read.refresh()),
+      ...(priority.value && active.value ? [filtered.refresh()] : []),
+    ])
+    if (initial && !userSelected)
+      selected.value =
+        visibleGroups.value.find((g) => (g.read.data.value?.total ?? 0) > 0)?.status ??
+        selected.value
+  } catch (error) {
+    refreshError.value = error instanceof Error ? error.message : '暂时无法刷新'
+  } finally {
+    refreshing.value = false
+  }
+}
+function retryActive() {
+  void activeRead.value?.refresh()
+}
+onMounted(() => void refresh(true))
 </script>
+
 <template>
   <div class="video-page supervisor-workbench">
     <PageHeader
-      ><button @click="refresh"><RefreshCw :size="15" />刷新概览</button></PageHeader
+      ><button :disabled="refreshing" @click="refresh()">
+        <RefreshCw :size="15" :class="{ 'wb-spinning': refreshing }" />刷新概览
+      </button></PageHeader
     >
     <p v-if="route.query.notice === 'access-denied'" class="video-notice" role="status">
       原目标页面不在当前权限范围内，已返回工作台。
     </p>
+    <p v-if="refreshError" class="video-error" role="alert">{{ refreshError }}</p>
     <section v-if="me?.roleCodes.includes('SYS_ADMIN')" class="video-panel">
       <h2>平台管理</h2>
       <p>查看园区业务需另行授予对应角色和数据范围。</p>
       <RouterLink to="/administration">管理用户与授权</RouterLink>
     </section>
-    <div v-if="visibleGroups.length" class="workbench-counters">
-      <RouterLink
-        v-for="group in visibleGroups"
-        :key="group.title"
-        :to="queuePath(group)"
-        class="workbench-counter"
-      >
-        <span class="counter-icon"><component :is="group.icon" :size="19" /></span>
-        <span
-          ><span class="counter-label">{{ group.title }}</span
-          ><strong>{{ group.read.data.value?.total ?? '—' }}</strong></span
-        ><ArrowUpRight :size="16" class="counter-arrow" />
-      </RouterLink>
-    </div>
-    <div class="workbench-layout">
-      <div class="workbench-queues">
-        <section
-          v-for="group in visibleGroups"
-          :key="group.title"
-          class="video-panel queue-panel"
-          :class="{ 'queue-compact': group.read.status.value === 'empty' }"
+    <div
+      v-if="visibleGroups.length || me?.permissionCodes.includes('device.read')"
+      class="wb-layout"
+    >
+      <section v-if="active" class="video-panel wb-tasks" aria-label="工作待办">
+        <div class="wb-heading">
+          <h2><ClipboardList :size="19" />{{ supervisor ? '需要我处理' : '业务事项' }}</h2>
+          <RouterLink v-if="canCreate" to="/workorders?create=true" class="wb-create"
+            >创建维修工单<ArrowUpRight :size="15"
+          /></RouterLink>
+        </div>
+        <div class="wb-tabs" role="tablist" aria-label="任务类型">
+          <button
+            v-for="(group, index) in visibleGroups"
+            :id="'task-tab-' + group.status"
+            :key="group.status"
+            role="tab"
+            :aria-selected="active.status === group.status"
+            :tabindex="active.status === group.status ? 0 : -1"
+            aria-controls="workbench-task-panel"
+            @click="selectGroup(group.status)"
+            @keydown="moveTab($event, index)"
+          >
+            {{ group.title }}<span>{{ group.read.data.value?.total ?? '—' }}</span
+            ><i
+              v-if="['error', 'stale'].includes(group.read.status.value)"
+              class="wb-read-warning"
+              aria-label="需要更新"
+              >!</i
+            >
+          </button>
+        </div>
+        <div class="wb-task-toolbar">
+          <span>{{ active.order }}</span><label
+            ><span class="sr-only">待办优先级</span
+            ><select v-model="priority" aria-label="待办优先级">
+              <option value="">全部优先级</option>
+              <option value="P1">P1 · 紧急</option>
+              <option value="P2">P2 · 高</option>
+              <option value="P3">P3 · 一般</option>
+              <option value="P4">P4 · 低</option>
+            </select></label
+          >
+        </div>
+        <div
+          id="workbench-task-panel"
+          role="tabpanel"
+          :aria-labelledby="'task-tab-' + active.status"
+          tabindex="0"
         >
-          <div class="panel-heading">
-            <h2>
-              <component :is="group.icon" :size="18" />{{ group.title
-              }}<span class="queue-count" aria-hidden="true">{{
-                group.read.data.value?.total ?? '—'
-              }}</span>
-            </h2>
-            <button class="link" @click="group.read.refresh()">更新此区域</button>
-          </div>
           <ReadState
-            :status="group.read.status.value"
-            :error="group.read.error.value"
-            :updated-at="
-              group.read.snapshot.value?.meta.generatedAt ??
-              group.read.snapshot.value?.meta.receivedAt
-            "
-            @retry="group.read.refresh()"
+            v-if="activeRead && activeRead.status.value !== 'empty'"
+            :status="activeRead.status.value"
+            :error="activeRead.error.value"
+            @retry="retryActive"
           />
-          <ul v-if="group.read.data.value?.items.length" class="queue-list">
-            <li v-for="item in group.read.data.value.items" :key="String(recordId(item))">
-              <div>
-                <RouterLink class="queue-title" :to="queuePath(group) + '&id=' + recordId(item)">{{
-                  item.title
-                }}</RouterLink>
-                <div class="queue-meta">
-                  <ValueBadge :value="item.status" /><span
-                    class="priority"
-                    :class="{ urgent: item.priority === 'P1' }"
-                    >{{ item.priority }}</span
+          <ul v-if="tasks.length" class="wb-task-list" :aria-busy="activeRead?.loading.value">
+            <li v-for="item in tasks" :key="active.status + ':' + recordId(item)">
+              <div class="wb-task-content">
+                <div class="wb-task-title">
+                  <span class="wb-priority" :class="{ urgent: item.priority === 'P1' }">{{
+                    item.priority
+                  }}</span><RouterLink :to="taskPath(item)">{{ item.title }}</RouterLink>
+                </div>
+                <WorkbenchTaskContext :item="item" />
+                <div class="wb-task-meta">
+                  <span>{{ recordNo(item) }}</span><time
+                    :datetime="recordTime(item)"
+                    :title="formatTime(recordTime(item))"
+                    >登记于 {{ shortTime(recordTime(item)) }}</time
                   >
                 </div>
               </div>
-              <RouterLink class="queue-action" :to="queuePath(group) + '&id=' + recordId(item)"
-                >{{ group.action }}<ArrowUpRight :size="14"
+              <RouterLink class="wb-task-action" :to="taskPath(item)"
+                >{{
+                  me?.permissionCodes.includes(active.actionPermission)
+                    ? active.action
+                    : '查看详情'
+                }}<ArrowUpRight :size="14"
               /></RouterLink>
             </li>
           </ul>
-          <RouterLink class="queue-all" :to="queuePath(group)"
-            >查看全部{{ group.title }}<ArrowUpRight :size="14"
+          <div v-else-if="activeRead?.status.value === 'empty'" class="wb-empty" role="status">
+            <span class="wb-empty-icon"><Check :size="22" /></span>
+            <p>{{ priority ? '没有符合优先级的待办' : '暂无' + active.title }}</p>
+          </div>
+          <RouterLink class="wb-all" :to="taskPath()"
+            >查看全部{{ active.title }}<ArrowUpRight :size="15"
           /></RouterLink>
-        </section>
-      </div>
-      <aside v-if="me?.permissionCodes.includes('device.read')" class="workbench-aside">
-        <section class="video-panel overview-panel">
-          <div class="panel-heading">
+        </div>
+      </section>
+      <aside class="wb-aside">
+        <section v-if="me?.permissionCodes.includes('device.read')" class="video-panel wb-overview">
+          <div class="wb-heading">
             <h2><Server :size="18" />设备概况</h2>
-            <RouterLink to="/devices">查看资产</RouterLink>
+            <RouterLink to="/devices">查看资产<ArrowUpRight :size="14" /></RouterLink>
           </div>
           <ReadState
             :status="overview.status.value"
-            time-label="快照生成时间"
             :error="overview.error.value"
-            :updated-at="
-              overview.snapshot.value?.meta.generatedAt ?? overview.snapshot.value?.meta.receivedAt
-            "
             @retry="overview.refresh()"
           />
           <template v-if="overview.data.value"
-            ><div class="overview-total">
-              <span>纳管设备</span><strong>{{ overview.data.value.total }}<small>台</small></strong>
+            ><div class="wb-device-total">
+              <strong>{{ overview.data.value.total }}</strong><span>台纳管设备</span>
             </div>
-            <dl class="overview-states">
+            <div
+              v-if="overview.data.value.total"
+              class="wb-connectivity-bar"
+              role="img"
+              :aria-label="`在线 ${overview.data.value.online} 台，离线 ${overview.data.value.offline} 台，未知 ${overview.data.value.unknown} 台`"
+            >
+              <span
+                class="online"
+                :style="{
+                  width: (overview.data.value.online / overview.data.value.total) * 100 + '%',
+                }"
+              ></span
+              ><span
+                class="offline"
+                :style="{
+                  width: (overview.data.value.offline / overview.data.value.total) * 100 + '%',
+                }"
+              ></span
+              ><span
+                class="unknown"
+                :style="{
+                  width: (overview.data.value.unknown / overview.data.value.total) * 100 + '%',
+                }"
+              ></span>
+            </div>
+            <div class="wb-device-states">
+              <RouterLink to="/devices?connectivityStatus=ONLINE"
+                ><i class="state-indicator online"></i>在线<strong>{{
+                  overview.data.value.online
+                }}</strong></RouterLink
+              ><RouterLink to="/devices?connectivityStatus=OFFLINE"
+                ><i class="state-indicator offline"></i>离线<strong>{{
+                  overview.data.value.offline
+                }}</strong></RouterLink
+              ><RouterLink to="/devices?connectivityStatus=UNKNOWN"
+                ><i class="state-indicator"></i>未知<strong>{{
+                  overview.data.value.unknown
+                }}</strong></RouterLink
+              >
+            </div>
+            <dl class="wb-health-states">
               <div>
-                <dt><i class="state-indicator online"></i>在线</dt>
-                <dd>{{ overview.data.value.online }}</dd>
-              </div>
-              <div>
-                <dt><i class="state-indicator offline"></i>离线</dt>
-                <dd>{{ overview.data.value.offline }}</dd>
-              </div>
-              <div>
-                <dt><i class="state-indicator"></i>未知</dt>
-                <dd>{{ overview.data.value.unknown }}</dd>
+                <dt>健康异常</dt>
+                <dd>{{ overview.data.value.abnormal ?? '待核对' }}</dd>
               </div>
               <div>
                 <dt>数据陈旧</dt>
                 <dd>{{ overview.data.value.stale }}</dd>
               </div>
-              <div>
-                <dt>健康异常</dt>
-                <dd>{{ overview.data.value.abnormal ?? '待核对' }}</dd>
-              </div>
-            </dl>
-          </template>
+            </dl></template
+          >
+        </section>
+        <section
+          v-if="me?.permissionCodes.includes('workorder.read')"
+          class="video-panel wb-progress"
+        >
+          <div class="wb-heading">
+            <h2><ShieldCheck :size="18" />维修进度</h2>
+            <RouterLink to="/workorders">查看工单<ArrowUpRight :size="14" /></RouterLink>
+          </div>
+          <div class="wb-progress-label">
+            <span>待独立验收</span><strong>{{ acceptance.data.value?.total ?? '—' }}</strong>
+          </div>
+          <ReadState
+            v-if="acceptance.status.value !== 'empty'"
+            :status="acceptance.status.value"
+            :error="acceptance.error.value"
+            @retry="acceptance.refresh()"
+          />
+          <p v-else class="wb-progress-empty"><Check :size="16" />暂无待验收工单</p>
+          <ul v-if="acceptance.data.value?.items.length" class="wb-progress-list">
+            <li v-for="order in acceptance.data.value.items.slice(0, 3)" :key="order.workOrderId">
+              <RouterLink
+                :to="'/workorders?status=VERIFYING&id=' + encodeURIComponent(order.workOrderId)"
+                ><span>{{ order.title }}</span
+                ><ArrowUpRight :size="14" /></RouterLink
+              ><span class="wb-order-number">{{ order.workOrderNo }}</span>
+            </li>
+          </ul>
+          <RouterLink
+            v-if="(acceptance.data.value?.total ?? 0) > 3"
+            class="wb-all"
+            to="/workorders?status=VERIFYING"
+            >查看全部待验收工单<ArrowUpRight :size="14"
+          /></RouterLink>
         </section>
       </aside>
     </div>
   </div>
 </template>
+<style src="../workbench.css"></style>
