@@ -445,6 +445,9 @@ test('opening the desktop inspector keeps the graph in view and lays out fields 
     .toBe(true)
   const icon = await page.locator('.vue-flow__controls-zoomin svg').boundingBox()
   expect(icon!.width).toBeGreaterThan(10)
+  const legend = await page.locator('.monitor-legend').boundingBox()
+  const graph = await page.locator('.monitor-graph').boundingBox()
+  expect(legend!.y + legend!.height).toBeLessThanOrEqual(graph!.y + graph!.height)
 })
 
 test('healthy nodes and registered healthy links run continuously, faults and stale data never run', async ({
@@ -453,6 +456,27 @@ test('healthy nodes and registered healthy links run continuously, faults and st
   const state = await fixture(page)
   await expect(page.locator('.monitor-node.node-running')).toHaveCount(4)
   await expect(page.locator('.monitor-relation-flow')).toHaveCount(1)
+  expect(
+    await page
+      .locator('.monitor-node-beacon')
+      .first()
+      .evaluate((el) => getComputedStyle(el, '::after').animationName),
+  ).toBe('monitor-running-ring')
+  expect(
+    await page
+      .locator('.monitor-relation-flow')
+      .evaluate((el) => getComputedStyle(el).animationName),
+  ).toBe('monitor-relation-flow')
+  expect(
+    await page
+      .locator('.monitor-relation .vue-flow__edge-path')
+      .evaluate((el) => getComputedStyle(el).stroke),
+  ).toBe('rgb(142, 186, 162)')
+  expect(
+    await page.evaluate(
+      () => document.getAnimations().filter((a) => a.playState === 'running').length,
+    ),
+  ).toBeGreaterThan(4)
   const healthy = page.locator('.monitor-node').filter({ hasText: '入口摄像机' })
   expect(
     await healthy.evaluate((el) => getComputedStyle(el).getPropertyValue('--node-color').trim()),

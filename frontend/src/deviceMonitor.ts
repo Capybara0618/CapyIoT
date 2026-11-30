@@ -105,11 +105,14 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
     for (const [, row] of [...rows].sort((a, b) => a[0] - b[0])) {
       const columns = Math.min(5, row.length)
       row.forEach((id, i) =>
-        local.set(id, { x: (width - columns * 214) / 2 + (i % 5) * 214 + 16, y: height }),
+        local.set(id, {
+          x: (width - columns * 214) / 2 + (i % 5) * 214 + 16,
+          y: height + Math.floor(i / 5) * 124,
+        }),
       )
-      height += Math.ceil(row.length / 5) * 126 + 34
+      height += Math.ceil(row.length / 5) * 124
     }
-    if (x > 28 && x + width > 1320) {
+    if (x > 28 && x + width > 1760) {
       x = 28
       y += rowHeight + 30
       rowHeight = 0
@@ -129,9 +132,9 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
   }
   if (unlinked.length) {
     const top = components.length ? y + rowHeight + 42 : 48,
-      columns = Math.min(6, unlinked.length),
+      columns = Math.min(8, unlinked.length),
       width = columns * 214 + 32,
-      height = Math.ceil(unlinked.length / 6) * 120 + 70
+      height = Math.ceil(unlinked.length / columns) * 112 + 70
     sections.push({
       id: 'unlinked',
       label: '本图未展示关联 · ' + unlinked.length + ' 台',
@@ -141,7 +144,10 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
       height,
     })
     unlinked.forEach((id, i) =>
-      positions.set(id, { x: 60 + (i % 6) * 214, y: top + 48 + Math.floor(i / 6) * 120 }),
+      positions.set(id, {
+        x: 60 + (i % columns) * 214,
+        y: top + 48 + Math.floor(i / columns) * 112,
+      }),
     )
   }
   return { positions, sections }
