@@ -238,7 +238,7 @@ onMounted(
       </button></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-    <div class="video-actions">
+    <div class="video-actions video-tabs">
       <button :class="{ primary: view === 'incidents' }" @click="changeView('incidents')">
         故障待办</button
       ><button :class="{ primary: view === 'anomalies' }" @click="changeView('anomalies')">
@@ -247,7 +247,7 @@ onMounted(
     </div>
     <section v-if="view === 'incidents'" class="video-panel">
       <h2>故障研判</h2>
-      <form class="video-toolbar" @submit.prevent="reload(1)">
+      <form class="video-toolbar incident-filters" @submit.prevent="reload(1)">
         <select v-model="filters.status" aria-label="故障状态">
           <option value="">全部状态</option>
           <option
@@ -272,20 +272,16 @@ onMounted(
           <option v-for="a in areaOptions" :key="a.areaId" :value="a.areaId">
             {{ a.name }}
           </option></select
-        ><input v-model="filters.from" aria-label="发现起始" type="datetime-local" /><input
-          v-model="filters.to"
-          aria-label="发现截止"
-          type="datetime-local"
-        /><button>查询</button>
+        ><button>查询</button>
+        <details class="advanced-filters" :open="!!(filters.from || filters.to || filters.deviceId)"><summary>时间与设备筛选</summary><div class="advanced-filter-body"><label>发现起始<input v-model="filters.from" aria-label="发现起始" type="datetime-local" /></label><label>发现截止<input v-model="filters.to" aria-label="发现截止" type="datetime-local" /></label><DevicePicker v-model="filters.deviceId" label="关联设备" :active-only="false" /></div></details>
       </form>
-      <DevicePicker v-model="filters.deviceId" label="关联设备" :active-only="false" />
       <ReadState
         :status="incidents.status.value"
         :error="incidents.error.value"
         @retry="incidents.refresh()"
       />
       <div class="video-table-wrap">
-        <table class="video-table">
+        <table class="video-table responsive-records">
           <thead>
             <tr>
               <th>故障</th>
@@ -298,14 +294,14 @@ onMounted(
           </thead>
           <tbody>
             <tr v-for="i in incidents.data.value?.items" :key="i.incidentId">
-              <td>
-                {{ i.title }}<small>{{ i.incidentNo }}</small>
+              <td class="record-identity">
+                <strong class="table-title">{{ i.title }}</strong><small>{{ i.incidentNo }}</small>
               </td>
-              <td>{{ i.priority }}</td>
-              <td><ValueBadge :value="i.status" /></td>
-              <td>{{ label(i.rootCauseStatus) }}</td>
-              <td>{{ formatTime(i.openedAt) }}</td>
-              <td>
+              <td data-label="优先级"><span class="priority" :class="{ urgent: i.priority === 'P1' }">{{ i.priority }}</span></td>
+              <td data-label="状态"><ValueBadge :value="i.status" /></td>
+              <td data-label="根因">{{ label(i.rootCauseStatus) }}</td>
+              <td data-label="首次发现">{{ formatTime(i.openedAt) }}</td>
+              <td class="record-actions">
                 <button class="link" @click="open(i.incidentId).catch((e) => (error = e.message))">
                   详情与研判
                 </button>

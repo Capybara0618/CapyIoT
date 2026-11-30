@@ -24,6 +24,7 @@ import {
   type Topology,
 } from '../video'
 import { formatTime } from '../domain'
+const maintenanceOpen = ref(false)
 const url = usePageQuery()
 const route = useRoute(),
   manage = allowed('topology.manage')
@@ -219,7 +220,7 @@ onMounted(() =>
 </script>
 <template>
   <div class="video-page">
-    <PageHeader />
+    <PageHeader><button v-if="manage && !asOf" :aria-expanded="maintenanceOpen" @click="maintenanceOpen = !maintenanceOpen">{{ maintenanceOpen ? '收起关系与点位维护' : '关系与点位维护' }}</button></PageHeader>
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <ReadState :status="graphRead.status.value" :error="graphRead.error.value" @retry="inspect" />
     <p v-if="!target" class="video-notice">
@@ -249,6 +250,7 @@ onMounted(() =>
           </option>
         </select></label
       >
+      <div v-if="!visibleGraph?.nodes.length" class="topology-placeholder"><span class="section-eyebrow">设备关系工作区</span><h2>从一台设备开始查看连接</h2><p>选择中心设备，查看网络、PoE供电和录像关系。关系线索不代表已确认根因。</p></div>
       <VideoTopologyGraph
         v-if="visibleGraph?.nodes.length"
         :topology="visibleGraph!"
@@ -291,7 +293,7 @@ onMounted(() =>
         </table>
       </div>
     </section>
-    <div v-if="manage && !asOf" class="video-grid">
+    <div v-if="manage && !asOf && maintenanceOpen" class="video-grid">
       <section class="video-panel">
         <h2>新增关系</h2>
         <form class="video-form" @submit.prevent="link">
