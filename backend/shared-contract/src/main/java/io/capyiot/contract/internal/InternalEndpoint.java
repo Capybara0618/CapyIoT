@@ -29,6 +29,7 @@ public enum InternalEndpoint {
             ServiceId.DEVICE),
     EVIDENCE_RESOLVE(ServiceId.FAULT, "POST", "/evidence/resolve", true, true, "evidence.resolve",
             ServiceId.WORKFLOW),
+    ISSUE_PREPARE(ServiceId.FAULT,"POST","/issues/prepare-workorder",false,true,"issues.prepare",ServiceId.WORKFLOW),
     INCIDENT_REFERENCE(ServiceId.FAULT, "GET", "/incidents/{id}", true, true, "incidents.read",
             ServiceId.WORKFLOW),
     RESERVATION_CREATE(ServiceId.FAULT, "POST", "/incidents/{id}/reservations", false, true, "reservations.create",

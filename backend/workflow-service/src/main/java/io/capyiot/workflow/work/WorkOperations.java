@@ -236,6 +236,12 @@ final class WorkOperations {
         });
   }
 
+  Intent bindIssue(Intent i,String incident){
+    return store.tx.execute(s->{var current=lock(i);if(Set.of("COMMITTED","ABORTED").contains(current.get("state")))throw ApiProblem.conflict("原操作已终结，请查询结果");
+      if(current.get("incident_id")!=null&&!incident.equals(current.get("incident_id")))throw ApiProblem.conflict("来源绑定冲突");
+      store.db.update("UPDATE work_order_operation SET incident_id=?,updated_at=CURRENT_TIMESTAMP(3) WHERE operation_id=?",incident,i.id());return intent(row(i.id()));});
+  }
+
   JsonNode execute(Intent i, AuthorizationContext actor, Object command, Supplier<?> mutation) {
     return store.tx.execute(
         s -> {

@@ -62,6 +62,9 @@ class FaultInternalController {
     return ok(result, req);
   }
 
+  @PostMapping("/internal/v1/issues/prepare-workorder")
+  ApiResponse<?> prepareIssue(@AuthenticationPrincipal Jwt jwt,@RequestBody FaultApi.PrepareIssue body,HttpServletRequest req){return ok(faults.prepareIssue(users.current(jwt),body),req);}
+
   @PostMapping("/internal/v1/evidence/resolve")
   ApiResponse<?> evidence(
       @AuthenticationPrincipal Jwt jwt,

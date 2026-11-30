@@ -29,6 +29,8 @@ final class RemoteWorkFaults implements WorkFaults {
     return ref;
   }
 
+  public FaultApi.IncidentRef prepareIssue(FaultApi.PrepareIssue command){return call(InternalEndpoint.ISSUE_PREPARE,true,command,FaultApi.IncidentRef.class);}
+
   public FaultApi.Reservation reserve(WorkOrderApi.CommandBinding b) {
     var result =
         call(

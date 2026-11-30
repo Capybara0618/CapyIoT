@@ -234,13 +234,34 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
             null,
             requestId,
             refs.stream().map(DeviceQueryPort.DeviceRef::deviceId).toList());
+    return executeCreation(actor,c,c,operation,valid);
+  }
+
+  public JsonNode fromIssue(AuthorizationContext actor,String key,String requestId,FromIssue command){
+    actor.require("incident.review");actor.require("workorder.create");
+    if(actor.sessionId().startsWith("delegation:"))throw ApiProblem.forbidden();
+    var c=command.order();if(c.sourceType()!=Source.MANUAL||c.incidentId()!=null)throw ApiProblem.invalid("来源由服务确认，不接受客户端指定故障");
+    var valid=checked(actor,c); // Validate all user fields and device authority before persisting intent.
+    var operation=operations.prepare(actor,valid.park(),key,"WorkOrderCreated",command,null,null,requestId,valid.refs().stream().map(DeviceQueryPort.DeviceRef::deviceId).toList());
+    var existing=operations.committed(operation);
+    if(existing.isPresent()){require(actor,"workorder.create",Long.parseLong(existing.get().path("workOrderId").asText()));return existing.get();}
+    try{
+      var incident=gate.prepareIssue(new io.capyiot.contract.internal.FaultApi.PrepareIssue(operation.id(),command.issueKey(),command.expectedVersion(),command.reason(),c.deviceItems().stream().map(DeviceItem::deviceId).toList()));
+      operation=operations.bindIssue(operation,incident.incidentId());
+      var formal=new Create(Source.INCIDENT,incident.incidentId(),c.deviceItems(),c.title(),c.description(),c.workCategory(),c.priority(),c.priorityReason(),c.expectedResult(),c.dueAt());
+      return executeCreation(actor,formal,command,operation,checked(actor,formal));
+    }catch(RuntimeException failure){return operations.afterFailure(operation,failure);}
+  }
+
+  private JsonNode executeCreation(AuthorizationContext actor,Create c,Object command,WorkOperations.Intent operation,Checked valid){
+    var refs=valid.refs();String park=valid.park(),priority=valid.priority();
     try {
       var reserved = operations.reserve(operation);
       var result =
           operations.execute(
               reserved,
               actor,
-              c,
+              command,
               () -> {
                 String provisional = "WO-" + UUID.randomUUID();
                 store.db.update(

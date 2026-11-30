@@ -55,4 +55,7 @@ class WorkOperationController {
     }
     return ApiResponse.ok(operations.result(id), req.getRequestId());
   }
+
+  @PostMapping("/api/v1/workorder-requests/from-issue")
+  ApiResponse<?> fromIssue(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key,@jakarta.validation.Valid @RequestBody WorkOrderModels.FromIssue body,HttpServletRequest req){return ApiResponse.ok(orders.fromIssue(users.current(jwt),key,req.getRequestId(),body),req.getRequestId());}
 }

@@ -6,6 +6,9 @@ import java.util.List;
 public final class FaultApi {
     private FaultApi() {}
     public enum ReservationState { RESERVED, COMMITTED, RELEASED, RECONCILIATION_REQUIRED, UNKNOWN }
+    public record PrepareIssue(String operationId,String issueKey,long expectedVersion,String reason,List<String> deviceIds){
+        public PrepareIssue {ContractChecks.id(operationId);ContractChecks.text(issueKey,140);ContractChecks.version(expectedVersion);ContractChecks.text(reason,1000);deviceIds=ContractChecks.ids(deviceIds,false);}
+    }
     public record IncidentRef(String incidentId, String parkId, String status, String priority, long version) {
         public IncidentRef {
             ContractChecks.id(incidentId); ContractChecks.id(parkId); ContractChecks.text(status,32);
