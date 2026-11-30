@@ -399,3 +399,38 @@ test('large park views collapse page devices into regions and expanding a region
   await expect(page.locator('.monitor-area-node')).toHaveCount(0)
   expect(state.writes).toEqual([])
 })
+
+test('opening the desktop inspector keeps the graph in view and lays out fields as one column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await fixture(page)
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  const inspector = page.getByRole('complementary', { name: '设备详情' })
+  await expect(inspector).toContainText('入口摄像机')
+  expect(
+    await inspector
+      .locator('.monitor-device-fields')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(/\s+/).length),
+  ).toBe(1)
+  await expect
+    .poll(async () => {
+      const canvas = (await page.locator('.monitor-graph').boundingBox())!
+      const boxes = await page.locator('.monitor-node').evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const b = n.getBoundingClientRect()
+          return { x: b.x, y: b.y, right: b.right, bottom: b.bottom }
+        }),
+      )
+      return boxes.every(
+        (b) =>
+          b.x >= canvas.x - 1 &&
+          b.right <= canvas.x + canvas.width + 1 &&
+          b.y >= canvas.y - 1 &&
+          b.bottom <= canvas.y + canvas.height + 1,
+      )
+    })
+    .toBe(true)
+  const icon = await page.locator('.vue-flow__controls-zoomin svg').boundingBox()
+  expect(icon!.width).toBeGreaterThan(10)
+})
