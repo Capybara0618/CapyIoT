@@ -384,3 +384,18 @@ test('layout terminates on cyclic relations and preserves all nodes; state diff 
   expect(result.positions[0]).not.toEqual(result.positions[1])
   expect(result.changes).toEqual([])
 })
+
+test('large park views collapse page devices into regions and expanding a region preserves every node', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  for (let i = 0; i < 20; i++)
+    state.nodes.push(device('many-' + i, '区域设备 ' + i, 'IPC', 'AREA-1'))
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.monitor-area-node')).toHaveCount(2)
+  await expect(page.locator('.monitor-node')).toHaveCount(0)
+  await page.locator('.monitor-area-node').filter({ hasText: '入口区域' }).click()
+  await expect(page.locator('.monitor-node')).toHaveCount(23)
+  await expect(page.locator('.monitor-area-node')).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
