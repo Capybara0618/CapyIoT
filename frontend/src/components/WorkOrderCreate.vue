@@ -83,12 +83,10 @@ onMounted(async () => {
 })
 </script>
 <template>
-  <p>
-    来源：{{ incident?.incidentNo ?? (incidentId ? '正在核查故障' : '独立工单 MANUAL') }} · 第
-    {{ step }} / 3 步
-  </p>
+  <ol class="task-stepper" aria-label="创建工单步骤"><li v-for="(name,index) in ['设备范围','维修要求','核对创建']" :key="name" :class="{ current: step === index+1, done: step > index+1 }" :aria-current="step === index+1 ? 'step' : undefined"><span>{{ index+1 }}</span>{{ name }}</li></ol>
+  <p class="video-muted">来源：{{ incident?.incidentNo ?? (incidentId ? '正在核查故障' : '独立工单') }} · 第 {{ step }} / 3 步</p>
   <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-  <section v-if="step === 1">
+  <section v-if="step === 1" class="video-form">
     <h3>来源与设备范围</h3>
     <p class="video-notice">
       候选上游仅作线索，请人工核对主设备。设备可跨页搜索，单张工单最多100台。
@@ -126,12 +124,12 @@ onMounted(async () => {
         maxlength="1000"
       ></textarea></label
     ><label>计划完成时间（可选）<input v-model="form.dueAt" type="datetime-local" /></label>
-    <div class="video-actions">
+    <div class="video-actions form-actions">
       <button type="button" @click="step = 1">返回设备范围</button
       ><button class="primary">核对最终内容</button>
     </div>
   </form>
-  <section v-else>
+  <section v-else class="video-form">
     <h3>核对并创建</h3>
     <dl>
       <dt>标题</dt>
@@ -151,7 +149,7 @@ onMounted(async () => {
     <p v-if="uncertainWorkOrder" class="video-notice">
       上一笔操作结果待核对，请返回工单页核对原操作，勿重复新建。
     </p>
-    <div class="video-actions">
+    <div class="video-actions form-actions">
       <button :disabled="busy" @click="step = 2">返回修改</button
       ><button class="primary" :disabled="busy || !!uncertainWorkOrder" @click="submit">
         {{ busy ? '正在核对并创建' : '确认创建正式工单' }}
