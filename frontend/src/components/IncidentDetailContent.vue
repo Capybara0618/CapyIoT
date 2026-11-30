@@ -24,6 +24,10 @@ const progressIncomplete = computed(
     (props.incident.workOrdersAvailability &&
       props.incident.workOrdersAvailability !== 'AVAILABLE'),
 )
+function showLinks() {
+  tab.value = 'evidence'
+  linksOpen.value = true
+}
 async function moveTab(event: KeyboardEvent, index: number) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
@@ -93,16 +97,7 @@ async function moveTab(event: KeyboardEvent, index: number) {
         <template v-if="tab === 'overview'">
           <div class="incident-section-heading">
             <h3>关联设备</h3>
-            <button
-              v-if="devices.length"
-              class="link"
-              @click="
-                tab = 'evidence'
-                linksOpen = true
-              "
-            >
-              查看全部
-            </button>
+            <button v-if="devices.length" class="link" @click="showLinks">查看全部</button>
           </div>
           <ul v-if="devices.length" class="incident-device-list">
             <li v-for="id in devices.slice(0, 3)" :key="id"><DeviceReference :device-id="id" /></li>
