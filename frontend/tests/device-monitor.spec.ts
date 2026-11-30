@@ -27,6 +27,13 @@ async function fixture(page: Page, readonly = false) {
       device('nvr', '孤立录像机', 'NVR'),
       device('office', '办公摄像机', 'IPC', 'AREA-2'),
     ],
+    extraRelations: [] as {
+      relationId: string
+      relationType: string
+      sourceDeviceId: string
+      targetDeviceId: string
+      version: number
+    }[],
     fail: false,
     expirySeconds: 20,
     requests: [] as string[],
@@ -149,6 +156,7 @@ async function fixture(page: Page, readonly = false) {
             targetDeviceId: 'ipc',
             version: 1,
           },
+          ...state.extraRelations,
         ].filter((r) => ids.includes(r.sourceDeviceId) && ids.includes(r.targetDeviceId))
       return route.fulfill({
         headers: {
@@ -446,6 +454,62 @@ test('network layout keeps sibling cameras together regardless of random registr
   )
   expect(result['z-gate'].x).toBeLessThan(result['a-office'].x)
   expect(result['a-office'].x).toBeLessThan(result['b-nvr'].x)
+  expect(result['z-gate'].x).toBe((result['a-ipc'].x + result['z-ipc'].x) / 2)
+  expect(result['a-office'].x).toBe((result['b-ipc'].x + result['c-ipc'].x) / 2)
+  expect(result['a-ipc'].y - result['z-gate'].y).toBeGreaterThanOrEqual(160)
+})
+
+test('branch relations use one cubic curve and distinct source anchors, including after switching relation kinds', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.extraRelations.push(
+    {
+      relationId: 'network-office',
+      relationType: 'NETWORK',
+      sourceDeviceId: 'sw',
+      targetDeviceId: 'office',
+      version: 1,
+    },
+    {
+      relationId: 'network-nvr',
+      relationType: 'NETWORK',
+      sourceDeviceId: 'sw',
+      targetDeviceId: 'nvr',
+      version: 1,
+    },
+  )
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  const paths = page.locator('.monitor-relation .vue-flow__edge-path')
+  await expect(paths).toHaveCount(3)
+  const starts = async () =>
+    paths.evaluateAll((els) =>
+      els.map((el) => {
+        const path = el.getAttribute('d')!
+        return {
+          commands: path.match(/[a-z]/gi),
+          start: path
+            .match(/^M\s*([-\d.]+)[,\s]+([-\d.]+)/)
+            ?.slice(1)
+            .join(','),
+        }
+      }),
+    )
+  await expect.poll(async () => new Set((await starts()).map((p) => p.start)).size).toBe(3)
+  for (const p of await starts()) expect(p.commands).toEqual(['M', 'C'])
+  await page
+    .getByRole('group', { name: '关系类型' })
+    .getByRole('button', { name: '视频', exact: true })
+    .click()
+  await expect(paths).toHaveCount(1)
+  for (const p of await starts()) expect(p.commands).toEqual(['M', 'C'])
+  await page
+    .getByRole('group', { name: '关系类型' })
+    .getByRole('button', { name: '网络', exact: true })
+    .click()
+  await expect(paths).toHaveCount(3)
+  await expect.poll(async () => new Set((await starts()).map((p) => p.start)).size).toBe(3)
+  expect(state.writes).toEqual([])
 })
 
 test('opening the desktop inspector keeps the graph in view and lays out fields as one column', async ({

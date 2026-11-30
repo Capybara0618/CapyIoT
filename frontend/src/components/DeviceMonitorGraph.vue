@@ -10,7 +10,7 @@ import {
   type VueFlowInstance,
 } from '@xyflow/vue'
 import { label, type Device, type Relation, type Area } from '../video'
-import { monitorLayout, monitorTone } from '../deviceMonitor'
+import { monitorLayout, monitorPorts, monitorTone, type MonitorPort } from '../deviceMonitor'
 import MonitorRelationEdge from './MonitorRelationEdge.vue'
 import { Layers } from 'lucide-vue-next'
 import MonitorDeviceNode from './MonitorDeviceNode.vue'
@@ -142,6 +142,7 @@ const nodes = computed<Node[]>(() =>
             heartbeat: props.heartbeat.includes(d.deviceId),
             dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
             motion: props.motion,
+            ports: monitorPorts(d.deviceId, relevant.value, layout.value.positions),
           },
         })),
       ],
@@ -166,6 +167,8 @@ const edges = computed<Edge[]>(() =>
         id: r.relationId,
         source: r.sourceDeviceId,
         target: r.targetDeviceId,
+        sourceHandle: 'out:' + r.relationId,
+        targetHandle: 'in:' + r.relationId,
         type: 'monitor',
         animated: false,
         data: {
@@ -218,6 +221,7 @@ defineExpose({ locate })
               heartbeat: boolean
               dimmed: boolean
               motion?: boolean
+              ports: { incoming: MonitorPort[]; outgoing: MonitorPort[] }
             }
           "
           :selected="node.selected"

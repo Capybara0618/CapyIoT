@@ -37,6 +37,93 @@ export interface MonitorChange {
   at: string
   dimension: '连接' | '健康'
 }
+export interface MonitorPort {
+  id: string
+  offset: number
+}
+/** Give each relation its own anchor, ordered by its opposite endpoint on the canvas. */
+export function monitorPorts(
+  id: string,
+  relations: Relation[],
+  positions: Map<string, { x: number; y: number }>,
+) {
+  const side = (outgoing: boolean): MonitorPort[] => {
+    const opposite = (r: Relation) => (outgoing ? r.targetDeviceId : r.sourceDeviceId)
+    const edges = relations
+      .filter((r) => (outgoing ? r.sourceDeviceId : r.targetDeviceId) === id)
+      .sort(
+        (a, b) =>
+          (positions.get(opposite(a))?.x ?? 0) - (positions.get(opposite(b))?.x ?? 0) ||
+          a.relationId.localeCompare(b.relationId),
+      )
+    return edges.map((r, index) => ({
+      id: (outgoing ? 'out:' : 'in:') + r.relationId,
+      offset: 15 + ((index + 1) / (edges.length + 1)) * 70,
+    }))
+  }
+  return { incoming: side(false), outgoing: side(true) }
+}
+
+/** Tidy a directed tree by subtree span; leaves with no lower branch can use row space. */
+function treeLayout(ids: string[], edges: Relation[], byId: Map<string, Device>) {
+  const children = new Map(ids.map((id) => [id, new Set<string>()]))
+  const parents = new Map(ids.map((id) => [id, new Set<string>()]))
+  for (const edge of edges) {
+    children.get(edge.sourceDeviceId)!.add(edge.targetDeviceId)
+    parents.get(edge.targetDeviceId)!.add(edge.sourceDeviceId)
+  }
+  const roots = ids.filter((id) => !parents.get(id)!.size)
+  if (roots.length !== 1 || ids.some((id) => parents.get(id)!.size > 1)) return null
+  const order = (a: string, b: string) =>
+    (({ SWITCH: 0, NVR: 1, IPC: 2 })[byId.get(a)!.deviceType] ?? 3) -
+      ({ SWITCH: 0, NVR: 1, IPC: 2 }[byId.get(b)!.deviceType] ?? 3) ||
+    byId.get(a)!.assetCode.localeCompare(byId.get(b)!.assetCode) ||
+    a.localeCompare(b)
+  const widths = new Map<string, number>(),
+    visiting = new Set<string>()
+  const measure = (id: string): number => {
+    if (visiting.has(id)) return Number.NaN
+    visiting.add(id)
+    const row = [...children.get(id)!].sort(order)
+    const span = row.length
+      ? row.reduce((sum, child) => sum + measure(child), 0) + (row.length - 1) * 32
+      : 184
+    visiting.delete(id)
+    widths.set(id, span)
+    return span
+  }
+  if (!Number.isFinite(measure(roots[0]!)) || widths.size !== ids.length) return null
+  const positions = new Map<string, { x: number; y: number }>(),
+    levels = new Map<number, string[]>()
+  const place = (id: string, left: number, depth: number) => {
+    positions.set(id, { x: left + (widths.get(id)! - 184) / 2, y: 48 + depth * 160 })
+    if (!levels.has(depth)) levels.set(depth, [])
+    levels.get(depth)!.push(id)
+    let next = left
+    for (const child of [...children.get(id)!].sort(order)) {
+      place(child, next, depth + 1)
+      next += widths.get(child)! + 32
+    }
+  }
+  place(roots[0]!, 32, 0)
+  // Center each parent above its actual children and compact terminal peers on that row.
+  for (const [depth, row] of [...levels].sort((a, b) => b[0] - a[0])) {
+    let previous: number | undefined
+    for (const id of row) {
+      const pos = positions.get(id)!,
+        descendants = [...children.get(id)!].map((child) => positions.get(child)!.x)
+      if (descendants.length) pos.x = (Math.min(...descendants) + Math.max(...descendants)) / 2
+      else if (depth < levels.size - 1 && previous !== undefined) pos.x = previous + 216
+      if (previous !== undefined) pos.x = Math.max(pos.x, previous + 216)
+      previous = pos.x
+    }
+  }
+  return {
+    positions,
+    width: Math.max(...[...positions.values()].map((p) => p.x)) + 216,
+    height: 48 + (levels.size - 1) * 160 + 88 + 28,
+  }
+}
 /** Arrange connected components first, then unlinked nodes. No edges are synthesized. */
 export function monitorLayout(devices: Device[], relations: Relation[]) {
   const byId = new Map(devices.map((d) => [d.deviceId, d])),
@@ -99,7 +186,7 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
       if (!rows.has(level)) rows.set(level, [])
       rows.get(level)!.push(id)
     }
-    const width = Math.max(...[...rows.values()].map((row) => Math.min(5, row.length))) * 214 + 32
+    let width = Math.max(...[...rows.values()].map((row) => Math.min(5, row.length))) * 214 + 32
     let height = 48
     const local = new Map<string, { x: number; y: number }>()
     const rank = new Map<string, number>()
@@ -125,10 +212,17 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
       row.forEach((id, i) =>
         local.set(id, {
           x: (width - columns * 214) / 2 + (i % 5) * 214 + 16,
-          y: height + Math.floor(i / 5) * 124,
+          y: height + Math.floor(i / 5) * 160,
         }),
       )
-      height += Math.ceil(row.length / 5) * 124
+      height += Math.ceil(row.length / 5) * 160
+    }
+    const tree = treeLayout(component, own, byId)
+    if (tree) {
+      local.clear()
+      for (const [id, pos] of tree.positions) local.set(id, pos)
+      width = tree.width
+      height = tree.height
     }
     if (x > 28 && x + width > 1760) {
       x = 28

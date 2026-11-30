@@ -324,6 +324,15 @@
   --node-border: #8ccaa3;
   --node-bg: #f4fbf6;
 }
+.monitor-node .vue-flow__handle {
+  width: 5px;
+  height: 5px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--node-bg);
+  background: var(--node-border);
+  pointer-events: none;
+}
 .monitor-node.tone-fault {
   --node-color: #ce5656;
   --node-border: #e6a2a2;

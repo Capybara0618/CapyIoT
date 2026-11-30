@@ -2,9 +2,16 @@
 import { Handle, Position } from '@xyflow/vue'
 import { Cctv, Network, Database } from 'lucide-vue-next'
 import { label, type Device } from '../video'
-import { monitorTone } from '../deviceMonitor'
+import { monitorTone, type MonitorPort } from '../deviceMonitor'
 defineProps<{
-  data: { device: Device; changed: boolean; heartbeat: boolean; dimmed: boolean; motion?: boolean }
+  data: {
+    device: Device
+    changed: boolean
+    heartbeat: boolean
+    dimmed: boolean
+    motion?: boolean
+    ports: { incoming: MonitorPort[]; outgoing: MonitorPort[] }
+  }
   selected?: boolean
 }>()
 </script>
@@ -23,7 +30,15 @@ defineProps<{
       },
     ]"
   >
-    <Handle type="target" :position="Position.Top" :is-connectable="false" />
+    <Handle
+      v-for="port in data.ports.incoming"
+      :id="port.id"
+      :key="port.id"
+      type="target"
+      :position="Position.Top"
+      :style="{ left: port.offset + '%' }"
+      :is-connectable="false"
+    />
     <span class="monitor-node-icon"
       ><component
         :is="
@@ -51,6 +66,14 @@ defineProps<{
       >
     </div>
     <span class="monitor-node-beacon" aria-hidden="true"></span>
-    <Handle type="source" :position="Position.Bottom" :is-connectable="false" />
+    <Handle
+      v-for="port in data.ports.outgoing"
+      :id="port.id"
+      :key="port.id"
+      type="source"
+      :position="Position.Bottom"
+      :style="{ left: port.offset + '%' }"
+      :is-connectable="false"
+    />
   </div>
 </template>

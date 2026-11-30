@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { BaseEdge, getSmoothStepPath, type EdgeProps } from '@xyflow/vue'
+import { BaseEdge, getBezierPath, type EdgeProps } from '@xyflow/vue'
 const props = defineProps<EdgeProps>()
 const path = computed(
   () =>
-    getSmoothStepPath({
+    getBezierPath({
       sourceX: props.sourceX,
       sourceY: props.sourceY,
       targetX: props.targetX,
       targetY: props.targetY,
       sourcePosition: props.sourcePosition,
       targetPosition: props.targetPosition,
-      borderRadius: 18,
+      curvature: 0.3,
     })[0],
 )
 </script>
