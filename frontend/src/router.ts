@@ -76,9 +76,9 @@ export const pages = [
   },
   {
     path: '/alarms',
-    title: '异常与故障',
+    title: '异常处理',
     icon: BellRing,
-    description: '设备异常、故障研判与证据核查',
+    description: '核查异常影响并安排处置',
   },
   {
     path: '/workorders',

@@ -267,7 +267,7 @@ onBeforeUnmount(() => {
         <SlidersHorizontal :size="15" />区域维护</button
       ><button v-if="canManage" class="primary" @click="registration = true">
         <Plus :size="16" />登记设备
-      </button></PageHeader
+      </button><RouterLink to="/scenarios">设备接入说明</RouterLink></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section class="video-panel asset-list-panel">

@@ -136,6 +136,7 @@ watch(
         >
       </section>
       <div class="monitor-inspector-actions">
+        <RouterLink v-if="allowed('agent.use').value" :to="{path:'/assistant',query:{deviceId}}">AI 辅助分析</RouterLink>
         <button @click="$emit('manage', deviceId)">设备资料<ArrowUpRight :size="14" /></button
         ><RouterLink :to="'/devices/manage?id=' + encodeURIComponent(deviceId) + '&tab=history'"
           ><Clock3 :size="14" />状态历史</RouterLink

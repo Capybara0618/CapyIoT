@@ -419,7 +419,8 @@ onMounted(() =>
         </div>
         <h3>{{ selected.title }}</h3>
         <p><CircleDot :size="15" />{{ nextStep }}</p>
-        <RouterLink v-if="selected.incidentId" :to="'/alarms?id=' + selected.incidentId"
+        <RouterLink v-if="allowed('agent.use').value" :to="{path:'/assistant',query:{workOrderId:selected.workOrderId}}">AI 辅助分析</RouterLink>
+        <RouterLink v-if="selected.incidentId" :to="'/alarms?issueKey=incident:' + selected.incidentId"
           >查看来源故障</RouterLink
         >
       </section>

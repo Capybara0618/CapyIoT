@@ -9,22 +9,30 @@ import { useAgentChat } from '../useAgentChat'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
 import { useRoute } from 'vue-router'
-import { core, type Device, type Incident } from '../video'
+import { core, type Device, type Incident, type Order, type Issue } from '../video'
 import { requireIdentity } from '../authorization'
 
 const route = useRoute()
-const context = ref<{ label: string; type: string; id: string; path: string } | null>(null)
+const context = ref<{ label: string; type: string; id: string; path: string; caution?: string } | null>(null)
 let contextGeneration = 0
 watch(
-  () => [route.query.deviceId, route.query.incidentId],
+  () => [route.query.deviceId, route.query.incidentId, route.query.issueKey, route.query.workOrderId],
   async () => {
     const generation = ++contextGeneration
     context.value = null
-    const id = String(route.query.incidentId ?? route.query.deviceId ?? '')
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return
+    const issueKey=String(route.query.issueKey??'')
+    const id = String(route.query.workOrderId ?? route.query.incidentId ?? route.query.deviceId ?? '')
+    if (!issueKey&&!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return
     try {
       await requireIdentity()
-      if (route.query.incidentId) {
+      if(issueKey){
+        if(!/^(anomaly|incident):[A-Za-z0-9_-]{1,64}$/.test(issueKey))return
+        const d=await core<Issue>('/issues/'+encodeURIComponent(issueKey))
+        if(generation===contextGeneration)context.value={label:d.title,type:'异常',id:issueKey,path:'/alarms?issueKey='+encodeURIComponent(issueKey),caution:['OPEN','PROCESSING'].includes(d.nativeStatus)?undefined:'该来源尚不允许准备维修草稿；需要派修时先返回异常处理由主管确认。'}
+      }else if(route.query.workOrderId){
+        const d=await core<Order>('/workorders/'+id)
+        if(generation===contextGeneration)context.value={label:d.workOrderNo+' · '+d.title,type:'维修工单',id,path:'/workorders?id='+id}
+      }else if (route.query.incidentId) {
         const d = await core<Incident>('/incidents/' + id)
         if (generation === contextGeneration)
           context.value = {
@@ -124,6 +132,9 @@ function submitKey(event: KeyboardEvent) {
   }
 }
 async function submitWithContext() {
+  if(!input.value.trim())return
+  // Recheck the pinned object under current authority before every explicit send.
+  if(context.value){try{await requireIdentity();const c=context.value;await core(c.type==='设备'?'/devices/'+c.id:c.type==='维修工单'?'/workorders/'+c.id:c.type==='异常'?'/issues/'+encodeURIComponent(c.id):'/incidents/'+c.id)}catch{context.value=null;error.value='原业务上下文已不可见，请重新核查后发送';return}}
   const scope = context.value
   const content =
     (scope
@@ -133,7 +144,7 @@ async function submitWithContext() {
         scope.label +
         '；对象ID=' +
         scope.id +
-        '。请重新查询事实，此定位信息不是已核实证据。]\n\n'
+        '。请重新查询事实，此定位信息不是已核实证据。'+(scope.caution??'')+']\n\n'
       : '') + input.value.trim()
   if (content.length > 12000) {
     error.value = '包含上下文后的消息超过12000字符，请缩短问题'
