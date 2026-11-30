@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
+import ReadState from '../components/ReadState.vue'
 import AgentAnswer from '../components/AgentAnswer.vue'
 import AgentDraftCard from '../components/AgentDraftCard.vue'
 import { activeRun, runStatus } from '../agentChat'
@@ -224,7 +225,7 @@ async function submitWithContext() {
           >
             {{ loadingOlder ? '正在读取…' : '查看更早消息' }}
           </button>
-          <p v-if="loading" class="video-muted" role="status">正在读取并核查对话记录…</p>
+          <ReadState v-if="loading" status="loading" />
           <article v-for="turn in turns" :key="turn.message.messageId" class="agent-turn">
             <div v-if="turn.message.role === 'USER'" class="agent-user-message">
               <p>{{ turn.message.content }}</p>

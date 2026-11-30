@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="T extends string | string[]">
 import { computed, ref, watch } from 'vue'
+import ReadState from './ReadState.vue'
 import { core, query, type Device, type Page } from '../video'
 import { currentParkId } from '../authorization'
 import { scopedSnapshot } from '../scopedReads'
@@ -114,10 +115,11 @@ watch(
           @keydown.enter.prevent="search()"
         /><button type="button" @click="search()">查询候选</button>
       </div>
-      <p v-if="reading.loading.value" role="status">正在读取设备…</p>
-      <p v-if="reading.error.value" class="video-error" role="alert">
-        {{ reading.error.value.message }} <button type="button" @click="search(page)">重试</button>
-      </p>
+      <ReadState
+        :status="reading.status.value"
+        :error="reading.error.value"
+        @retry="search(page)"
+      />
       <ul class="device-candidates">
         <li v-for="d in rows?.items" :key="d.deviceId">
           <button
@@ -131,7 +133,6 @@ watch(
           </button>
         </li>
       </ul>
-      <p v-if="reading.status.value === 'empty'">没有符合条件的设备。</p>
       <div class="video-pager">
         <span>共 {{ rows?.total ?? '—' }} 台 · 第 {{ page }} 页</span
         ><button

@@ -129,23 +129,31 @@ async function reload(next = page.value) {
   await url.update({ ...filters, page: next })
   await list.refresh()
 }
+const openingId = ref<string | null>(null)
 let opening = 0
 async function open(id: string) {
   const generation = ++opening
-  const d = await core<Device>('/devices/' + encodeURIComponent(id))
-  if (generation !== opening) return
-  selected.value = d
-  Object.assign(tabPages, { history: 1, faults: 1, maintenance: 1 })
-  Object.assign(edit, { name: d.name, assetStatus: d.assetStatus })
-  editing.value = false
-  rotation.value = false
-  tab.value = 'overview'
-  history.clear()
-  faults.clear()
-  maintenance.clear()
-  await url.update({ id })
+  openingId.value = id
+  try {
+    const d = await core<Device>('/devices/' + encodeURIComponent(id))
+    if (generation !== opening) return
+    selected.value = d
+    Object.assign(tabPages, { history: 1, faults: 1, maintenance: 1 })
+    Object.assign(edit, { name: d.name, assetStatus: d.assetStatus })
+    editing.value = false
+    rotation.value = false
+    tab.value = 'overview'
+    history.clear()
+    faults.clear()
+    maintenance.clear()
+    await url.update({ id })
+  } finally {
+    if (generation === opening) openingId.value = null
+  }
 }
 function close() {
+  ++opening
+  openingId.value = null
   selected.value = null
   rotationReason.value = ''
   void url.update({ id: null })
@@ -334,8 +342,17 @@ onBeforeUnmount(() => {
                 <ValueBadge :value="d.dataFreshness" />
               </td>
               <td class="record-actions">
-                <button class="link" @click="open(d.deviceId).catch((e) => (error = e.message))">
-                  详情
+                <button
+                  class="link"
+                  :aria-busy="openingId === d.deviceId"
+                  @click="open(d.deviceId).catch((e) => (error = e.message))"
+                >
+                  <span
+                    v-if="openingId === d.deviceId"
+                    class="action-pending"
+                    aria-hidden="true"
+                  ></span
+                  >详情
                 </button>
               </td>
             </tr>

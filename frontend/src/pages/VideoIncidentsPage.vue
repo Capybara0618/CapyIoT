@@ -140,16 +140,23 @@ async function reload(next = page.value) {
   await url.update({ ...filters, page: next })
   await incidents.refresh()
 }
+const openingId = ref<string | null>(null)
 let opening = 0
 async function open(id: string) {
   const current = ++opening
-  const result = await core<Incident>('/incidents/' + encodeURIComponent(id))
-  if (current !== opening) return
-  selected.value = result
-  action.value = ''
-  await url.update({ id })
+  openingId.value = id
+  try {
+    const result = await core<Incident>('/incidents/' + encodeURIComponent(id))
+    if (current !== opening) return
+    selected.value = result
+    action.value = ''
+    await url.update({ id })
+  } finally {
+    if (current === opening) openingId.value = null
+  }
 }
 function close() {
+  openingId.value = null
   ++opening
   selected.value = null
   void url.update({ id: null })
@@ -326,8 +333,17 @@ onMounted(
               <td data-label="根因">{{ label(i.rootCauseStatus) }}</td>
               <td data-label="首次发现">{{ formatTime(i.openedAt) }}</td>
               <td class="record-actions">
-                <button class="link" @click="open(i.incidentId).catch((e) => (error = e.message))">
-                  详情与研判
+                <button
+                  class="link"
+                  :aria-busy="openingId === i.incidentId"
+                  @click="open(i.incidentId).catch((e) => (error = e.message))"
+                >
+                  <span
+                    v-if="openingId === i.incidentId"
+                    class="action-pending"
+                    aria-hidden="true"
+                  ></span
+                  >详情与研判
                 </button>
               </td>
             </tr>

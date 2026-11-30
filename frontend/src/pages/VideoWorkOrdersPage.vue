@@ -137,22 +137,28 @@ async function reload() {
   await listing.refresh()
   if (listing.data.value) rows.value = listing.data.value
 }
+const openingId = ref<string | null>(null)
 let opening = 0
 async function open(id: string) {
   const current = ++opening
-  const o = await core<Order>('/workorders/' + id)
-  if (current !== opening) return
-  selected.value = o
-  assignOpen.value = false
-  people.value = []
-  assign.assignedRepairerId = o.assignedRepairerId ?? ''
-  assign.designatedAcceptorId = o.designatedAcceptorId ?? ''
-  assign.reason = ''
-  completion.value = o.completionSummary ?? ''
-  deviceResults.value = Object.fromEntries(o.deviceItems.map((d) => [d.deviceId, '']))
-  checks.forEach((c) => (c.passed = false))
-  acceptance.comment = ''
-  void url.update({ id }).catch(() => {})
+  openingId.value = id
+  try {
+    const o = await core<Order>('/workorders/' + id)
+    if (current !== opening) return
+    selected.value = o
+    assignOpen.value = false
+    people.value = []
+    assign.assignedRepairerId = o.assignedRepairerId ?? ''
+    assign.designatedAcceptorId = o.designatedAcceptorId ?? ''
+    assign.reason = ''
+    completion.value = o.completionSummary ?? ''
+    deviceResults.value = Object.fromEntries(o.deviceItems.map((d) => [d.deviceId, '']))
+    checks.forEach((c) => (c.passed = false))
+    acceptance.comment = ''
+    void url.update({ id }).catch(() => {})
+  } finally {
+    if (current === opening) openingId.value = null
+  }
 }
 async function readPeople() {
   if (!selected.value) return
@@ -174,6 +180,7 @@ async function readPeople() {
   }
 }
 function closeDetail() {
+  openingId.value = null
   ++opening
   selected.value = null
   void url.update({ id: null })
@@ -346,8 +353,17 @@ onMounted(() =>
               <td data-label="状态"><ValueBadge :value="o.status" /></td>
               <td data-label="设备数">{{ o.deviceItems.length }}</td>
               <td class="record-actions">
-                <button class="link" @click="open(o.workOrderId).catch((e) => (error = e.message))">
-                  查看与处置
+                <button
+                  class="link"
+                  :aria-busy="openingId === o.workOrderId"
+                  @click="open(o.workOrderId).catch((e) => (error = e.message))"
+                >
+                  <span
+                    v-if="openingId === o.workOrderId"
+                    class="action-pending"
+                    aria-hidden="true"
+                  ></span
+                  >查看与处置
                 </button>
               </td>
             </tr>
