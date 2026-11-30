@@ -320,10 +320,12 @@ onBeforeUnmount(() => {
                   ><HardDrive :size="18" /><strong>{{ d.name }}</strong></span
                 ><small>{{ d.assetCode }}</small>
               </td>
-              <td data-label="类型 / 位置">
+              <td data-label="类型 / 位置" class="record-secondary">
                 {{ label(d.deviceType) }}<small>{{ d.areaName }}</small>
               </td>
-              <td data-label="资产"><ValueBadge :value="d.assetStatus" /></td>
+              <td data-label="资产" class="record-secondary">
+                <ValueBadge :value="d.assetStatus" />
+              </td>
               <td data-label="连接"><ValueBadge :value="d.connectivityStatus" /></td>
               <td data-label="业务健康">
                 {{
@@ -332,7 +334,9 @@ onBeforeUnmount(() => {
                     : '评估不可用，待核查'
                 }}
               </td>
-              <td data-label="数据新鲜度"><ValueBadge :value="d.dataFreshness" /></td>
+              <td data-label="数据新鲜度" class="record-secondary">
+                <ValueBadge :value="d.dataFreshness" />
+              </td>
               <td class="record-actions">
                 <button class="link" @click="open(d.deviceId).catch((e) => (error = e.message))">
                   详情

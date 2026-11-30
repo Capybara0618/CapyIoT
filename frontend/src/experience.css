@@ -596,6 +596,12 @@
     max-width: none;
     overflow-wrap: break-word;
   }
+  .video-page .asset-table .record-secondary {
+    display: none;
+  }
+  .asset-table tr {
+    gap: 10px 16px;
+  }
   .responsive-records td[data-label]::before {
     content: attr(data-label);
     display: block;
