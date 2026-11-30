@@ -79,7 +79,6 @@ onMounted(async () => {
     <PageHeader><button @click="load()">刷新</button></PageHeader>
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section class="video-panel">
-      <h2>核查设备发生了什么，以及平台如何处理</h2>
       <DevicePicker v-model="filters.deviceId" label="事件设备" :active-only="false" />
       <form class="video-toolbar labeled-filters" @submit.prevent="load(1)">
         <select v-model="filters.eventType" aria-label="事件类型">
@@ -106,10 +105,7 @@ onMounted(async () => {
         :updated-at="list.snapshot.value?.meta.receivedAt"
         @retry="load()"
       />
-      <p class="video-muted">
-        发生时间由设备提供，接收时间由平台记录。心跳用于连接判断，不作为长期业务事件保存。
-      </p>
-      <div class="video-table-wrap">
+      <div v-show="!list.loading.value || !!list.data.value" class="video-table-wrap data-reveal">
         <table class="video-table responsive-records">
           <thead>
             <tr>

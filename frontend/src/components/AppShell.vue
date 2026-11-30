@@ -1,16 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  Layers3,
-  MapPin,
-  Bell,
-  ChevronDown,
-  LogOut,
-  ShieldCheck,
-  RefreshCw,
-  Menu,
-} from 'lucide-vue-next'
+import { Layers3, MapPin, Bell, ChevronDown, LogOut, RefreshCw, Menu } from 'lucide-vue-next'
 import DetailDrawer from './DetailDrawer.vue'
 import { pages } from '../router'
 import { logout, session } from '../session'
@@ -101,7 +92,7 @@ onMounted(() => {
     <aside class="sidebar" aria-label="主导航">
       <RouterLink class="brand" to="/dashboard" aria-label="CapyIoT 首页">
         <Layers3 :size="29" :stroke-width="1.7" />
-        <span>CapyIoT<small>园区设备运维</small></span>
+        <span>CapyIoT</span>
       </RouterLink>
       <nav>
         <RouterLink
@@ -119,7 +110,6 @@ onMounted(() => {
           <span>{{ page.title }}</span>
         </RouterLink>
       </nav>
-      <div class="sidebar-footer"><ShieldCheck :size="17" /><span>本地演示环境</span></div>
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -133,7 +123,7 @@ onMounted(() => {
         </button>
         <div class="campus">
           <MapPin :size="16" /><span>{{
-            me ? (currentParkId ? '当前授权园区' : '无园区业务范围') : '正在核验范围'
+            me ? (currentParkId ? '园区' : '无园区范围') : '正在核验范围'
           }}</span
           ><span v-if="currentParkId" class="campus-code">{{ currentParkId }}</span>
           <select
@@ -148,7 +138,9 @@ onMounted(() => {
         <div class="topbar-actions">
           <div class="health-indicator" role="status" :title="error || health?.checkedAt">
             <span class="status-dot" :class="{ success: health, failed: error }"></span>
-            <span>{{ checking ? '正在检查入口' : health ? '入口可达' : '入口暂不可达' }}</span>
+            <span class="sr-only">{{
+              checking ? '正在检查入口' : health ? '入口可达' : '入口暂不可达'
+            }}</span>
             <button
               class="icon-button"
               aria-label="重新检查服务连接"
@@ -182,9 +174,6 @@ onMounted(() => {
         </div>
       </header>
       <main id="main-content" class="page-content" tabindex="-1"><slot /></main>
-      <footer class="workspace-footer">
-        <span>CapyIoT · 智慧园区设备运维</span><span>本地演示</span>
-      </footer>
     </div>
     <DetailDrawer v-if="navigationOpen" title="导航" @close="navigationOpen = false">
       <nav class="mobile-navigation" aria-label="移动主导航">

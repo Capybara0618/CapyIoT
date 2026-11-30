@@ -98,9 +98,6 @@ onMounted(async () => {
     <PageHeader />
     <section class="video-panel">
       <h2>操作记录 · 只读</h2>
-      <p class="video-muted">
-        只查看当前授权范围；记录用于追溯，不提供修改、删除或重放。未记录的动作不会由页面补造。
-      </p>
       <form class="video-toolbar labeled-filters" @submit.prevent="load(1)">
         <label
           >操作人ID<input
@@ -118,7 +115,7 @@ onMounted(async () => {
         ><button>查询</button>
       </form>
       <ReadState :status="read.status.value" :error="read.error.value" @retry="load()" />
-      <div class="video-table-wrap">
+      <div v-show="!read.loading.value || !!read.data.value" class="video-table-wrap data-reveal">
         <table class="video-table">
           <thead>
             <tr>

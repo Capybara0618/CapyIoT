@@ -5,7 +5,6 @@ import AgentAnswer from '../components/AgentAnswer.vue'
 import AgentDraftCard from '../components/AgentDraftCard.vue'
 import { activeRun, runStatus } from '../agentChat'
 import { useAgentChat } from '../useAgentChat'
-import { formatTime } from '../domain'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
 import { useRoute } from 'vue-router'
@@ -66,7 +65,6 @@ const {
   sending,
   progress,
   phase,
-  currentRunId,
   hasOlder,
   authEpoch,
   canUse,
@@ -173,11 +171,9 @@ async function submitWithContext() {
               :to="'/assistant/' + encodeURIComponent(item.conversationId)"
               :class="{ selected: item.conversationId === id }"
               @click="historyOpen = false"
-              ><strong>{{ item.title }}</strong
-              ><small>{{ formatTime(item.lastMessageAt ?? item.createdAt) }}</small></RouterLink
+              ><strong>{{ item.title }}</strong></RouterLink
             >
           </nav>
-          <p v-if="!list.length" class="video-muted">你的对话会保存在这里。</p>
           <button
             v-if="list.length < total"
             @click="chat.loadList(true).catch((e) => (error = e.message))"
@@ -189,7 +185,6 @@ async function submitWithContext() {
       <section class="agent-conversation" aria-label="AI运维对话">
         <header class="agent-conversation-title">
           <h2>{{ title }}</h2>
-          <span class="video-muted">基于当前授权范围查询</span>
         </header>
         <div v-if="context" class="video-notice">
           <RouterLink :to="context.path">当前{{ context.type }}：{{ context.label }}</RouterLink>
@@ -205,7 +200,6 @@ async function submitWithContext() {
           >
             移除上下文
           </button>
-          <p>仅在你发送问题时调用模型；打开和查看记录不会触发查询。</p>
         </div>
         <div ref="transcript" class="agent-transcript" role="log" aria-label="对话记录">
           <div v-if="!turns.length && !loading" class="agent-welcome">
@@ -235,15 +229,11 @@ async function submitWithContext() {
           <p v-if="loading" class="video-muted" role="status">正在读取并核查对话记录…</p>
           <article v-for="turn in turns" :key="turn.message.messageId" class="agent-turn">
             <div v-if="turn.message.role === 'USER'" class="agent-user-message">
-              <small>你 · {{ formatTime(turn.message.createdAt) }}</small>
               <p>{{ turn.message.content }}</p>
             </div>
             <div v-if="turn.run" class="agent-assistant-message" :data-run-id="turn.run.runId">
               <div class="agent-answer-heading">
-                <strong>运维助手</strong><span>{{ runStatus(turn.run.status) }}</span
-                ><small v-if="turn.run.toolCallCount"
-                  >已调用 {{ turn.run.toolCallCount }} 个工具</small
-                >
+                <strong>运维助手</strong><span>{{ runStatus(turn.run.status) }}</span>
               </div>
               <AgentAnswer :run="turn.run" />
               <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">
@@ -306,6 +296,5 @@ async function submitWithContext() {
         </form>
       </section>
     </div>
-    <p v-if="currentRunId" class="video-muted">回答与执行状态以最新保存的业务记录为准。</p>
   </div>
 </template>

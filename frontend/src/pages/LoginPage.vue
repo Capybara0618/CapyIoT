@@ -56,14 +56,12 @@ async function submit() {
         <span class="login-brand-mark"><Layers3 :size="25" :stroke-width="1.6" /></span>
         <span>CapyIoT</span>
       </div>
-      <span class="login-header-caption">智慧园区 · 设备运维</span>
     </header>
     <div class="login-layout">
       <section class="login-intro">
         <div class="login-intro-copy">
           <p class="login-eyebrow"><span></span>让园区运维，清晰有序</p>
           <h1>连接每一处设备，<br />从容响应每一次变化。</h1>
-          <p class="intro-description">从感知到处置，让每一步协作都有据可循。</p>
         </div>
         <div class="login-glass-scene" aria-hidden="true">
           <div class="glass-halo"></div>
@@ -79,15 +77,11 @@ async function submit() {
           <span class="glass-node glass-node-device"><Cctv :size="19" />感知</span>
           <span class="glass-node glass-node-network"><Network :size="19" />连接</span>
           <span class="glass-node glass-node-work"><ClipboardCheck :size="19" />协同</span>
-          <span class="glass-scene-caption"
-            >设备接入<span></span>状态感知<span></span>协同处置</span
-          >
         </div>
       </section>
       <section class="login-card" aria-labelledby="login-title">
         <span class="login-welcome">欢迎回来</span>
         <h2 id="login-title">登录 CapyIoT</h2>
-        <p class="login-card-description">登录你的账号，开启有序的一天。</p>
         <p v-if="route.query.reason === 'expired'" class="video-notice" role="status">
           会话已失效，请重新登录。成功后将重新核验权限并返回原任务。
         </p>
@@ -139,13 +133,7 @@ async function submit() {
             ><ArrowRight v-if="!pending" :size="18" />
           </button>
         </form>
-        <p class="login-help">
-          <LockKeyhole :size="14" aria-hidden="true" />仅限授权人员访问，账号由管理员提供。
-        </p>
       </section>
     </div>
-    <footer class="login-footer">
-      <span>CapyIoT · 智慧园区运维</span><span>感知 · 连接 · 协同</span>
-    </footer>
   </main>
 </template>

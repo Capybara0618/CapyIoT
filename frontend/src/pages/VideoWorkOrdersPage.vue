@@ -255,7 +255,6 @@ onMounted(() =>
           <ClipboardList :size="18" />维修任务
           <span class="inline-count">{{ listing.data.value?.total ?? '—' }} 项</span>
         </h2>
-        <span class="video-muted">按角色分工，跟进每一次处置</span>
       </div>
       <ReadState
         :status="listing.status.value"
@@ -314,10 +313,13 @@ onMounted(() =>
             :value="s"
           >
             {{ label(s) }}
-          </option></select
-        ><span class="video-muted">维修人与验收人分别履职；新工单不会由异常自动生成。</span>
+          </option>
+        </select>
       </div>
-      <div class="video-table-wrap">
+      <div
+        v-show="!listing.loading.value || !!listing.data.value"
+        class="video-table-wrap data-reveal"
+      >
         <table class="video-table responsive-records">
           <thead>
             <tr>

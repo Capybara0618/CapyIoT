@@ -264,7 +264,6 @@ onBeforeUnmount(() => {
         <h2>
           设备目录 <span class="inline-count">{{ rows?.total ?? '—' }} 台</span>
         </h2>
-        <span class="video-muted">当前授权范围内的设备资产</span>
       </div>
       <form class="video-toolbar asset-filters" @submit.prevent="reload(1)">
         <div class="search-field">
@@ -297,10 +296,7 @@ onBeforeUnmount(() => {
         :updated-at="list.snapshot.value?.meta.receivedAt"
         @retry="list.refresh()"
       />
-      <p class="video-notice subtle-notice">
-        在线不代表录像正常；资产、连接、业务健康、数据新鲜度分别核查。
-      </p>
-      <div class="video-table-wrap">
+      <div v-show="!list.loading.value || !!rows" class="video-table-wrap data-reveal">
         <table class="video-table responsive-records asset-table">
           <thead>
             <tr>
@@ -487,10 +483,7 @@ onBeforeUnmount(() => {
       :dirty="!!create.assetCode"
       @close="registration = false"
       ><p v-if="error" class="video-error" role="alert">{{ error }}</p>
-      <p class="video-notice">
-        填写资料 → 保存一次性密钥 → 投用 →
-        建立关系并核查实际上报。登记成功不代表已连接，初始状态为未知。
-      </p>
+      <p class="video-notice">登记后需配置设备并实际上报，才会显示连接状态。</p>
       <form class="video-form" @submit.prevent="register">
         <label
           >资产编号<input

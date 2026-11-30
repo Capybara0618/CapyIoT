@@ -246,7 +246,6 @@ onMounted(
       </button>
     </div>
     <section v-if="view === 'incidents'" class="video-panel">
-      <h2>故障研判</h2>
       <form class="video-toolbar incident-filters" @submit.prevent="reload(1)">
         <select v-model="filters.status" aria-label="故障状态">
           <option value="">全部状态</option>
@@ -298,7 +297,10 @@ onMounted(
         :error="incidents.error.value"
         @retry="incidents.refresh()"
       />
-      <div class="video-table-wrap">
+      <div
+        v-show="!incidents.loading.value || !!incidents.data.value"
+        class="video-table-wrap data-reveal"
+      >
         <table class="video-table responsive-records">
           <thead>
             <tr>

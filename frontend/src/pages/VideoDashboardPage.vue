@@ -7,7 +7,6 @@ import {
   Activity,
   CircleHelp,
   Server,
-  Radio,
   RefreshCw,
 } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
@@ -101,13 +100,6 @@ onMounted(() => void refresh().catch(() => {}))
     <p v-if="route.query.notice === 'access-denied'" class="video-notice" role="status">
       原目标页面不在当前权限范围内，已返回工作台。
     </p>
-    <div class="workbench-intro">
-      <div>
-        <span class="section-eyebrow">今日工作 · 当前授权范围</span>
-        <p>{{ me?.displayName }}，先处理需要你决策的事情。</p>
-      </div>
-      <span class="video-muted">维修与独立验收由相应人员执行。</span>
-    </div>
     <section v-if="me?.roleCodes.includes('SYS_ADMIN')" class="video-panel">
       <h2>平台管理</h2>
       <p>查看园区业务需另行授予对应角色和数据范围。</p>
@@ -219,15 +211,6 @@ onMounted(() => void refresh().catch(() => {}))
               </div>
             </dl>
           </template>
-          <p class="video-muted overview-note">
-            在线不代表录像业务正常。设备观测时间与页面快照时间分别核查。
-          </p>
-        </section>
-        <section class="workbench-guide">
-          <Radio :size="18" />
-          <h3>处置有据可循</h3>
-          <p>先核查观测，再研判故障。完成维修并独立验收后，核查关闭条件。</p>
-          <RouterLink to="/scenarios">查看设备接入说明<ArrowUpRight :size="14" /></RouterLink>
         </section>
       </aside>
     </div>
