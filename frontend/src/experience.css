@@ -26,7 +26,7 @@
   color: var(--text-muted);
   pointer-events: none;
 }
-.video-page .search-field input {
+.video-page .search-field input:not([type='checkbox']):not([type='radio']) {
   max-width: none;
   padding-left: 36px;
 }
@@ -161,6 +161,17 @@
   display: flex;
   gap: 8px;
   align-items: center;
+}
+.video-page .panel-heading {
+  padding: 0;
+  border: 0;
+}
+.video-page .panel-heading h2 {
+  font-size: 17px;
+}
+.video-page .panel-heading h2 > .inline-count {
+  margin-left: 4px;
+  font-size: 12px;
 }
 .advanced-filters {
   flex-basis: 100%;
