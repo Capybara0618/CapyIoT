@@ -29,10 +29,10 @@ function queue<T>(path: string) {
     (r) => r.items.length === 0,
   )
 }
-const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=5')
-const dispatch = queue<Order>('/workorders?status=OPEN&size=5')
+const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=4')
+const dispatch = queue<Order>('/workorders?status=OPEN&size=4')
 const acceptance = queue<Order>('/workorders?status=VERIFYING&size=2')
-const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=5')
+const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=4')
 const groups = [
   {
     title: '待研判故障',
@@ -79,13 +79,13 @@ const priority = ref('')
 const filtered = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Incident | Order>>(
-      `${active.value!.api}?status=${active.value!.status}&priority=${priority.value}&size=5`,
+      `${active.value!.api}?status=${active.value!.status}&priority=${priority.value}&size=4`,
       { signal },
     ),
   (r) => r.items.length === 0,
 )
 const activeRead = computed(() => (priority.value ? filtered : active.value?.read))
-const tasks = computed(() => activeRead.value?.data.value?.items.slice(0, 5) ?? [])
+const tasks = computed(() => activeRead.value?.data.value?.items.slice(0, 4) ?? [])
 const refreshing = ref(false),
   refreshError = ref('')
 let userSelected = false

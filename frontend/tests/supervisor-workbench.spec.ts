@@ -136,7 +136,7 @@ test('first screen bounds task and progress previews and distinguishes identical
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const state = await fixture(page)
-  await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(4)
   await expect(page.locator('.wb-progress-list > li')).toHaveCount(2)
   await expect(page.locator('.wb-task-list')).toContainText('INC-1')
   await expect(page.locator('.wb-task-list')).toContainText('门岗交换机 1')
@@ -173,7 +173,7 @@ test('overview and queue failures remain independent and a failed tab can be ret
   state.dispatchFailure = true
   await page.getByRole('button', { name: '刷新概览' }).click()
   await expect(page.locator('.wb-overview').getByRole('status')).toContainText('概览暂不可用')
-  await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(4)
   await page.getByRole('tab', { name: /待派工/ }).click()
   await expect(page.getByRole('tabpanel').getByRole('status')).toContainText('派工列表暂不可用')
   state.dispatchFailure = false
