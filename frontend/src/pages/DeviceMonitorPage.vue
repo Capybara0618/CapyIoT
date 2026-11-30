@@ -447,6 +447,7 @@ onBeforeUnmount(() => {
           :changed="changed"
           :heartbeat="heartbeat"
           :group-areas="!filters.areaId && !contextId"
+          :areas="areas.data.value ?? []"
           @select="selectDevice"
           @area="areaSelect"
         />

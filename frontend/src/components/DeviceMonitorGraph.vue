@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch, shallowRef } from 'vue'
+import { computed, watch, shallowRef, ref, onMounted, onBeforeUnmount } from 'vue'
 import {
   VueFlow,
   Background,
@@ -9,7 +9,7 @@ import {
   type Edge,
   type VueFlowInstance,
 } from '@xyflow/vue'
-import { label, type Device, type Relation } from '../video'
+import { label, type Device, type Relation, type Area } from '../video'
 import { monitorPositions } from '../deviceMonitor'
 import { Layers } from 'lucide-vue-next'
 import MonitorDeviceNode from './MonitorDeviceNode.vue'
@@ -22,10 +22,24 @@ const props = defineProps<{
   changed: string[]
   heartbeat: string[]
   groupAreas?: boolean
+  areas?: Area[]
 }>()
 defineEmits<{ select: [id: string]; area: [id: string] }>()
 const flow = shallowRef<VueFlowInstance>(),
   positions = shallowRef(new Map<string, { x: number; y: number }>())
+const root = ref<HTMLElement | null>(null)
+let observer: ResizeObserver | undefined
+let width = 0
+onMounted(() => {
+  observer = new ResizeObserver((entries) => {
+    const next = entries[0]?.contentRect.width ?? 0
+    if (width && Math.abs(next - width) > 20)
+      void flow.value?.fitView({ padding: '10%', maxZoom: 1 })
+    width = next
+  })
+  if (root.value) observer.observe(root.value)
+})
+onBeforeUnmount(() => observer?.disconnect())
 const relevant = computed(() => props.relations.filter((r) => r.relationType === props.kind))
 const fingerprint = computed(
   () =>
@@ -45,6 +59,7 @@ watch(
   fingerprint,
   () => {
     positions.value = monitorPositions(props.devices, relevant.value)
+    void flow.value?.fitView({ padding: '10%', maxZoom: 1 })
   },
   { immediate: true },
 )
@@ -58,6 +73,17 @@ const connected = computed(() => {
   return ids
 })
 const grouped = computed(() => !!props.groupAreas && props.devices.length > 16)
+function areaName(id: string, fallback: string) {
+  const names: string[] = [],
+    seen = new Set<string>()
+  let area = props.areas?.find((a) => a.areaId === id)
+  while (area && !seen.has(area.areaId)) {
+    seen.add(area.areaId)
+    names.unshift(area.name)
+    area = props.areas?.find((a) => a.areaId === area!.parentAreaId)
+  }
+  return names.length ? names.join(' / ') : fallback
+}
 const areaGroups = computed(() => {
   const result = new Map<string, Device[]>()
   for (const device of props.devices) {
@@ -70,7 +96,7 @@ const areaGroups = computed(() => {
     position: { x: (index % 3) * 235 + 30, y: Math.floor(index / 3) * 165 + 30 },
     data: {
       areaId: id,
-      name: devices[0]!.areaName,
+      name: areaName(id, devices[0]!.areaName),
       count: devices.length,
       offline: devices.filter((d) => d.connectivityStatus === 'OFFLINE').length,
     },
@@ -131,7 +157,7 @@ function locate() {
 defineExpose({ locate })
 </script>
 <template>
-  <div class="monitor-graph" aria-label="设备状态拓扑画布">
+  <div ref="root" class="monitor-graph" aria-label="设备状态拓扑画布">
     <VueFlow
       :nodes="nodes"
       :edges="edges"
