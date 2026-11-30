@@ -46,11 +46,19 @@ public class DeviceStateService {
             if(e.eventType().equals("HEARTBEAT")) {
                 var previous=DbTime.instant(state.get("last_heartbeat_received_at"));
                 if(previous==null||e.receivedAt().isAfter(previous)) {
-                    if(!state.get("connectivity_status").equals("ONLINE")){
+                    String connectivity=state.get("connectivity_status").toString();
+                    boolean canRestore=true;
+                    if(connectivity.equals("OFFLINE")) {
+                        var expired=store.db.queryForList("SELECT received_at FROM device_status_history WHERE device_id=? AND state_dimension='CONNECTIVITY' AND new_value='OFFLINE' ORDER BY history_id DESC LIMIT 1",e.deviceId());
+                        // An accepted Kafka backlog heartbeat is not evidence of receipt after the timeout.
+                        canRestore=expired.isEmpty()||e.receivedAt().isAfter(DbTime.instant(expired.getFirst().get("received_at")));
+                    }
+                    if(!connectivity.equals("ONLINE")&&canRestore){
                         version++;transition(e,"CONNECTIVITY",state.get("connectivity_status").toString(),"ONLINE",version);changed=true;
                         events.append("DeviceConnectionRestored",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.receivedAt()));
+                        connectivity="ONLINE";
                     }
-                    store.db.update("UPDATE device_runtime_state SET connectivity_status='ONLINE',last_heartbeat_received_at=?,heartbeat_generation=heartbeat_generation+1,session_epoch=?,version=?,updated_at=? WHERE device_id=?",ts(e.receivedAt()),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
+                    store.db.update("UPDATE device_runtime_state SET connectivity_status=?,last_heartbeat_received_at=?,heartbeat_generation=heartbeat_generation+1,session_epoch=?,version=?,updated_at=? WHERE device_id=?",connectivity,ts(e.receivedAt()),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
                 }
             } else {
                 var previous=DbTime.instant(state.get("last_business_data_received_at"));

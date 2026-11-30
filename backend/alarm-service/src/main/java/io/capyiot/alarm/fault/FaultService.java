@@ -731,7 +731,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                   : Instant.parse(event.path("occurredAt").asText());
           Instant occurred =
               body.has("occurredAt") ? Instant.parse(body.path("occurredAt").asText()) : received;
-          if (Set.of("DeviceConnectionLost", "DeviceConnectionRestored").contains(type)) {
+          boolean connectivityFact = Set.of("DeviceConnectionLost", "DeviceConnectionRestored").contains(type);
+          if (connectivityFact) {
             stream = "CONNECTIVITY";
             epoch = 0;
             sequence = body.path("stateVersion").asLong();
@@ -850,10 +851,12 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
           } else {
             var old = active.getFirst();
             anomalyId = old.get("anomaly_id").toString();
-            // A recovery from another stream must still be newer than the active fault evidence.
-            if (recovering && received.isBefore(DbTime.instant(old.get("last_observed_at"))))
+            // Connectivity is a single authoritative state-version stream. Receipt timestamps
+            // can go backwards when a pre-timeout heartbeat was processed after the sweep.
+            // Cross-stream resource recoveries retain both time/evidence guards below.
+            if (recovering && !connectivityFact && received.isBefore(DbTime.instant(old.get("last_observed_at"))))
               return false;
-            if (recovering) {
+            if (recovering && !connectivityFact) {
               var evidenceTimes =
                   store.db.queryForList(
                       "SELECT occurred_at FROM anomaly_evidence WHERE anomaly_id=? ORDER BY"
@@ -870,7 +873,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                 recovering ? "RECOVERED" : "ACTIVE",
                 recovering ? null : dedupe,
                 DbTime.sql(received),
-                recovering ? DbTime.sql(received) : null,
+                recovering ? DbTime.sql(connectivityFact && received.isBefore(DbTime.instant(old.get("last_observed_at"))) ? DbTime.instant(old.get("last_observed_at")) : received) : null,
                 anomalyId);
           }
           String evidence = UUID.randomUUID().toString();

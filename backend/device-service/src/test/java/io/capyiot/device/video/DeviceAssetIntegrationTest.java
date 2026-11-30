@@ -641,6 +641,22 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void backlogHeartbeatBeforeTimeoutCannotRestoreConnectivityButFreshHeartbeatCan() {
+    var d = activeDevice("IPC-BACKLOG");
+    String id = d.path("device").path("deviceId").asText();
+    var session = sessions.create(new DeviceSessions.SessionCommand(id, d.path("deviceSecret").asText(), "backlog"));
+    Instant at = Instant.now();
+    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",1,at,Map.of("bootId","backlog")),0,1);
+    states.expire(at.plusSeconds(46),45,120);
+    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",2,at.plusSeconds(10),Map.of("bootId","backlog")),0,2);
+    assertEquals("OFFLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",Integer.class));
+    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",3,at.plusSeconds(47),Map.of("bootId","backlog")),0,3);
+    assertEquals("ONLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertEquals(2,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",Integer.class));
+  }
+
+  @Test
   void committedDeviceFactSurvivesAConsumerExitBeforeOffsetCommit() throws Exception {
     try (var broker = new org.testcontainers.kafka.KafkaContainer("apache/kafka:4.1.1")) {
       broker.start();

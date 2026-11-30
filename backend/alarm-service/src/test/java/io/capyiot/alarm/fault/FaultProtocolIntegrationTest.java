@@ -736,6 +736,23 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void newerConnectivityVersionRecoversDespiteOlderReceiptTimeAndRejectsReorderedLoss() {
+    Instant timeout = Instant.now();
+    var lost = connection("ipc-1", "DeviceConnectionLost", 10);
+    ((com.fasterxml.jackson.databind.node.ObjectNode)lost.path("body")).put("receivedAt",timeout.toString());
+    faults.observation(lost);
+    var restored = connection("ipc-1", "DeviceConnectionRestored", 11);
+    ((com.fasterxml.jackson.databind.node.ObjectNode)restored.path("body")).put("receivedAt",timeout.minusSeconds(30).toString());
+    faults.observation(restored);
+    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
+    assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM anomaly WHERE recovered_at<last_observed_at",Integer.class));
+    faults.observation(connection("ipc-1","DeviceConnectionLost",9));
+    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
+    faults.observation(connection("ipc-1","DeviceConnectionLost",12));
+    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE'",Integer.class));
+  }
+
+  @Test
   void statusRulesRetainDistinctVideoRecordingLinkAndPoeFacts() {
     for (String type : List.of("VIDEO_SIGNAL", "RECORDING_STATUS", "LINK_STATUS", "POE_STATUS")) {
       String id =
