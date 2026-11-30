@@ -137,7 +137,7 @@ test('first screen bounds task and progress previews and distinguishes identical
   await page.setViewportSize({ width: 1440, height: 900 })
   const state = await fixture(page)
   await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
-  await expect(page.locator('.wb-progress-list > li')).toHaveCount(3)
+  await expect(page.locator('.wb-progress-list > li')).toHaveCount(2)
   await expect(page.locator('.wb-task-list')).toContainText('INC-1')
   await expect(page.locator('.wb-task-list')).toContainText('门岗交换机 1')
   await expect(page.locator('.wb-task-list')).toContainText('入口门岗')
@@ -172,14 +172,14 @@ test('overview and queue failures remain independent and a failed tab can be ret
   state.overviewFailure = true
   state.dispatchFailure = true
   await page.getByRole('button', { name: '刷新概览' }).click()
-  await expect(page.getByText('概览暂不可用', { exact: true })).toBeVisible()
+  await expect(page.locator('.wb-overview').getByRole('status')).toContainText('概览暂不可用')
   await expect(page.locator('.wb-task-list > li')).toHaveCount(5)
   await page.getByRole('tab', { name: /待派工/ }).click()
-  await expect(page.getByText('派工列表暂不可用', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tabpanel').getByRole('status')).toContainText('派工列表暂不可用')
   state.dispatchFailure = false
   await page.getByRole('tabpanel').getByRole('button', { name: '刷新', exact: true }).click()
   await expect(page.getByRole('tabpanel')).toContainText('入口摄像机')
-  await expect(page.getByText('派工列表暂不可用', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('tabpanel')).not.toContainText('派工列表暂不可用')
 })
 
 test('empty queues collapse into one neutral state and observer roles have no dispatch or creation actions', async ({
@@ -229,7 +229,9 @@ test('late priority results cannot replace the newly selected task group', async
 test('the workbench creation shortcut opens an unsubmitted work order form', async ({ page }) => {
   const state = await fixture(page)
   await page.getByRole('link', { name: '创建维修工单', exact: true }).click()
-  await expect(page).toHaveURL(/\/workorders\?create=true$/)
+  await expect(page).toHaveURL(
+    (url) => url.pathname === '/workorders' && url.searchParams.get('create') === 'true',
+  )
   await expect(page.getByRole('dialog', { name: '创建维修工单', exact: true })).toBeVisible()
   expect(state.writes).toEqual([])
 })

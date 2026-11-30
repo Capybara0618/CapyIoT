@@ -31,7 +31,7 @@ function queue<T>(path: string) {
 }
 const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=5')
 const dispatch = queue<Order>('/workorders?status=OPEN&size=5')
-const acceptance = queue<Order>('/workorders?status=VERIFYING&size=3')
+const acceptance = queue<Order>('/workorders?status=VERIFYING&size=2')
 const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=5')
 const groups = [
   {
@@ -357,7 +357,7 @@ onMounted(() => void refresh(true))
           />
           <p v-else class="wb-progress-empty"><Check :size="16" />暂无待验收工单</p>
           <ul v-if="acceptance.data.value?.items.length" class="wb-progress-list">
-            <li v-for="order in acceptance.data.value.items.slice(0, 3)" :key="order.workOrderId">
+            <li v-for="order in acceptance.data.value.items.slice(0, 2)" :key="order.workOrderId">
               <RouterLink
                 :to="'/workorders?status=VERIFYING&id=' + encodeURIComponent(order.workOrderId)"
                 ><span>{{ order.title }}</span
@@ -366,7 +366,7 @@ onMounted(() => void refresh(true))
             </li>
           </ul>
           <RouterLink
-            v-if="(acceptance.data.value?.total ?? 0) > 3"
+            v-if="(acceptance.data.value?.total ?? 0) > 2"
             class="wb-all"
             to="/workorders?status=VERIFYING"
             >查看全部待验收工单<ArrowUpRight :size="14"
