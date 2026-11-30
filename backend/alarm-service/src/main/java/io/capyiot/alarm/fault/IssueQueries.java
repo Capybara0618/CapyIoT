@@ -73,6 +73,11 @@ final class IssueQueries {
   Map<String,Object> detail(AuthorizationContext actor,String key){
     var p=key.split(":",2);if(p.length!=2||!Set.of("anomaly","incident").contains(p[0]))throw ApiProblem.invalid("异常来源无效");
     var detail=p[0].equals("incident")?faults.detail(actor,p[1]):faults.anomalyDetail(actor,p[1]);
-    var row=new LinkedHashMap<String,Object>();row.put("issueKey",key);row.put("sourceType",p[0]);row.put("sourceId",p[1]);row.put("detail",detail);return row;
+    var row=new LinkedHashMap<String,Object>();row.put("issueKey",key);row.put("sourceType",p[0]);row.put("sourceId",p[1]);row.put("detail",detail);
+    String status=detail.get("status").toString();row.put("nativeStatus",status);row.put("version",detail.get("version"));row.put("title",p[0].equals("incident")?detail.get("title"):detail.get("anomalyType"));row.put("priority",p[0].equals("incident")?detail.get("priority"):"FAULT".equals(detail.get("severity"))?"P1":"P2");
+    row.put("openedAt",p[0].equals("incident")?detail.get("openedAt"):detail.get("firstObservedAt"));
+    row.put("stage",Set.of("CLOSED","REJECTED","NO_DISPATCH","RECOVERED","DISMISSED").contains(status)?"ENDED":status.equals("PROCESSING")?"IN_PROGRESS":status.equals("PENDING_CLOSE")?"WAITING_CONFIRM":"TODO");
+    enrich(actor,List.of(row));
+    row.put("handlingHistory",store.db.queryForList("SELECT event_type,payload_json,created_at FROM outbox_event WHERE aggregate_id=? AND event_type IN ('IncidentCreated','IncidentReviewed','IssueNoDispatch','IssueReopened','IncidentClosed','IncidentPriorityChanged','IncidentRootCauseChanged') ORDER BY id DESC LIMIT 100",p[1]).stream().map(r->{var event=new LinkedHashMap<String,Object>();event.put("type",r.get("event_type"));event.put("at",Views.row(r).get("createdAt"));try{var payload=new com.fasterxml.jackson.databind.ObjectMapper().readTree(r.get("payload_json").toString());event.put("reason",payload.path("body").path("reason").asText());event.put("by",payload.path("actor").path("displayName").asText("系统"));}catch(com.fasterxml.jackson.core.JsonProcessingException invalid){throw new IllegalStateException("Invalid history",invalid);}return event;}).toList());return row;
   }
 }

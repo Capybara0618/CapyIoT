@@ -34,11 +34,11 @@ const reason = ref(''),
   busy = ref(false),
   error = ref('')
 const names: Record<string, string> = {
-  STATE: '故障状态与门禁',
-  ANOMALIES: '活动异常',
-  RESERVATIONS: '待核对建单操作',
-  WORKORDERS: '关联工单与操作终态',
-  OBSERVATIONS: '权威观测覆盖',
+  STATE: '处理记录是否允许结束',
+  ANOMALIES: '设备异常是否已恢复',
+  RESERVATIONS: '派修操作是否已核对',
+  WORKORDERS: '维修与验收是否已完成',
+  OBSERVATIONS: '恢复状态是否已持续确认',
 }
 watch(
   [reason, disposition],
@@ -73,14 +73,11 @@ onMounted(() => void read.refresh())
 </script>
 <template>
   <section class="closure-check">
-    <h3>核查并关闭故障</h3>
-    <p class="video-notice">
-      验收通过不代表故障满足关闭条件。核查是只读快照，实际提交仍由服务端重新校验。
-    </p>
+    <h3>确认处理结果</h3>
     <ReadState :status="read.status.value" :error="read.error.value" @retry="read.refresh()" />
-    <p v-if="read.data.value" class="video-muted">
-      本次权威核查：{{ new Date(read.data.value.checkedAt).toLocaleString() }}
-    </p>
+    <p v-if="read.data.value?.eligible" class="video-notice">设备与维修记录已满足结束条件，请填写处理结果。</p>
+    <ul v-else-if="read.data.value" class="issue-closure-blockers"><li v-for="c in read.data.value.checks.filter(c=>c.status!=='PASS')" :key="c.code">{{names[c.code]??'处理条件'}}{{c.status==='UNKNOWN'?'：暂时无法核实':'：尚未满足'}}</li></ul>
+    <details><summary>查看核查详情</summary>
     <table class="video-table">
       <thead>
         <tr>
@@ -101,16 +98,17 @@ onMounted(() => void read.refresh())
         </tr>
       </tbody>
     </table>
+    </details>
     <button type="button" :disabled="read.loading.value" @click="read.refresh()">重新核查</button>
     <p v-if="read.data.value && !read.data.value.eligible">
-      当前不能关闭，请处理活动异常、未完成工单或待核对操作；服务暂不可用时应等待核查。
+      完成以上事项后可重新核查。
     </p>
     <form class="video-form" @submit.prevent="close">
       <label>处置结果<input v-model="disposition" required maxlength="64" /></label
-      ><label>关闭依据<textarea v-model="reason" required maxlength="1000"></textarea></label>
+      ><label>确认依据<textarea v-model="reason" required maxlength="1000"></textarea></label>
       <p v-if="error" class="video-error" role="alert">{{ error }}</p>
       <button class="primary" :disabled="busy || read.loading.value || !read.data.value?.eligible">
-        {{ busy ? '正在权威核查并提交' : '确认关闭故障' }}
+        {{ busy ? '正在核查并提交' : '确认结束处理' }}
       </button>
     </form>
   </section>

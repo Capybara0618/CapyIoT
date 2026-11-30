@@ -111,7 +111,19 @@ export interface Incident {
   workOrdersAvailability?: 'AVAILABLE' | 'INCOMPLETE' | 'UNAVAILABLE'
   workOrdersCheckedAt?: string
   pendingWorkOrderOperations?: string[]
+  noDispatchReason?: string
+  noDispatchAt?: string
 }
+export interface IssueDevice { deviceId: string; name: string; assetCode: string; areaId: string | null; areaPath: string | null; connectivityStatus: string; healthStatus: string }
+export interface Issue {
+  issueKey: string; sourceType: 'anomaly' | 'incident'; sourceId: string; title: string; priority: string; nativeStatus: string;
+  stage: 'TODO' | 'IN_PROGRESS' | 'WAITING_CONFIRM' | 'ENDED'; version: number; openedAt: string;
+  devices: IssueDevice[]; affectedCount: number; currentCondition: 'HEALTHY' | 'ABNORMAL' | 'UNKNOWN'; conditionAvailability: string;
+  workOrdersAvailability: string; workOrderProgress: { total: number; active: number; verifying: number; pending: number } | null; nextAction: string;
+  detail?: Incident & Anomaly; handlingHistory?: { type: string; at: string; reason: string; by: string }[]
+}
+export const issueStages: Record<string,string> = { ACTIVE: '全部待办', TODO: '待处理', IN_PROGRESS: '处理中', WAITING_CONFIRM: '待确认', ENDED: '已结束' }
+export const issueConditions: Record<string,string> = { HEALTHY: '设备已恢复', ABNORMAL: '异常持续', UNKNOWN: '状态待核实' }
 export interface DeviceItem {
   deviceId: string
   deviceRole: string
