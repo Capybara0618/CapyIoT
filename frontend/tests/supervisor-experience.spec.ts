@@ -17,6 +17,60 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/dashboard$/)
 }
 
+test('initial loading uses a skeleton and refresh keeps the same visible records without status copy', async ({
+  page,
+}) => {
+  await login(page)
+  const pending: (() => void)[] = []
+  await page.route('**/api/v1/devices?*', async (route) => {
+    await new Promise<void>((resolve) => pending.push(resolve))
+    await route.continue()
+  })
+  await page.goto('/devices')
+  await expect(page.locator('.read-skeleton')).toBeVisible()
+  await expect(page.locator('.asset-table')).toBeHidden()
+  await expect(page.locator('.breadcrumb, .read-time')).toHaveCount(0)
+  pending.shift()!()
+  const first = page.locator('.asset-table tbody tr').first()
+  await expect(first).toBeVisible()
+  const before = await first.innerText()
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.read-refresh-slot.active')).toBeVisible()
+  await expect(first).toBeVisible()
+  expect(await first.innerText()).toBe(before)
+  await expect(page.locator('.read-skeleton')).toHaveCount(0)
+  pending.shift()!()
+  await expect(page.locator('.read-refresh-slot.active')).toHaveCount(0)
+})
+
+test('query changes preserve the active creation form and reduced motion disables page transitions', async ({
+  page,
+}) => {
+  await login(page)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/devices')
+  await page.getByRole('button', { name: '登记设备', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('资产编号', { exact: true }).fill('UNSAVED-LOADING-REVIEW')
+  await page.evaluate(async () => {
+    const app = document.querySelector('#app') as HTMLElement & {
+      __vue_app__?: {
+        config: { globalProperties: { $router: { replace: (value: string) => Promise<unknown> } } }
+      }
+    }
+    await app.__vue_app__!.config.globalProperties.$router.replace('/devices?page=2')
+  })
+  await expect(dialog.getByLabel('资产编号', { exact: true })).toHaveValue('UNSAVED-LOADING-REVIEW')
+  const motion = await page
+    .locator('.asset-page')
+    .evaluate((el) => ({
+      transition: getComputedStyle(el).transitionDuration,
+      animation: getComputedStyle(el).animationName,
+    }))
+  expect(motion.transition).toBe('0s')
+  expect(motion.animation).toBe('none')
+})
+
 test('mobile navigation keeps full content width and returns keyboard focus after closing', async ({
   page,
 }) => {
