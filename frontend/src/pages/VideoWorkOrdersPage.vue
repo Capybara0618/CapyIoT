@@ -34,6 +34,7 @@ const route = useRoute(),
 const rows = ref<Page<Order>>({ items: [], total: 0, page: 1, size: 20 }),
   selected = ref<Order | null>(null)
 const creating = ref(false)
+const createDirty=ref(false),createBusy=ref(false)
 const people = ref<{ userId: string; displayName: string; roleCode: string }[]>([])
 const url = usePageQuery(),
   assignOpen = ref(false),
@@ -223,7 +224,7 @@ onMounted(() =>
     if (
       canCreate.value &&
       !uncertainWorkOrder.value &&
-      (route.query.incidentId || route.query.create === 'true')
+      (route.query.incidentId || route.query.issueKey || route.query.create === 'true')
     )
       creating.value = true
     if (route.query.id) await open(String(route.query.id))
@@ -646,9 +647,12 @@ onMounted(() =>
         <button :disabled="busy || !!uncertainWorkOrder">确认操作</button>
       </form></DetailDrawer
     >
-    <DetailDrawer v-if="creating" title="创建维修工单" wide :dirty="true" @close="creating = false"
+    <DetailDrawer v-if="creating" title="安排维修" wide :dirty="createDirty" :busy="createBusy" @close="creating = false"
       ><WorkOrderCreate
         :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined"
+        :issue-key="route.query.issueKey ? String(route.query.issueKey) : undefined"
+        @dirty-change="createDirty=$event"
+        @busy-change="createBusy=$event"
         @pending="creating = false"
         @created="
           async (id) => {

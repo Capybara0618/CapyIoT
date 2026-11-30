@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { X, Cctv, Network, Database, ArrowUpRight, Clock3 } from 'lucide-vue-next'
-import { allowed, label, type Device, type Incident, type Page } from '../video'
+import { allowed, label, issueStages, type Device, type Issue, type Page } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 import { formatTime } from '../domain'
@@ -23,8 +23,8 @@ const read = useScopedRead(async (signal) => {
 })
 const faults = useScopedRead(
   (signal) =>
-    scopedSnapshot<Page<Incident>>(
-      '/incidents?deviceId=' + encodeURIComponent(props.deviceId) + '&size=3',
+    scopedSnapshot<Page<Issue>>(
+      '/issues?stage=ACTIVE&deviceId=' + encodeURIComponent(props.deviceId) + '&size=3',
       { signal },
     ),
   (r) => !r.items.length,
@@ -117,22 +117,22 @@ watch(
         </button>
       </template>
       <section v-if="canIncidents" class="monitor-faults">
-        <h3>关联故障</h3>
+        <h3>异常处理</h3>
         <ReadState
           :status="faults.status.value"
           :error="faults.error.value"
           @retry="faults.refresh()"
         /><RouterLink
           v-for="incident in faults.data.value?.items"
-          :key="incident.incidentId"
-          :to="'/alarms?id=' + encodeURIComponent(incident.incidentId)"
+          :key="incident.issueKey"
+          :to="'/alarms?issueKey=' + encodeURIComponent(incident.issueKey)"
           class="monitor-fault-link"
           ><span>{{ incident.title }}</span
-          ><ValueBadge :value="incident.status" /></RouterLink
+          ><span>{{issueStages[incident.stage]}}</span></RouterLink
         ><RouterLink
           v-if="(faults.data.value?.total ?? 0) > 3"
           :to="'/alarms?deviceId=' + encodeURIComponent(deviceId)"
-          >查看全部故障</RouterLink
+          >查看全部异常</RouterLink
         >
       </section>
       <div class="monitor-inspector-actions">

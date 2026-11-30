@@ -260,7 +260,7 @@ export async function command<T>(path: string, body: unknown, method = 'POST'): 
   const content = JSON.stringify(body),
     signature = method + path + content
   if (
-    path.startsWith('/workorders') &&
+    path.startsWith('/workorder') &&
     uncertainWorkOrder.value &&
     signature !==
       uncertainWorkOrder.value.method +
@@ -278,7 +278,7 @@ export async function command<T>(path: string, body: unknown, method = 'POST'): 
     })
     if (generation !== sessionGeneration) throw new DOMException('会话已变化', 'AbortError')
     pending.delete(signature)
-    if (path.startsWith('/workorders')) uncertainWorkOrder.value = null
+    if (path.startsWith('/workorder')) uncertainWorkOrder.value = null
     return result
   } catch (error) {
     if (generation !== sessionGeneration) throw error
@@ -287,13 +287,13 @@ export async function command<T>(path: string, body: unknown, method = 'POST'): 
       error instanceof ApiError &&
       error.status >= 400 &&
       error.status < 500 &&
-      (!path.startsWith('/workorders') ||
+      (!path.startsWith('/workorder') ||
         !unresolved ||
         error.code === 'WORKORDER_OPERATION_ABORTED')
     ) {
       pending.delete(signature)
-      if (path.startsWith('/workorders')) uncertainWorkOrder.value = null
-    } else if (path.startsWith('/workorders')) {
+      if (path.startsWith('/workorder')) uncertainWorkOrder.value = null
+    } else if (path.startsWith('/workorder')) {
       const id =
         (error instanceof ApiError ? error.details.operationId : undefined) ??
         unresolved?.operationId

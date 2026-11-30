@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowUpRight, ClipboardList, Check, ShieldCheck, Server, RefreshCw } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
 import WorkbenchTaskContext from '../components/WorkbenchTaskContext.vue'
-import { allowed, loadMe, me, type Incident, type Order, type Page } from '../video'
+import { allowed, loadMe, me, type Issue, type Order, type Page } from '../video'
 import { formatTime } from '../domain'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -29,21 +29,21 @@ function queue<T>(path: string) {
     (r) => r.items.length === 0,
   )
 }
-const review = queue<Incident>('/incidents?status=PENDING_REVIEW&size=4')
+const review = queue<Issue>('/issues?stage=TODO&size=4')
 const dispatch = queue<Order>('/workorders?status=OPEN&size=4')
 const acceptance = queue<Order>('/workorders?status=VERIFYING&size=2')
-const closure = queue<Incident>('/incidents?status=PENDING_CLOSE&size=4')
+const closure = queue<Issue>('/issues?stage=WAITING_CONFIRM&size=4')
 const groups = [
   {
-    title: '待研判故障',
+    title: '待处理异常',
     status: 'PENDING_REVIEW',
     read: review,
     permission: 'incident.read',
     actionPermission: 'incident.review',
     path: '/alarms',
-    api: '/incidents',
-    action: '查看并研判',
-    order: '最新登记',
+    api: '/issues',
+    action: '查看并处理',
+    order: '优先级与等待时间',
   },
   {
     title: '待派工',
@@ -57,15 +57,15 @@ const groups = [
     order: '最近更新',
   },
   {
-    title: '待核查关闭',
+    title: '待确认结果',
     status: 'PENDING_CLOSE',
     read: closure,
     permission: 'incident.read',
     actionPermission: 'incident.close',
     path: '/alarms',
-    api: '/incidents',
-    action: '核查关闭条件',
-    order: '最新登记',
+    api: '/issues',
+    action: '确认处理结果',
+    order: '优先级与等待时间',
   },
 ]
 const visibleGroups = computed(() =>
@@ -78,8 +78,8 @@ const active = computed(
 const priority = ref('')
 const filtered = useScopedRead(
   (signal) =>
-    scopedSnapshot<Page<Incident | Order>>(
-      `${active.value!.api}?status=${active.value!.status}&priority=${priority.value}&size=4`,
+    scopedSnapshot<Page<Issue | Order>>(
+      `${active.value!.api}?${active.value!.api==='/issues'?'stage='+ (active.value!.status==='PENDING_CLOSE'?'WAITING_CONFIRM':'TODO'):'status='+active.value!.status}&priority=${priority.value}&size=4`,
       { signal },
     ),
   (r) => r.items.length === 0,
@@ -89,11 +89,11 @@ const tasks = computed(() => activeRead.value?.data.value?.items.slice(0, 4) ?? 
 const refreshing = ref(false),
   refreshError = ref('')
 let userSelected = false
-const recordId = (item: Incident | Order) =>
-  'workOrderId' in item ? item.workOrderId : item.incidentId
-const recordNo = (item: Incident | Order) =>
-  'workOrderId' in item ? item.workOrderNo : item.incidentNo
-const recordTime = (item: Incident | Order) =>
+const recordId = (item: Issue | Order) =>
+  'workOrderId' in item ? item.workOrderId : item.issueKey
+const recordNo = (item: Issue | Order) =>
+  'workOrderId' in item ? item.workOrderNo : ''
+const recordTime = (item: Issue | Order) =>
   'workOrderId' in item ? item.createdAt : item.openedAt
 function shortTime(value: string) {
   const date = new Date(value)
@@ -107,8 +107,9 @@ function shortTime(value: string) {
       }).format(date)
     : '时间待核对'
 }
-function taskPath(item?: Incident | Order) {
+function taskPath(item?: Issue | Order) {
   const group = active.value!
+  if(group.api==='/issues')return '/alarms?stage='+(group.status==='PENDING_CLOSE'?'WAITING_CONFIRM':'TODO')+(priority.value?'&priority='+priority.value:'')+(item?'&issueKey='+encodeURIComponent(recordId(item)):'')
   return `${group.path}?status=${group.status}${priority.value ? '&priority=' + priority.value : ''}${item ? '&id=' + encodeURIComponent(recordId(item)) : ''}`
 }
 function selectGroup(status: string) {
@@ -156,12 +157,17 @@ async function refresh(initial = false) {
     refreshError.value = error instanceof Error ? error.message : '暂时无法刷新'
   } finally {
     refreshing.value = false
+    schedule()
   }
 }
 function retryActive() {
   void activeRead.value?.refresh()
 }
-onMounted(() => void refresh(true))
+let refreshTimer: ReturnType<typeof setTimeout>|undefined
+function schedule(){clearTimeout(refreshTimer);if(!document.hidden)refreshTimer=setTimeout(()=>void refresh(),15000)}
+function visibility(){if(document.hidden)clearTimeout(refreshTimer);else void refresh()}
+onMounted(()=>{document.addEventListener('visibilitychange',visibility);void refresh(true)})
+onBeforeUnmount(()=>{clearTimeout(refreshTimer);document.removeEventListener('visibilitychange',visibility)})
 </script>
 
 <template>

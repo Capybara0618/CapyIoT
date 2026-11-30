@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { me, type Device, type Incident, type Order } from '../video'
+import { me, type Device, type Incident, type Order, type Issue, issueConditions } from '../video'
 import { useScopedRead } from '../composables/useScopedRead'
 import { scopedSnapshot } from '../scopedReads'
-const props = defineProps<{ item: Incident | Order }>()
+const props = defineProps<{ item: Incident | Order | Issue }>()
 const candidateId = computed(() =>
-  'workOrderId' in props.item ? null : props.item.candidateRootDeviceId,
+  'candidateRootDeviceId' in props.item ? props.item.candidateRootDeviceId : null,
 )
 const device = useScopedRead((signal) =>
   scopedSnapshot<Device>('/devices/' + encodeURIComponent(candidateId.value!), { signal }),
@@ -26,7 +26,8 @@ const mainDevice = computed(() =>
 )
 </script>
 <template>
-  <div v-if="candidateId" class="wb-task-context" title="候选设备尚不代表已确认故障根因">
+  <div v-if="'issueKey' in item" class="wb-task-context"><span>{{[...new Set(item.devices.map(d=>d.areaPath||'位置待补充'))].join('、')}}</span><span>{{item.affectedCount}} 台 · {{issueConditions[item.currentCondition]}}</span></div>
+  <div v-else-if="candidateId" class="wb-task-context" title="候选设备尚不代表已确认故障根因">
     <span>候选设备</span
     ><span
       v-if="device.loading.value"
