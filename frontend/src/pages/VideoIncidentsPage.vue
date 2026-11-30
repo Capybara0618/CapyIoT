@@ -7,6 +7,8 @@ import DetailDrawer from '../components/DetailDrawer.vue'
 import DevicePicker from '../components/DevicePicker.vue'
 import IncidentClosurePanel from '../components/IncidentClosurePanel.vue'
 import IncidentDetailContent from '../components/IncidentDetailContent.vue'
+import DeviceReference from '../components/DeviceReference.vue'
+import IncidentEvidenceGroups from '../components/IncidentEvidenceGroups.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import {
   allowed,
@@ -621,21 +623,16 @@ onMounted(
         anomaly = null
         if (action === 'dismiss') action = ''
       "
-      ><p>
-        {{ label(anomaly.anomalyType) }} · {{ anomaly.deviceId }} · {{ label(anomaly.status) }}
-      </p>
-      <div v-for="e in anomaly.evidenceReferences" :key="e.evidenceId">
-        <p>{{ evidenceText(e.summaryJson) }}</p>
-        <small
-          >发生：{{ formatTime(e.occurredAt ?? null) }} · 接收：{{
-            formatTime(e.receivedAt)
-          }}</small
-        >
-        <details>
-          <summary>原始证据与定位信息</summary>
-          <pre>{{ JSON.stringify(evidencePayload(e.summaryJson), null, 2) }}</pre>
-        </details>
+    >
+      <div class="incident-status">
+        <strong>{{ label(anomaly.anomalyType) }}</strong
+        ><ValueBadge :value="anomaly.status" />
       </div>
+      <p><DeviceReference :device-id="anomaly.deviceId" /></p>
+      <IncidentEvidenceGroups
+        :evidence="anomaly.evidenceReferences ?? []"
+        :links="[{ anomalyId: anomaly.anomalyId, deviceId: anomaly.deviceId }]"
+      />
       <button v-if="canDismiss && anomaly.status === 'ACTIVE'" @click="chooseAction('dismiss')">
         排除异常
       </button>

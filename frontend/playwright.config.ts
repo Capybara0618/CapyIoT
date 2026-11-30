@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch:
     process.env.CAPYIOT_LEGACY_TESTS === 'true'
       ? /.*\.spec\.ts/
-      : /(supervisor-workflow|supervisor-experience|supervisor-workbench|video-platform|microservices-feedback|observability|agent-draft|agent-chat(?:-live)?)\.spec\.ts/,
+      : /(supervisor-workflow|supervisor-experience|supervisor-workbench|incident-detail|video-platform|microservices-feedback|observability|agent-draft|agent-chat(?:-live)?)\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
