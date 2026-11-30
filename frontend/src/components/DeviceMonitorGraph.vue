@@ -121,7 +121,7 @@ const nodes = computed<Node[]>(() =>
           style: {
             width: section.width + 'px',
             height: section.height + 'px',
-            pointerEvents: 'none',
+            pointerEvents: 'none' as const,
           },
           zIndex: -1,
           selectable: false,
