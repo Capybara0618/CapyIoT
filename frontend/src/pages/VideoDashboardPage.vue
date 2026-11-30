@@ -138,7 +138,9 @@ onMounted(() => void refresh().catch(() => {}))
           <div class="panel-heading">
             <h2>
               <component :is="group.icon" :size="18" />{{ group.title
-              }}<span class="queue-count">{{ group.read.data.value?.total ?? '—' }}</span>
+              }}<span class="queue-count" aria-hidden="true">{{
+                group.read.data.value?.total ?? '—'
+              }}</span>
             </h2>
             <button class="link" @click="group.read.refresh()">更新此区域</button>
           </div>
