@@ -261,7 +261,7 @@ onMounted(() =>
       <div v-if="!visibleGraph?.nodes.length" class="topology-placeholder">
         <span class="section-eyebrow">设备关系工作区</span>
         <h2>从一台设备开始查看连接</h2>
-        <p>选择中心设备，查看网络、PoE供电和录像关系。关系线索不代表已确认根因。</p>
+        <p>在上方指定设备后，可查看网络、PoE供电和录像关系。关系线索不代表已确认根因。</p>
       </div>
       <VideoTopologyGraph
         v-if="visibleGraph?.nodes.length"
