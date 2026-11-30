@@ -159,11 +159,18 @@ async function fixture(page: Page, readonly = false) {
           data: {
             nodes,
             relations,
-            total: keyword || area || type || status ? nodes.length : 124,
+            total:
+              url.searchParams.has('overview') || keyword || area || type || status
+                ? nodes.length
+                : 124,
             page: pageNo,
             size: Number(url.searchParams.get('size') ?? 40),
             asOf: new Date().toISOString(),
-            relationCoverage: url.searchParams.has('deviceId') ? 'CONTEXT' : 'PAGE_ONLY',
+            relationCoverage: url.searchParams.has('overview')
+              ? 'OVERVIEW'
+              : url.searchParams.has('deviceId')
+                ? 'CONTEXT'
+                : 'PAGE_ONLY',
             relationsTruncated: false,
           },
         },
@@ -232,11 +239,13 @@ test('area, server-side search, pagination and list selection use the same scope
     .getByRole('navigation', { name: '楼栋楼层与区域' })
     .getByRole('button', { name: '全部授权区域' })
     .click()
+  await page.getByRole('button', { name: '列表', exact: true }).click()
   await page
     .getByRole('navigation', { name: '设备监控分页' })
     .getByRole('button', { name: '下一页', exact: true })
     .click()
-  await expect(page.locator('.monitor-node')).toContainText('第101台摄像机')
+  await expect(page.locator('.monitor-list')).toContainText('第101台摄像机')
+  await page.getByRole('button', { name: '拓扑', exact: true }).click()
   await page.getByLabel('搜索设备', { exact: true }).fill('101')
   await page.getByRole('button', { name: '查询设备' }).click()
   await expect(page.locator('.monitor-node')).toHaveCount(1)
@@ -385,13 +394,16 @@ test('layout terminates on cyclic relations and preserves all nodes; state diff 
   expect(result.changes).toEqual([])
 })
 
-test('large park views collapse page devices into regions and expanding a region preserves every node', async ({
+test('park overview shows every device by default and optional region folding preserves every node', async ({
   page,
 }) => {
   const state = await fixture(page)
   for (let i = 0; i < 20; i++)
     state.nodes.push(device('many-' + i, '区域设备 ' + i, 'IPC', 'AREA-1'))
   await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.monitor-node')).toHaveCount(24)
+  await expect(page.locator('.monitor-area-node')).toHaveCount(0)
+  await page.getByRole('checkbox', { name: '区域折叠' }).check()
   await expect(page.locator('.monitor-area-node')).toHaveCount(2)
   await expect(page.locator('.monitor-node')).toHaveCount(0)
   await page.locator('.monitor-area-node').filter({ hasText: '入口区域' }).click()
@@ -433,4 +445,64 @@ test('opening the desktop inspector keeps the graph in view and lays out fields 
     .toBe(true)
   const icon = await page.locator('.vue-flow__controls-zoomin svg').boundingBox()
   expect(icon!.width).toBeGreaterThan(10)
+})
+
+test('healthy nodes and registered healthy links run continuously, faults and stale data never run', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(4)
+  await expect(page.locator('.monitor-relation-flow')).toHaveCount(1)
+  const healthy = page.locator('.monitor-node').filter({ hasText: '入口摄像机' })
+  expect(
+    await healthy.evaluate((el) => getComputedStyle(el).getPropertyValue('--node-color').trim()),
+  ).toBe('#379661')
+  state.nodes[1]!.healthStatus = 'FAULT'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(healthy).toHaveClass(/tone-fault/)
+  await expect(healthy).not.toHaveClass(/node-running/)
+  await expect(page.locator('.monitor-relation-flow')).toHaveCount(0)
+  expect(
+    await healthy.evaluate((el) => getComputedStyle(el).getPropertyValue('--node-color').trim()),
+  ).toBe('#ce5656')
+  state.nodes[0]!.healthAvailability = 'UNAVAILABLE'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.monitor-node.tone-unknown')).toContainText('入口交换机')
+  await page.getByRole('switch', { name: '自动更新设备状态' }).click()
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
+
+test('visual motion respects user preference, hidden tabs and failed synchronization', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await page.getByRole('button', { name: '状态动效 开', exact: true }).click()
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(0)
+  await page.getByRole('button', { name: '状态动效 关', exact: true }).click()
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(4)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const beacon = page.locator('.monitor-node-beacon').first()
+  expect(await beacon.evaluate((el) => getComputedStyle(el, '::after').animationName)).toBe('none')
+  expect(
+    await page
+      .locator('.monitor-relation-flow')
+      .evaluate((el) => getComputedStyle(el).animationName),
+  ).toBe('none')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(0)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(4)
+  state.fail = true
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByText('监控源暂不可用')).toBeVisible()
+  await expect(page.locator('.monitor-node.node-running')).toHaveCount(0)
+  await expect(page.locator('.monitor-relation-flow')).toHaveCount(0)
 })

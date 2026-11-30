@@ -224,6 +224,7 @@ function changeKind(value: string) {
   void syncQuery()
 }
 async function areaSelect(id: string) {
+  collapseAreas.value = false
   filters.areaId = id
   await search()
 }

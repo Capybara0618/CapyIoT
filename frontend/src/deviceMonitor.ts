@@ -134,7 +134,7 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
       height = Math.ceil(unlinked.length / 6) * 120 + 70
     sections.push({
       id: 'unlinked',
-      label: '本范围未登记该类关系 · ' + unlinked.length + ' 台',
+      label: '本图未展示关联 · ' + unlinked.length + ' 台',
       x: 28,
       y: top,
       width,
