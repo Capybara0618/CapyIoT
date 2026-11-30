@@ -22,6 +22,9 @@ final class VideoDeviceSimulator {
 
     private static final class Device {
         final String id, type, code, secret, pointId, upstreamId;
+        final List<String> ports = new ArrayList<>();
+        final Set<String> poePorts = new HashSet<>();
+        final Map<Integer, String> channels = new LinkedHashMap<>();
         final String sessionId = UUID.randomUUID().toString();
         final String bootId = UUID.randomUUID().toString();
         final Instant bootedAt = Instant.now();
@@ -37,6 +40,20 @@ final class VideoDeviceSimulator {
             id = c.path("deviceId").asText(); type = c.path("deviceType").asText();
             code = c.path("assetCode").asText(); secret = c.path("deviceSecret").asText();
             pointId = c.path("monitoringPointId").asText(); upstreamId = c.path("upstreamDeviceId").asText();
+            if (c.has("switchPorts")) c.path("switchPorts").forEach(p -> ports.add(p.asText()));
+            else ports.add("1");
+            if (ports.isEmpty() || ports.size() > 48 || ports.stream().anyMatch(p -> !p.matches("[1-9][0-9]?"))
+                    || new HashSet<>(ports).size() != ports.size()) throw new IllegalArgumentException("Invalid switch ports");
+            if (c.has("poePorts")) c.path("poePorts").forEach(p -> poePorts.add(p.asText()));
+            else poePorts.addAll(ports);
+            if (!ports.containsAll(poePorts)) throw new IllegalArgumentException("Unknown PoE port");
+            if (c.has("recordingChannels")) c.path("recordingChannels").forEach(ch -> {
+                int number = ch.path("channelNo").asInt();
+                if (number < 1 || number > 128 || channels.put(number, ch.path("ipcDeviceId").asText()) != null)
+                    throw new IllegalArgumentException("Invalid recording channels");
+            });
+            else { channels.put(1, ""); channels.put(2, ""); }
+            if (channels.isEmpty() || channels.size() > 128) throw new IllegalArgumentException("Invalid recording channels");
             if (!id.matches("[A-Za-z0-9_-]{1,64}") || secret.isBlank() || !Set.of("IPC", "NVR", "SWITCH").contains(type)) {
                 throw new IllegalArgumentException("V1 configuration requires deviceId, deviceType and deviceSecret");
             }
@@ -158,7 +175,9 @@ final class VideoDeviceSimulator {
                 if (!ids.add(device.id)) { device.close(); throw new IllegalArgumentException("Duplicate deviceId in simulator configuration"); }
                 devices.add(device);
             }
-            Device root = devices.stream().filter(d -> d.type.equals("SWITCH")).findFirst().orElse(null);
+            String faultSwitch = options.getOrDefault("fault-switch", "");
+            Device root = devices.stream().filter(d -> d.type.equals("SWITCH") &&
+                    (faultSwitch.isBlank() || d.id.equals(faultSwitch) || d.code.equals(faultSwitch))).findFirst().orElse(null);
             Set<String> affected = new HashSet<>();
             if (scenario.equals("switch-outage")) {
                 if (root == null) throw new IllegalArgumentException("Switch-outage requires a switch and at least two downstream IPCs");
@@ -179,19 +198,25 @@ final class VideoDeviceSimulator {
                             d.status("DEVICE", "device", "OPERATING_MODE", "NORMAL");
                             if (d.type.equals("IPC")) d.status("DEVICE", "device", "VIDEO_SIGNAL", "PRESENT");
                             if (d.type.equals("SWITCH")) {
-                                d.status("SWITCH_PORT", "port:1", "LINK_STATUS", fault && d == root ? "DOWN" : "UP");
-                                d.status("SWITCH_PORT", "port:1", "POE_STATUS", fault && d == root ? "FAULT" : "POWERED");
+                                for (String port : d.ports) {
+                                    d.status("SWITCH_PORT", "port:" + port, "LINK_STATUS", fault && d == root ? "DOWN" : "UP");
+                                    if (d.poePorts.contains(port)) d.status("SWITCH_PORT", "port:" + port, "POE_STATUS", fault && d == root ? "FAULT" : "POWERED");
+                                }
                             }
-                            if (d.type.equals("NVR")) for (int channel = 1; channel <= 2; channel++) {
-                                d.status("VIDEO_CHANNEL", "channel:" + channel, "RECORDING_STATUS", fault ? "NOT_RECORDING" : "RECORDING");
+                            if (d.type.equals("NVR")) for (var channel : d.channels.entrySet()) {
+                                boolean channelFault = fault && (channel.getValue().isBlank() || affected.contains(channel.getValue()));
+                                d.status("VIDEO_CHANNEL", "channel:" + channel.getKey(), "RECORDING_STATUS", channelFault ? "NOT_RECORDING" : "RECORDING");
                             }
-                            if (fault && !d.faultQueued && (d == root || d.type.equals("NVR"))) {
-                                d.fault(d == root ? "DEVICE" : "VIDEO_CHANNEL", d == root ? "device" : "channel:1",
+                            boolean recorderAffected = d.type.equals("NVR") && d.channels.values().stream().anyMatch(ipc -> ipc.isBlank() || affected.contains(ipc));
+                            String faultChannel = d.type.equals("NVR") ? "channel:" + d.channels.entrySet().stream()
+                                    .filter(ch -> ch.getValue().isBlank() || affected.contains(ch.getValue())).map(Map.Entry::getKey).findFirst().orElse(1) : "device";
+                            if (fault && !d.faultQueued && (d == root || recorderAffected)) {
+                                d.fault(d == root ? "DEVICE" : "VIDEO_CHANNEL", d == root ? "device" : faultChannel,
                                         d == root ? "SWITCH_DEVICE_ERROR" : "NVR_RECORDING_STOPPED", false);
                                 d.faultQueued = true;
                             }
                             if (!fault && d.faultQueued && !d.recoveryQueued) {
-                                d.fault(d == root ? "DEVICE" : "VIDEO_CHANNEL", d == root ? "device" : "channel:1",
+                                d.fault(d == root ? "DEVICE" : "VIDEO_CHANNEL", d == root ? "device" : faultChannel,
                                         d == root ? "SWITCH_DEVICE_ERROR" : "NVR_RECORDING_STOPPED", true);
                                 d.recoveryQueued = true;
                             }

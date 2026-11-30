@@ -1,5 +1,14 @@
 import { defineConfig } from '@playwright/test'
 
+// Business-writing browser suites must use an isolated acceptance environment.
+const baseURL = process.env.CAPYIOT_BASE_URL ?? 'http://127.0.0.1:18088'
+const target = new URL(baseURL)
+if (
+  ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) &&
+  ['8088', '8443'].includes(target.port)
+)
+  throw new Error('自动化业务验收禁止连接日常体验环境，请使用独立验收环境端口')
+
 export default defineConfig({
   testDir: './tests',
   testMatch:
@@ -12,7 +21,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {
-    baseURL: process.env.CAPYIOT_BASE_URL ?? 'http://127.0.0.1:8088',
+    baseURL,
     browserName: 'chromium',
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH },
     trace: 'retain-on-failure',
