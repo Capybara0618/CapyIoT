@@ -250,17 +250,30 @@ onBeforeUnmount(() => {
 <template>
   <div class="video-page asset-page">
     <PageHeader
-      ><button @click="list.refresh()">刷新</button
-      ><button v-if="canManage" @click="areaPanel = true">区域维护</button
+      ><button :disabled="list.loading.value" @click="list.refresh()">
+        <RefreshCw :size="15" :class="{ spinning: list.loading.value }" />刷新</button
+      ><button v-if="canManage" @click="areaPanel = true">
+        <SlidersHorizontal :size="15" />区域维护</button
       ><button v-if="canManage" class="primary" @click="registration = true">
         <Plus :size="16" />登记设备
       </button></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section class="video-panel asset-list-panel">
-      <div class="panel-heading"><h2>设备目录 <span class="inline-count">{{ rows?.total ?? '—' }} 台</span></h2><span class="video-muted">当前授权范围内的设备资产</span></div>
+      <div class="panel-heading">
+        <h2>
+          设备目录 <span class="inline-count">{{ rows?.total ?? '—' }} 台</span>
+        </h2>
+        <span class="video-muted">当前授权范围内的设备资产</span>
+      </div>
       <form class="video-toolbar asset-filters" @submit.prevent="reload(1)">
-        <div class="search-field"><Search :size="16" aria-hidden="true" /><input v-model="filters.keyword" aria-label="搜索设备" placeholder="搜索名称或资产编号" /></div>
+        <div class="search-field">
+          <Search :size="16" aria-hidden="true" /><input
+            v-model="filters.keyword"
+            aria-label="搜索设备"
+            placeholder="搜索名称或资产编号"
+          />
+        </div>
         <select v-model="filters.deviceType" aria-label="设备类型">
           <option value="">全部类型</option>
           <option v-for="kind in ['IPC', 'NVR', 'SWITCH']" :key="kind" :value="kind">
@@ -284,7 +297,9 @@ onBeforeUnmount(() => {
         :updated-at="list.snapshot.value?.meta.receivedAt"
         @retry="list.refresh()"
       />
-      <p class="video-notice subtle-notice">在线不代表录像正常；资产、连接、业务健康、数据新鲜度分别核查。</p>
+      <p class="video-notice subtle-notice">
+        在线不代表录像正常；资产、连接、业务健康、数据新鲜度分别核查。
+      </p>
       <div class="video-table-wrap">
         <table class="video-table responsive-records asset-table">
           <thead>
@@ -300,7 +315,11 @@ onBeforeUnmount(() => {
           </thead>
           <tbody>
             <tr v-for="d in rows?.items" :key="d.deviceId">
-              <td data-label="设备" class="record-identity"><span class="device-title"><HardDrive :size="18" /><strong>{{ d.name }}</strong></span><small>{{ d.assetCode }}</small></td>
+              <td data-label="设备" class="record-identity">
+                <span class="device-title"
+                  ><HardDrive :size="18" /><strong>{{ d.name }}</strong></span
+                ><small>{{ d.assetCode }}</small>
+              </td>
               <td data-label="类型 / 位置">
                 {{ label(d.deviceType) }}<small>{{ d.areaName }}</small>
               </td>
@@ -488,7 +507,12 @@ onBeforeUnmount(() => {
           ><input v-model="create.poeInput" type="checkbox" />支持PoE输入</label
         ><label v-if="create.deviceType === 'SWITCH'"
           ><input v-model="create.poeOutput" type="checkbox" />支持PoE输出</label
-        ><div class="form-actions"><button class="primary" :disabled="busy">{{ busy ? '正在登记' : '注册并获取密钥' }}</button></div>
+        >
+        <div class="form-actions">
+          <button class="primary" :disabled="busy">
+            {{ busy ? '正在登记' : '注册并获取密钥' }}
+          </button>
+        </div>
       </form></DetailDrawer
     >
     <DetailDrawer v-if="secret" title="请立即保存设备密钥" @close="secret = ''"

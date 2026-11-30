@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Layers3, MapPin, Bell, ChevronDown, LogOut, ShieldCheck, RefreshCw, Menu } from 'lucide-vue-next'
+import {
+  Layers3,
+  MapPin,
+  Bell,
+  ChevronDown,
+  LogOut,
+  ShieldCheck,
+  RefreshCw,
+  Menu,
+} from 'lucide-vue-next'
 import DetailDrawer from './DetailDrawer.vue'
 import { pages } from '../router'
 import { logout, session } from '../session'
@@ -114,7 +123,14 @@ onMounted(() => {
     </aside>
     <div class="workspace">
       <header class="topbar">
-        <button class="icon-button mobile-nav-trigger" aria-label="打开主导航" :aria-expanded="navigationOpen" @click="navigationOpen = true"><Menu :size="20" /></button>
+        <button
+          class="icon-button mobile-nav-trigger"
+          aria-label="打开主导航"
+          :aria-expanded="navigationOpen"
+          @click="navigationOpen = true"
+        >
+          <Menu :size="20" />
+        </button>
         <div class="campus">
           <MapPin :size="16" /><span>{{
             me ? (currentParkId ? '当前授权园区' : '无园区业务范围') : '正在核验范围'
@@ -172,7 +188,13 @@ onMounted(() => {
     </div>
     <DetailDrawer v-if="navigationOpen" title="导航" @close="navigationOpen = false">
       <nav class="mobile-navigation" aria-label="移动主导航">
-        <RouterLink v-for="page in visiblePages" :key="page.path" :to="page.path" @click="navigationOpen = false"><component :is="page.icon" :size="19" /><span>{{ page.title }}</span></RouterLink>
+        <RouterLink
+          v-for="page in visiblePages"
+          :key="page.path"
+          :to="page.path"
+          @click="navigationOpen = false"
+          ><component :is="page.icon" :size="19" /><span>{{ page.title }}</span></RouterLink
+        >
       </nav>
     </DetailDrawer>
   </div>

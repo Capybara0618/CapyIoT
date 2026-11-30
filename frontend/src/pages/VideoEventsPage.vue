@@ -123,7 +123,9 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="e in list.data.value?.items" :key="e.eventId">
-              <td class="record-identity"><strong class="table-title">{{ label(e.eventType) }}</strong></td>
+              <td class="record-identity">
+                <strong class="table-title">{{ label(e.eventType) }}</strong>
+              </td>
               <td data-label="设备">
                 {{ e.deviceName ?? e.deviceId }}<small>{{ e.assetCode }}</small>
               </td>

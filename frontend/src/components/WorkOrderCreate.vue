@@ -83,8 +83,21 @@ onMounted(async () => {
 })
 </script>
 <template>
-  <ol class="task-stepper" aria-label="创建工单步骤"><li v-for="(name,index) in ['设备范围','维修要求','核对创建']" :key="name" :class="{ current: step === index+1, done: step > index+1 }" :aria-current="step === index+1 ? 'step' : undefined"><span>{{ index+1 }}</span>{{ name }}</li></ol>
-  <p class="video-muted">来源：{{ incident?.incidentNo ?? (incidentId ? '正在核查故障' : '独立工单') }} · 第 {{ step }} / 3 步</p>
+  <ol class="task-stepper" aria-label="创建工单步骤">
+    <li
+      v-for="(name, index) in ['设备范围', '维修要求', '核对创建']"
+      :key="name"
+      :class="{ current: step === index + 1, done: step > index + 1 }"
+      :aria-current="step === index + 1 ? 'step' : undefined"
+    >
+      <span>{{ index + 1 }}</span
+      >{{ name }}
+    </li>
+  </ol>
+  <p class="video-muted">
+    来源：{{ incident?.incidentNo ?? (incidentId ? '正在核查故障' : '独立工单') }} · 第 {{ step }} /
+    3 步
+  </p>
   <p v-if="error" class="video-error" role="alert">{{ error }}</p>
   <section v-if="step === 1" class="video-form">
     <h3>来源与设备范围</h3>

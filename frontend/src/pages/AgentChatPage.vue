@@ -154,28 +154,36 @@ async function submitWithContext() {
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <div class="agent-chat-layout">
       <aside class="agent-sessions" :class="{ expanded: historyOpen }" aria-label="运维对话历史">
-        <button class="agent-history-toggle" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">{{ historyOpen ? '收起历史对话' : '查看历史对话' }}</button>
-        <div class="agent-history-content">
-        <RouterLink class="agent-new-session" to="/assistant" @click="historyOpen = false">新建对话</RouterLink>
-        <h2>最近对话</h2>
-        <nav class="agent-session-list" aria-label="会话列表">
-          <RouterLink
-            v-for="item in list"
-            :key="item.conversationId"
-            :to="'/assistant/' + encodeURIComponent(item.conversationId)"
-            :class="{ selected: item.conversationId === id }"
-            @click="historyOpen = false"
-            ><strong>{{ item.title }}</strong
-            ><small>{{ formatTime(item.lastMessageAt ?? item.createdAt) }}</small></RouterLink
-          >
-        </nav>
-        <p v-if="!list.length" class="video-muted">你的对话会保存在这里。</p>
         <button
-          v-if="list.length < total"
-          @click="chat.loadList(true).catch((e) => (error = e.message))"
+          class="agent-history-toggle"
+          :aria-expanded="historyOpen"
+          @click="historyOpen = !historyOpen"
         >
-          加载更多对话
+          {{ historyOpen ? '收起历史对话' : '查看历史对话' }}
         </button>
+        <div class="agent-history-content">
+          <RouterLink class="agent-new-session" to="/assistant" @click="historyOpen = false"
+            >新建对话</RouterLink
+          >
+          <h2>最近对话</h2>
+          <nav class="agent-session-list" aria-label="会话列表">
+            <RouterLink
+              v-for="item in list"
+              :key="item.conversationId"
+              :to="'/assistant/' + encodeURIComponent(item.conversationId)"
+              :class="{ selected: item.conversationId === id }"
+              @click="historyOpen = false"
+              ><strong>{{ item.title }}</strong
+              ><small>{{ formatTime(item.lastMessageAt ?? item.createdAt) }}</small></RouterLink
+            >
+          </nav>
+          <p v-if="!list.length" class="video-muted">你的对话会保存在这里。</p>
+          <button
+            v-if="list.length < total"
+            @click="chat.loadList(true).catch((e) => (error = e.message))"
+          >
+            加载更多对话
+          </button>
         </div>
       </aside>
       <section class="agent-conversation" aria-label="AI运维对话">

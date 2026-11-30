@@ -92,9 +92,17 @@ const nextStep = computed(() => {
   const status = selected.value?.status
   if (status === 'CLOSED') return '本轮维修已完成独立验收，相关故障仍需核查关闭条件。'
   if (status === 'CANCELLED') return '工单已取消，可查看本次处置记录。'
-  if (isRepairer.value) return status === 'ASSIGNED' ? '核对任务并接单，或说明原因拒接。' : status === 'VERIFYING' ? '已提交验收，等待独立验收人员核查。' : '记录诊断和处置结果，完成后提交独立验收。'
-  if (isAcceptor.value && status === 'VERIFYING') return '逐台核查设备及维修证据，独立给出验收结论。'
-  return status === 'OPEN' ? '安排维修人与独立验收人，开始任务协作。' : '跟踪当前处置进度；维修与独立验收由相应人员执行。'
+  if (isRepairer.value)
+    return status === 'ASSIGNED'
+      ? '核对任务并接单，或说明原因拒接。'
+      : status === 'VERIFYING'
+        ? '已提交验收，等待独立验收人员核查。'
+        : '记录诊断和处置结果，完成后提交独立验收。'
+  if (isAcceptor.value && status === 'VERIFYING')
+    return '逐台核查设备及维修证据，独立给出验收结论。'
+  return status === 'OPEN'
+    ? '安排维修人与独立验收人，开始任务协作。'
+    : '跟踪当前处置进度；维修与独立验收由相应人员执行。'
 })
 async function run(task: () => Promise<void>) {
   if (busy.value) return
@@ -221,7 +229,9 @@ onMounted(() =>
       >
         <Plus :size="16" />创建维修工单</button
       ><RouterLink to="/agent-drafts">审阅 Agent 草稿</RouterLink
-      ><button :disabled="busy" @click="run(reload)"><RefreshCw :size="15" />刷新</button></PageHeader
+      ><button :disabled="busy" @click="run(reload)">
+        <RefreshCw :size="15" />刷新
+      </button></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section v-if="uncertainWorkOrder" class="video-panel" aria-label="待核对的工单操作">
@@ -240,7 +250,13 @@ onMounted(() =>
       操作状态：{{ label(operation.state) }} · 核对时间 {{ formatTime(operation.checkedAt) }}
     </p>
     <section class="video-panel">
-      <div class="panel-heading"><h2><ClipboardList :size="18" />维修任务 <span class="inline-count">{{ listing.data.value?.total ?? '—' }} 项</span></h2><span class="video-muted">按角色分工，跟进每一次处置</span></div>
+      <div class="panel-heading">
+        <h2>
+          <ClipboardList :size="18" />维修任务
+          <span class="inline-count">{{ listing.data.value?.total ?? '—' }} 项</span>
+        </h2>
+        <span class="video-muted">按角色分工，跟进每一次处置</span>
+      </div>
       <ReadState
         :status="listing.status.value"
         :error="listing.error.value"
@@ -256,10 +272,20 @@ onMounted(() =>
           }
         "
       >
-        <label>优先级<select v-model="filters.priority" aria-label="工单优先级">
-          <option value="">全部优先级</option>
-          <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option></select></label>
-        <label>建单起始<input v-model="filters.from" type="datetime-local" aria-label="建单起始" /></label><label>建单截止<input v-model="filters.to" type="datetime-local" aria-label="建单截止" /></label><button>查询工单</button>
+        <label
+          >优先级<select v-model="filters.priority" aria-label="工单优先级">
+            <option value="">全部优先级</option>
+            <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option>
+          </select></label
+        >
+        <label
+          >建单起始<input
+            v-model="filters.from"
+            type="datetime-local"
+            aria-label="建单起始" /></label
+        ><label
+          >建单截止<input v-model="filters.to" type="datetime-local" aria-label="建单截止" /></label
+        ><button>查询工单</button>
       </form>
       <div class="video-toolbar">
         <select
@@ -310,7 +336,11 @@ onMounted(() =>
                 <p class="video-muted">{{ o.workOrderNo }}</p>
               </td>
               <td data-label="来源">{{ label(o.sourceType) }}</td>
-              <td data-label="优先级"><span class="priority" :class="{ urgent: o.priority === 'P1' }">{{ o.priority }}</span></td>
+              <td data-label="优先级">
+                <span class="priority" :class="{ urgent: o.priority === 'P1' }">{{
+                  o.priority
+                }}</span>
+              </td>
               <td data-label="状态"><ValueBadge :value="o.status" /></td>
               <td data-label="设备数">{{ o.deviceItems.length }}</td>
               <td class="record-actions">
@@ -357,7 +387,18 @@ onMounted(() =>
       :title="selected.workOrderNo + ' · ' + selected.title"
       @close="closeDetail"
       ><p v-if="error" class="video-error" role="alert">{{ error }}</p>
-      <section class="task-summary"><div class="task-summary-heading"><ValueBadge :value="selected.status" /><span class="video-muted">第 {{ selected.workCycleNo }} 轮维修</span></div><h3>{{ selected.title }}</h3><p><CircleDot :size="15" />{{ nextStep }}</p><RouterLink v-if="selected.incidentId" :to="'/alarms?id=' + selected.incidentId">查看来源故障</RouterLink></section>
+      <section class="task-summary">
+        <div class="task-summary-heading">
+          <ValueBadge :value="selected.status" /><span class="video-muted"
+            >第 {{ selected.workCycleNo }} 轮维修</span
+          >
+        </div>
+        <h3>{{ selected.title }}</h3>
+        <p><CircleDot :size="15" />{{ nextStep }}</p>
+        <RouterLink v-if="selected.incidentId" :to="'/alarms?id=' + selected.incidentId"
+          >查看来源故障</RouterLink
+        >
+      </section>
       <dl>
         <dt>维修周期</dt>
         <dd>第 {{ selected.workCycleNo }} 轮</dd>

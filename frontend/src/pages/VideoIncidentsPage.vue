@@ -273,7 +273,25 @@ onMounted(
             {{ a.name }}
           </option></select
         ><button>查询</button>
-        <details class="advanced-filters" :open="!!(filters.from || filters.to || filters.deviceId)"><summary>时间与设备筛选</summary><div class="advanced-filter-body"><label>发现起始<input v-model="filters.from" aria-label="发现起始" type="datetime-local" /></label><label>发现截止<input v-model="filters.to" aria-label="发现截止" type="datetime-local" /></label><DevicePicker v-model="filters.deviceId" label="关联设备" :active-only="false" /></div></details>
+        <details
+          class="advanced-filters"
+          :open="!!(filters.from || filters.to || filters.deviceId)"
+        >
+          <summary>时间与设备筛选</summary>
+          <div class="advanced-filter-body">
+            <label
+              >发现起始<input
+                v-model="filters.from"
+                aria-label="发现起始"
+                type="datetime-local" /></label
+            ><label
+              >发现截止<input
+                v-model="filters.to"
+                aria-label="发现截止"
+                type="datetime-local" /></label
+            ><DevicePicker v-model="filters.deviceId" label="关联设备" :active-only="false" />
+          </div>
+        </details>
       </form>
       <ReadState
         :status="incidents.status.value"
@@ -297,7 +315,11 @@ onMounted(
               <td class="record-identity">
                 <strong class="table-title">{{ i.title }}</strong><small>{{ i.incidentNo }}</small>
               </td>
-              <td data-label="优先级"><span class="priority" :class="{ urgent: i.priority === 'P1' }">{{ i.priority }}</span></td>
+              <td data-label="优先级">
+                <span class="priority" :class="{ urgent: i.priority === 'P1' }">{{
+                  i.priority
+                }}</span>
+              </td>
               <td data-label="状态"><ValueBadge :value="i.status" /></td>
               <td data-label="根因">{{ label(i.rootCauseStatus) }}</td>
               <td data-label="首次发现">{{ formatTime(i.openedAt) }}</td>
