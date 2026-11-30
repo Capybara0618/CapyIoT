@@ -79,6 +79,7 @@ export interface Evidence {
   receivedAt: string
   occurredAt?: string
   evidenceType?: string
+  anomalyId?: string
   summaryJson?: unknown
 }
 export interface Anomaly {
@@ -106,7 +107,10 @@ export interface Incident {
   impactSnapshot?: { actualDeviceIds: string[] }
   anomalyLinks?: { anomalyId: string; deviceId: string }[]
   evidenceReferences?: Evidence[]
-  workOrders?: { workOrderId: number; workOrderNo: string; status: string }[]
+  workOrders?: { workOrderId: number; workOrderNo: string; status: string }[] | null
+  workOrdersAvailability?: 'AVAILABLE' | 'INCOMPLETE' | 'UNAVAILABLE'
+  workOrdersCheckedAt?: string
+  pendingWorkOrderOperations?: string[]
 }
 export interface DeviceItem {
   deviceId: string

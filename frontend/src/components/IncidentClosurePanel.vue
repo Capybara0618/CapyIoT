@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { requestSnapshot } from '../api'
 import { command } from '../video'
 import { useScopedRead } from '../composables/useScopedRead'
 import ReadState from './ReadState.vue'
 const props = defineProps<{ incidentId: string }>()
-const emit = defineEmits<{ closed: [] }>()
+const emit = defineEmits<{
+  closed: []
+  dirtyChange: [value: boolean]
+  busyChange: [value: boolean]
+}>()
 interface Check {
   code: string
   status: 'PASS' | 'BLOCKED' | 'UNKNOWN'
@@ -36,6 +40,16 @@ const names: Record<string, string> = {
   WORKORDERS: '关联工单与操作终态',
   OBSERVATIONS: '权威观测覆盖',
 }
+watch(
+  [reason, disposition],
+  () => emit('dirtyChange', !!reason.value || disposition.value !== '现场处置完成并核查恢复'),
+  { immediate: true },
+)
+watch(busy, (value) => emit('busyChange', value), { immediate: true })
+onBeforeUnmount(() => {
+  emit('dirtyChange', false)
+  emit('busyChange', false)
+})
 async function close() {
   const snapshot = read.data.value
   if (!snapshot?.eligible || busy.value) return

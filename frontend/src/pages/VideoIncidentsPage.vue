@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
 import DevicePicker from '../components/DevicePicker.vue'
 import IncidentClosurePanel from '../components/IncidentClosurePanel.vue'
+import IncidentDetailContent from '../components/IncidentDetailContent.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import {
   allowed,
@@ -28,7 +29,8 @@ const route = useRoute(),
   view = ref(route.query.view === 'anomalies' ? 'anomalies' : 'incidents'),
   page = ref(url.page.value),
   anomalyPage = ref(Math.max(1, Number(route.query.anomalyPage) || 1))
-const canReview = allowed('incident.review'),
+const canAgent = allowed('agent.use'),
+  canReview = allowed('incident.review'),
   canPriority = allowed('incident.priority.change'),
   canDismiss = allowed('anomaly.dismiss'),
   canCreate = allowed('workorder.create'),
@@ -140,6 +142,24 @@ async function reload(next = page.value) {
   await url.update({ ...filters, page: next })
   await incidents.refresh()
 }
+const closureDirty = ref(false),
+  closureBusy = ref(false)
+const moreMenu = ref<HTMLDetailsElement | null>(null),
+  actionForm = ref<HTMLFormElement | null>(null)
+const incidentDirty = computed(
+  () =>
+    closureDirty.value ||
+    (['confirm', 'reject', 'priority', 'cause'].includes(action.value) &&
+      (!!form.reason ||
+        !!form.text ||
+        !!form.evidenceIds.length ||
+        (action.value === 'priority' && form.priority !== selected.value?.priority))),
+)
+function inspectAnomaly(id: string) {
+  void run(async () => {
+    anomaly.value = await core<Anomaly>('/anomalies/' + encodeURIComponent(id))
+  })
+}
 const openingId = ref<string | null>(null)
 let opening = 0
 async function open(id: string) {
@@ -150,6 +170,8 @@ async function open(id: string) {
     if (current !== opening) return
     selected.value = result
     action.value = ''
+    closureDirty.value = false
+    closureBusy.value = false
     await url.update({ id })
   } finally {
     if (current === opening) openingId.value = null
@@ -159,14 +181,26 @@ function close() {
   openingId.value = null
   ++opening
   selected.value = null
+  action.value = ''
+  closureDirty.value = false
+  closureBusy.value = false
   void url.update({ id: null })
 }
 function chooseAction(value: string) {
+  moreMenu.value?.removeAttribute('open')
   action.value = value
+  closureDirty.value = false
+  closureBusy.value = false
   form.reason = ''
   form.text = ''
   form.evidenceIds = []
   form.priority = selected.value?.priority ?? 'P3'
+  void nextTick(() => {
+    actionForm.value?.scrollIntoView({ block: 'nearest' })
+    actionForm.value
+      ?.querySelector<HTMLElement>('textarea,select,input')
+      ?.focus({ preventScroll: true })
+  })
 }
 async function submit() {
   await run(async () => {
@@ -459,128 +493,134 @@ onMounted(
     </section>
     <DetailDrawer
       v-if="selected"
-      :title="selected.incidentNo + ' · ' + selected.title"
+      :title="selected.title"
+      :dirty="incidentDirty"
+      :busy="busy || closureBusy"
       @close="close"
     >
       <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-      <div class="video-toolbar">
-        <ValueBadge :value="selected.status" /><span>{{ selected.priority }}</span
-        ><span>根因：{{ label(selected.rootCauseStatus) }}</span>
-      </div>
-      <p class="video-notice">
-        关联是线索；人工确认需要处置，不等于已经确认根因。候选上游：{{
-          selected.candidateRootDeviceId ?? '暂无'
-        }}
-      </p>
-      <p>{{ selected.confirmedRootCauseText }}</p>
-      <div class="video-actions">
-        <template v-if="canReview && selected.status === 'PENDING_REVIEW'"
-          ><button class="primary" @click="chooseAction('confirm')">确认需要处置</button
-          ><button @click="chooseAction('reject')">拒绝关联</button></template
-        ><button
-          v-if="canPriority && !['CLOSED', 'REJECTED'].includes(selected.status)"
-          @click="chooseAction('priority')"
-        >
-          调整优先级</button
-        ><button
-          v-if="canReview && !['CLOSED', 'REJECTED'].includes(selected.status)"
-          @click="chooseAction('cause')"
-        >
-          确认根因</button
-        ><RouterLink
-          v-if="canCreate && ['OPEN', 'PROCESSING'].includes(selected.status)"
-          :to="'/workorders?incidentId=' + selected.incidentId"
-          >创建维修工单</RouterLink
-        ><button
-          v-if="canClose && ['OPEN', 'PROCESSING', 'PENDING_CLOSE'].includes(selected.status)"
-          @click="chooseAction('closure')"
-        >
-          核查并关闭故障</button
-        ><RouterLink :to="'/assistant?incidentId=' + selected.incidentId">AI辅助分析</RouterLink>
-      </div>
-      <h3>关联设备与异常证据</h3>
-      <p v-for="link in selected.anomalyLinks" :key="link.anomalyId">
-        <RouterLink :to="'/devices?id=' + link.deviceId">{{ link.deviceId }}</RouterLink>
-        <button
-          class="link"
-          @click="
-            run(async () => {
-              anomaly = await core<Anomaly>('/anomalies/' + link.anomalyId)
-            })
-          "
-        >
-          核查该设备异常
-        </button>
-      </p>
-      <h3>独立观测证据</h3>
-      <div v-for="e in selected.evidenceReferences" :key="e.evidenceId" class="video-timeline">
-        <p>{{ evidenceText(e.summaryJson) }}</p>
-        <small
-          >发生：{{ formatTime(e.occurredAt ?? null) }} · 接收：{{
-            formatTime(e.receivedAt)
-          }}</small
-        >
-        <details>
-          <summary>原始证据与定位信息</summary>
-          <pre>{{ JSON.stringify(evidencePayload(e.summaryJson), null, 2) }}</pre>
-        </details>
-      </div>
-      <h3>维修进度</h3>
-      <p v-for="o in selected.workOrders" :key="o.workOrderId">
-        <RouterLink :to="'/workorders?id=' + o.workOrderId">{{ o.workOrderNo }}</RouterLink> ·
-        {{ label(o.status) }}
-      </p>
-      <p v-if="!selected.workOrders?.length">尚无关联维修工单。</p>
-      <form
-        v-if="['confirm', 'reject', 'priority', 'cause'].includes(action)"
-        class="video-form"
-        @submit.prevent="submit"
+      <IncidentDetailContent
+        :key="selected.incidentId"
+        :incident="selected"
+        :editing="['confirm', 'reject', 'priority', 'cause', 'closure'].includes(action)"
+        @inspect="inspectAnomaly"
       >
-        <h3>
-          核对并提交{{
-            action === 'cause'
-              ? '根因确认'
-              : action === 'priority'
-                ? '优先级变更'
-                : action === 'confirm'
-                  ? '处置研判'
-                  : '拒绝关联'
-          }}
-        </h3>
-        <label v-if="action === 'priority'"
-          >优先级<select v-model="form.priority">
-            <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option>
-          </select></label
-        ><template v-if="action === 'cause'"
-          ><label>确认结论<textarea v-model="form.text" required maxlength="2000"></textarea></label
-          ><label
-            >支持证据<select v-model="form.evidenceIds" multiple required>
-              <option
-                v-for="e in selected.evidenceReferences"
-                :key="e.evidenceId"
-                :value="e.evidenceId"
-              >
-                {{ formatTime(e.receivedAt) }} · {{ e.evidenceId }}
-              </option>
-            </select></label
-          ></template
-        ><label
-          >依据与原因<textarea v-model="form.reason" required maxlength="1000"></textarea></label
-        ><button class="primary" :disabled="busy">确认提交</button
-        ><button type="button" @click="action = ''">取消操作</button>
-      </form>
-      <IncidentClosurePanel
-        v-if="action === 'closure'"
-        :incident-id="selected.incidentId"
-        @closed="
-          run(async () => {
-            await open(selected!.incidentId)
-            await incidents.refresh()
-          })
-        "
-      />
+        <template #actions>
+          <div v-if="!action" class="incident-actions">
+            <button
+              v-if="canReview && selected.status === 'PENDING_REVIEW'"
+              class="primary"
+              @click="chooseAction('confirm')"
+            >
+              确认需要处置
+            </button>
+            <RouterLink
+              v-if="canCreate && ['OPEN', 'PROCESSING'].includes(selected.status)"
+              class="incident-primary-link"
+              :to="'/workorders?incidentId=' + selected.incidentId"
+              >创建维修工单</RouterLink
+            >
+            <button
+              v-if="canClose && ['OPEN', 'PROCESSING', 'PENDING_CLOSE'].includes(selected.status)"
+              :class="{ primary: selected.status === 'PENDING_CLOSE' }"
+              @click="chooseAction('closure')"
+            >
+              核查并关闭故障
+            </button>
+            <RouterLink v-if="canAgent" :to="'/assistant?incidentId=' + selected.incidentId"
+              >AI辅助分析</RouterLink
+            >
+            <details
+              v-if="(canReview || canPriority) && !['CLOSED', 'REJECTED'].includes(selected.status)"
+              ref="moreMenu"
+              class="incident-more"
+            >
+              <summary>更多操作</summary>
+              <div class="incident-more-menu">
+                <button
+                  v-if="canReview && selected.status === 'PENDING_REVIEW'"
+                  @click="chooseAction('reject')"
+                >
+                  拒绝关联</button
+                ><button v-if="canPriority" @click="chooseAction('priority')">调整优先级</button
+                ><button v-if="canReview" @click="chooseAction('cause')">确认根因</button>
+              </div>
+            </details>
+          </div>
+        </template>
+        <template #form>
+          <form
+            v-if="['confirm', 'reject', 'priority', 'cause'].includes(action)"
+            ref="actionForm"
+            class="video-form"
+            @submit.prevent="submit"
+          >
+            <h3>
+              核对并提交{{
+                action === 'cause'
+                  ? '根因确认'
+                  : action === 'priority'
+                    ? '优先级变更'
+                    : action === 'confirm'
+                      ? '处置研判'
+                      : '拒绝关联'
+              }}
+            </h3>
+            <p v-if="action === 'confirm'" class="incident-action-note">
+              确认需要处置不代表已确认根因。
+            </p>
+            <label v-if="action === 'priority'"
+              >优先级<select v-model="form.priority">
+                <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option>
+              </select></label
+            ><template v-if="action === 'cause'"
+              ><label
+                >确认结论<textarea v-model="form.text" required maxlength="2000"></textarea></label
+              ><label
+                >支持证据<select v-model="form.evidenceIds" multiple required>
+                  <option
+                    v-for="(e, index) in selected.evidenceReferences"
+                    :key="e.evidenceId"
+                    :value="e.evidenceId"
+                  >
+                    {{ index + 1 }} · {{ evidenceText(e.summaryJson) }} ·
+                    {{ formatTime(e.receivedAt) }}
+                  </option>
+                </select></label
+              ></template
+            ><label
+              >依据与原因<textarea
+                v-model="form.reason"
+                required
+                maxlength="1000"
+              ></textarea></label
+            ><button class="primary" :disabled="busy">确认提交</button
+            ><button type="button" @click="action = ''">取消操作</button>
+          </form>
+          <IncidentClosurePanel
+            v-if="action === 'closure'"
+            :incident-id="selected.incidentId"
+            @dirty-change="closureDirty = $event"
+            @busy-change="closureBusy = $event"
+            @closed="
+              run(async () => {
+                await open(selected!.incidentId)
+                await incidents.refresh()
+              })
+            "
+          />
+        </template>
+      </IncidentDetailContent>
     </DetailDrawer>
-    <DetailDrawer v-if="anomaly" title="异常证据核查" @close="anomaly = null"
+    <DetailDrawer
+      v-if="anomaly"
+      title="异常证据核查"
+      :dirty="action === 'dismiss' && !!form.reason"
+      :busy="busy"
+      @close="
+        anomaly = null
+        if (action === 'dismiss') action = ''
+      "
       ><p>
         {{ label(anomaly.anomalyType) }} · {{ anomaly.deviceId }} · {{ label(anomaly.status) }}
       </p>
@@ -609,7 +649,8 @@ onMounted(
     <DetailDrawer
       v-if="action === 'group'"
       title="将活动异常归为故障"
-      :dirty="!!form.title"
+      :dirty="!!form.title || !!form.reason"
+      :busy="busy"
       @close="action = ''"
       ><p>已选 {{ checked.length }} 条活动异常。请核对关联依据。</p>
       <form class="video-form" @submit.prevent="submit">
