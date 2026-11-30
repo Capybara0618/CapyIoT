@@ -22,7 +22,7 @@ test('AC-03/05/09: the 101st device is searchable as an asset, topology center a
   page,
 }) => {
   await login(page)
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   await expect(page.getByText(/共 120 台/)).toBeVisible()
   await page.getByLabel('搜索设备').fill('UE-120-0100')
   await page.getByRole('button', { name: '查询', exact: true }).click()
@@ -31,7 +31,7 @@ test('AC-03/05/09: the 101st device is searchable as an asset, topology center a
   await row.getByRole('button', { name: '详情', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('UE-120-0100')
   await page.getByRole('dialog').getByRole('button', { name: '关闭详情' }).click()
-  await page.goto('/topology')
+  await page.goto('/devices/relations')
   await page.getByRole('button', { name: '中心设备 · 搜索设备' }).click()
   await page.getByLabel('中心设备搜索').fill('UE-120-0100')
   await page.getByRole('button', { name: '查询候选', exact: true }).click()

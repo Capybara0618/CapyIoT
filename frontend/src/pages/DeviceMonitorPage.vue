@@ -51,7 +51,9 @@ const filters = reactive({
 const draftKeyword = ref(filters.keyword),
   page = ref(url.page.value),
   selectedId = ref(String(route.query.id ?? route.query.deviceId ?? ''))
-const contextId = ref(route.query.context === 'true' ? selectedId.value : ''),
+const contextId = ref(
+    route.query.context === 'true' ? String(route.query.deviceId ?? selectedId.value) : '',
+  ),
   auto = ref(true),
   revision = ref(0),
   changed = ref<string[]>([]),
@@ -168,6 +170,7 @@ async function syncQuery() {
     kind: kind.value,
     id: selectedId.value,
     context: contextId.value ? 'true' : null,
+    deviceId: contextId.value || null,
   })
 }
 async function search() {
@@ -236,6 +239,35 @@ function visibility() {
 function manage(id?: string) {
   void router.push({ path: '/devices/manage', query: id ? { id } : { register: 'true' } })
 }
+watch(
+  () => route.query,
+  (queryValue) => {
+    selectedId.value = String(queryValue.id ?? '')
+    const nextMode = queryValue.view === 'list' ? 'list' : 'topology'
+    const nextContext =
+      queryValue.context === 'true' ? String(queryValue.deviceId ?? queryValue.id ?? '') : ''
+    const values = {
+      areaId: String(queryValue.areaId ?? ''),
+      keyword: String(queryValue.keyword ?? ''),
+      deviceType: String(queryValue.deviceType ?? ''),
+      connectivityStatus: String(queryValue.connectivityStatus ?? ''),
+    }
+    const nextPageValue = Math.max(1, Number.parseInt(String(queryValue.page ?? '1')) || 1)
+    if (
+      JSON.stringify([values, nextContext, nextMode, nextPageValue]) !==
+      JSON.stringify([{ ...filters }, contextId.value, mode.value, page.value])
+    ) {
+      Object.assign(filters, values)
+      draftKeyword.value = values.keyword
+      contextId.value = nextContext
+      mode.value = nextMode
+      page.value = nextPageValue
+      void refresh(true)
+    }
+    if (['NETWORK', 'POWER', 'VIDEO'].includes(String(queryValue.kind)))
+      kind.value = String(queryValue.kind)
+  },
+)
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   void loadMe()
@@ -381,7 +413,7 @@ onBeforeUnmount(() => {
               :class="{ active: kind === k }"
               @click="changeKind(k)"
             >
-              {{ label(k) }}
+              {{ { NETWORK: '网络', POWER: '供电', VIDEO: '视频' }[k] }}
             </button>
           </div>
           <button v-if="mode === 'topology'" class="monitor-locate" @click="graphRef?.locate()">
@@ -395,6 +427,12 @@ onBeforeUnmount(() => {
           ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button
           ><span v-else>仅显示本页设备间的已登记关系</span>
         </div>
+        <p
+          v-if="!filters.areaId && !contextId && (monitor.data.value?.nodes.length ?? 0) > 16"
+          class="monitor-group-note"
+        >
+          设备较多，已按安装区域折叠本页节点。选择区域可展开设备。
+        </p>
         <ReadState :status="monitor.status.value" :error="monitor.error.value" @retry="refresh()" />
         <p v-if="monitor.data.value?.relationsTruncated" class="video-notice">
           关系范围不完整，请缩小区域或进入设备关系维护核查。
@@ -408,7 +446,9 @@ onBeforeUnmount(() => {
           :selected-id="selectedId"
           :changed="changed"
           :heartbeat="heartbeat"
+          :group-areas="!filters.areaId && !contextId"
           @select="selectDevice"
+          @area="areaSelect"
         />
         <div
           v-else-if="mode === 'list' && monitor.data.value?.nodes.length"

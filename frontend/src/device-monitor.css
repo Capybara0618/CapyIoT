@@ -351,6 +351,33 @@
 .monitor-node .monitor-health-alert {
   color: var(--warning);
 }
+.monitor-area-node {
+  display: grid;
+  gap: 8px;
+  width: 210px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+}
+.monitor-area-node > svg {
+  color: var(--accent);
+}
+.monitor-area-node strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.monitor-area-node span,
+.monitor-area-node small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.monitor-group-note {
+  margin: 5px 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .monitor-node .vue-flow__handle {
   width: 5px;
   height: 5px;

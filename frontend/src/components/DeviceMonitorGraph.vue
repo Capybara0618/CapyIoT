@@ -11,6 +11,7 @@ import {
 } from '@xyflow/vue'
 import { label, type Device, type Relation } from '../video'
 import { monitorPositions } from '../deviceMonitor'
+import { Layers } from 'lucide-vue-next'
 import MonitorDeviceNode from './MonitorDeviceNode.vue'
 import '@xyflow/vue/style.css'
 const props = defineProps<{
@@ -20,8 +21,9 @@ const props = defineProps<{
   selectedId: string
   changed: string[]
   heartbeat: string[]
+  groupAreas?: boolean
 }>()
-defineEmits<{ select: [id: string] }>()
+defineEmits<{ select: [id: string]; area: [id: string] }>()
 const flow = shallowRef<VueFlowInstance>(),
   positions = shallowRef(new Map<string, { x: number; y: number }>())
 const relevant = computed(() => props.relations.filter((r) => r.relationType === props.kind))
@@ -55,39 +57,64 @@ const connected = computed(() => {
     }
   return ids
 })
-const nodes = computed<Node[]>(() =>
-  props.devices.map((d) => ({
-    id: d.deviceId,
-    type: 'monitor',
-    position: positions.value.get(d.deviceId) ?? { x: 0, y: 0 },
-    selected: props.selectedId === d.deviceId,
-    draggable: false,
-    connectable: false,
-    ariaLabel: d.name + '，' + label(d.connectivityStatus),
+const grouped = computed(() => !!props.groupAreas && props.devices.length > 16)
+const areaGroups = computed(() => {
+  const result = new Map<string, Device[]>()
+  for (const device of props.devices) {
+    if (!result.has(device.areaId)) result.set(device.areaId, [])
+    result.get(device.areaId)!.push(device)
+  }
+  return [...result].map(([id, devices], index) => ({
+    id: 'area:' + id,
+    type: 'area',
+    position: { x: (index % 3) * 235 + 30, y: Math.floor(index / 3) * 165 + 30 },
     data: {
-      device: d,
-      changed: props.changed.includes(d.deviceId),
-      heartbeat: props.heartbeat.includes(d.deviceId),
-      dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
+      areaId: id,
+      name: devices[0]!.areaName,
+      count: devices.length,
+      offline: devices.filter((d) => d.connectivityStatus === 'OFFLINE').length,
     },
-  })),
+  }))
+})
+const nodes = computed<Node[]>(() =>
+  grouped.value
+    ? areaGroups.value
+    : props.devices.map((d) => ({
+        id: d.deviceId,
+        type: 'monitor',
+        position: positions.value.get(d.deviceId) ?? { x: 0, y: 0 },
+        selected: props.selectedId === d.deviceId,
+        draggable: false,
+        connectable: false,
+        ariaLabel: d.name + '，' + label(d.connectivityStatus),
+        data: {
+          device: d,
+          changed: props.changed.includes(d.deviceId),
+          heartbeat: props.heartbeat.includes(d.deviceId),
+          dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
+        },
+      })),
 )
 const edges = computed<Edge[]>(() =>
-  relevant.value.map((r) => ({
-    id: r.relationId,
-    source: r.sourceDeviceId,
-    target: r.targetDeviceId,
-    type: 'smoothstep',
-    animated: false,
-    style: {
-      stroke:
-        r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
-          ? 'var(--accent)'
-          : '#b4c3db',
-      strokeWidth:
-        r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId ? 2.5 : 1.5,
-    },
-  })),
+  grouped.value
+    ? []
+    : relevant.value.map((r) => ({
+        id: r.relationId,
+        source: r.sourceDeviceId,
+        target: r.targetDeviceId,
+        type: 'smoothstep',
+        animated: false,
+        style: {
+          stroke:
+            r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
+              ? 'var(--accent)'
+              : '#b4c3db',
+          strokeWidth:
+            r.sourceDeviceId === props.selectedId || r.targetDeviceId === props.selectedId
+              ? 2.5
+              : 1.5,
+        },
+      })),
 )
 function locate() {
   const abnormal = props.devices.filter(
@@ -116,11 +143,22 @@ defineExpose({ locate })
       :min-zoom="0.2"
       :max-zoom="1.8"
       @init="flow = $event"
-      @node-click="$emit('select', $event.node.id)"
+      @node-click="
+        $event.node.type === 'area'
+          ? $emit('area', String($event.node.data.areaId))
+          : $emit('select', $event.node.id)
+      "
     >
       <template #node-monitor="node"
         ><MonitorDeviceNode :data="node.data" :selected="node.selected"
       /></template>
+      <template #node-area="node"
+        ><div class="monitor-area-node">
+          <Layers :size="25" /><strong>{{ node.data.name }}</strong
+          ><span>本页 {{ node.data.count }} 台 · 离线 {{ node.data.offline }} 台</span
+          ><small>点击展开区域设备</small>
+        </div></template
+      >
       <Background color="#dce4f1" :gap="20" /><Controls :show-interactive="false" /><MiniMap
         :pannable="true"
         :zoomable="true"

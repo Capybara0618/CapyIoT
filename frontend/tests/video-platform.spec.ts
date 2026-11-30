@@ -40,7 +40,8 @@ test('business pages keep the same light theme and navigation at desktop and mob
     ]) {
       await page.goto(path)
       await expect(page.locator('.page-header h1')).toBeVisible()
-      if (path === '/topology') await expect(page.getByText('选择中心设备')).toBeVisible()
+      if (path === '/topology')
+        await expect(page.getByRole('heading', { name: '设备监控', exact: true })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
       await expect(page.locator('.video-error')).toHaveCount(0)
     }
@@ -51,8 +52,8 @@ test('an operator can inspect scope-limited assets but cannot register or replac
   page,
 }) => {
   await login(page, 'operator')
-  await page.goto('/devices')
-  await expect(page.getByRole('heading', { name: '设备资产' })).toBeVisible()
+  await page.goto('/devices/manage')
+  await expect(page.getByRole('heading', { name: '设备资产维护' })).toBeVisible()
   await expect(page.getByText('注册设备', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '更换设备密钥' })).toHaveCount(0)
   await expect(page.locator('.video-error')).toHaveCount(0)
@@ -65,7 +66,7 @@ test('platform administrators manage identities without implicit business data a
   await page.getByRole('link', { name: '管理用户与授权' }).click()
   await expect(page.getByRole('heading', { name: '账号与授权' })).toBeVisible()
   await expect(page.getByRole('cell', { name: 'supervisor', exact: true })).toBeVisible()
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   await expect(page).toHaveURL(/dashboard\?notice=access-denied/)
   await expect(page.getByText('原目标页面不在当前权限范围内，已返回工作台。')).toBeVisible()
 })
@@ -88,7 +89,7 @@ test('new assets expose a one-time credential and remain unknown until real inpu
 }) => {
   await login(page, 'supervisor')
   const code = 'UI-IPC-' + Date.now()
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   await page.getByRole('button', { name: '登记设备', exact: true }).click()
   const registration = page.getByRole('dialog', { name: '登记设备', exact: true })
   await registration.getByLabel('资产编号', { exact: true }).fill(code)

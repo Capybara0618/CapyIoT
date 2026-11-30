@@ -1,0 +1,386 @@
+import { expect, test, type Page } from '@playwright/test'
+const stamp = '2026-11-30T01:00:00Z'
+function device(id: string, name: string, type = 'IPC', areaId = 'AREA-1') {
+  return {
+    deviceId: id,
+    name,
+    assetCode: 'ASSET-' + id,
+    deviceType: type,
+    areaId,
+    areaName: areaId === 'AREA-1' ? '入口区域' : '办公楼',
+    assetStatus: 'IN_SERVICE',
+    connectivityStatus: 'ONLINE',
+    healthStatus: 'HEALTHY',
+    healthAvailability: 'AVAILABLE',
+    dataFreshness: 'FRESH',
+    lastHeartbeatReceivedAt: stamp,
+    lastBusinessDataReceivedAt: stamp,
+    version: 1,
+    networkDependencies: [] as unknown[],
+  }
+}
+async function fixture(page: Page, readonly = false) {
+  const state = {
+    nodes: [
+      device('sw', '入口交换机', 'SWITCH'),
+      device('ipc', '入口摄像机'),
+      device('nvr', '孤立录像机', 'NVR'),
+      device('office', '办公摄像机', 'IPC', 'AREA-2'),
+    ],
+    fail: false,
+    expirySeconds: 20,
+    requests: [] as string[],
+    writes: [] as string[],
+    heldArea: false,
+    release: undefined as (() => void) | undefined,
+  }
+  const user = {
+    userId: 'monitor-user',
+    loginName: 'supervisor',
+    displayName: '运维主管',
+    authorizationVersion: 1,
+    roleCodes: [readonly ? 'OPS_OPERATOR' : 'OPS_SUPERVISOR'],
+    permissionCodes: [
+      'device.read',
+      'topology.read',
+      'incident.read',
+      'workorder.read',
+      'event.read',
+      ...(readonly ? [] : ['device.manage', 'topology.manage']),
+    ],
+    scopeSummaries: [
+      {
+        grantId: 'g',
+        roleCode: 'OPS_SUPERVISOR',
+        scopeType: 'PARK',
+        parkId: 'CAMPUS-A',
+        rootAreaIds: [],
+        assignmentRelation: null,
+      },
+    ],
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname.replace('/api/v1', '')
+    const ok = (data: unknown) => route.fulfill({ json: { code: 'OK', data } })
+    if (path === '/auth/login')
+      return ok({
+        accessToken: 'offline-fixture',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        user,
+      })
+    if (req.method() !== 'GET') {
+      state.writes.push(path)
+      return route.fulfill({ status: 400, json: { code: 'STOP', message: '不允许测试写入' } })
+    }
+    if (path === '/auth/me') return ok(user)
+    if (path === '/health') return ok({ status: 'UP' })
+    state.requests.push(url.pathname + url.search)
+    if (path === '/areas')
+      return ok([
+        {
+          areaId: 'BUILDING',
+          parentAreaId: null,
+          areaType: 'BUILDING',
+          name: '办公楼',
+          areaCode: 'B',
+        },
+        {
+          areaId: 'FLOOR',
+          parentAreaId: 'BUILDING',
+          areaType: 'FLOOR',
+          name: '一层',
+          areaCode: 'F',
+        },
+        {
+          areaId: 'AREA-1',
+          parentAreaId: 'FLOOR',
+          areaType: 'AREA',
+          name: '入口区域',
+          areaCode: 'A1',
+        },
+        {
+          areaId: 'AREA-2',
+          parentAreaId: 'BUILDING',
+          areaType: 'AREA',
+          name: '办公区域',
+          areaCode: 'A2',
+        },
+      ])
+    if (path === '/devices/summary')
+      return ok({ total: 124, online: 120, offline: 3, unknown: 1, abnormal: 2 })
+    if (path === '/topology/monitor') {
+      if (state.fail)
+        return route.fulfill({
+          status: 503,
+          json: { code: 'UNAVAILABLE', message: '监控源暂不可用' },
+        })
+      if (url.searchParams.get('areaId') === 'AREA-1' && state.heldArea)
+        await new Promise<void>((resolve) => {
+          state.release = resolve
+        })
+      const keyword = url.searchParams.get('keyword'),
+        type = url.searchParams.get('deviceType'),
+        area = url.searchParams.get('areaId'),
+        status = url.searchParams.get('connectivityStatus'),
+        pageNo = Number(url.searchParams.get('page') ?? 1)
+      let nodes =
+        keyword === '101'
+          ? [device('device-101', '第101台摄像机')]
+          : state.nodes.map((d) => ({ ...d }))
+      if (area) nodes = nodes.filter((d) => d.areaId === area)
+      if (type) nodes = nodes.filter((d) => d.deviceType === type)
+      if (status) nodes = nodes.filter((d) => d.connectivityStatus === status)
+      if (pageNo === 2 && !keyword) nodes = [device('device-101', '第101台摄像机')]
+      const ids = nodes.map((d) => d.deviceId),
+        relations = [
+          {
+            relationId: 'network',
+            relationType: 'NETWORK',
+            sourceDeviceId: 'sw',
+            targetDeviceId: 'ipc',
+            version: 1,
+          },
+          {
+            relationId: 'video',
+            relationType: 'VIDEO',
+            sourceDeviceId: 'nvr',
+            targetDeviceId: 'ipc',
+            version: 1,
+          },
+        ].filter((r) => ids.includes(r.sourceDeviceId) && ids.includes(r.targetDeviceId))
+      return route.fulfill({
+        headers: {
+          'X-CapyIoT-Valid-Until': new Date(Date.now() + state.expirySeconds * 1000).toISOString(),
+        },
+        json: {
+          code: 'OK',
+          data: {
+            nodes,
+            relations,
+            total: keyword || area || type || status ? nodes.length : 124,
+            page: pageNo,
+            size: Number(url.searchParams.get('size') ?? 40),
+            asOf: new Date().toISOString(),
+            relationCoverage: url.searchParams.has('deviceId') ? 'CONTEXT' : 'PAGE_ONLY',
+            relationsTruncated: false,
+          },
+        },
+      })
+    }
+    if (path.startsWith('/devices/'))
+      return ok(
+        state.nodes.find((d) => d.deviceId === path.split('/').at(-1)) ??
+          device('device-101', '第101台摄像机'),
+      )
+    if (path === '/devices')
+      return ok({ items: state.nodes, total: state.nodes.length, page: 1, size: 20 })
+    if (path === '/topology/context')
+      return ok({
+        nodes: state.nodes,
+        relations: [],
+        asOf: new Date().toISOString(),
+        completeness: 'COMPLETE',
+      })
+    if (path === '/incidents' || path === '/workorders' || path.includes('/status-history'))
+      return ok({ items: [], total: 0, page: 1, size: 20 })
+    return ok([])
+  })
+  await page.goto('/login')
+  await page.getByLabel('账号', { exact: true }).fill('supervisor')
+  await page.getByLabel('密码', { exact: true }).fill('offline-fixture')
+  await page.getByRole('button', { name: '进入工作台' }).click()
+  await expect(page).toHaveURL(/dashboard$/)
+  await page.goto('/devices')
+  await expect(page.locator('.monitor-node')).toHaveCount(4)
+  return state
+}
+test('merged monitor renders region hierarchy, isolated devices, status nodes and a nonmodal inspector', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await expect(page.getByRole('heading', { name: '设备监控', exact: true })).toBeVisible()
+  await expect(
+    page
+      .getByRole('complementary', { name: '主导航' })
+      .getByRole('link', { name: '设备拓扑', exact: true }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '楼栋楼层与区域' })).toContainText('一层')
+  await expect(page.locator('.monitor-node').filter({ hasText: '孤立录像机' })).toBeVisible()
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  const inspector = page.getByRole('complementary', { name: '设备详情' })
+  await expect(inspector).toContainText('入口摄像机')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await inspector.getByRole('button', { name: '关闭设备详情' }).click()
+  await expect(inspector).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
+test('area, server-side search, pagination and list selection use the same scoped monitor', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await page
+    .getByRole('navigation', { name: '楼栋楼层与区域' })
+    .getByRole('button', { name: '入口区域', exact: true })
+    .click()
+  await expect(page.locator('.monitor-node')).toHaveCount(3)
+  expect(
+    state.requests.some((p) => p.includes('areaId=AREA-1') && p.includes('parkId=CAMPUS-A')),
+  ).toBe(true)
+  await page
+    .getByRole('navigation', { name: '楼栋楼层与区域' })
+    .getByRole('button', { name: '全部授权区域' })
+    .click()
+  await page
+    .getByRole('navigation', { name: '设备监控分页' })
+    .getByRole('button', { name: '下一页', exact: true })
+    .click()
+  await expect(page.locator('.monitor-node')).toContainText('第101台摄像机')
+  await page.getByLabel('搜索设备', { exact: true }).fill('101')
+  await page.getByRole('button', { name: '查询设备' }).click()
+  await expect(page.locator('.monitor-node')).toHaveCount(1)
+  expect(state.requests.some((p) => p.includes('keyword=101') && p.includes('page=1'))).toBe(true)
+  await page.getByRole('button', { name: '列表', exact: true }).click()
+  await expect(page.locator('.monitor-list')).toContainText('第101台摄像机')
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: '设备详情' })).toContainText('第101台摄像机')
+})
+test('relationship filters display actual registered edges without inferred connections', async ({
+  page,
+}) => {
+  await fixture(page)
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(1)
+  await page
+    .getByRole('group', { name: '关系类型' })
+    .getByRole('button', { name: '供电', exact: true })
+    .click()
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(0)
+  await expect(page.locator('.monitor-node')).toHaveCount(4)
+  await page
+    .getByRole('group', { name: '关系类型' })
+    .getByRole('button', { name: '视频', exact: true })
+    .click()
+  await expect(page.locator('.vue-flow__edge')).toHaveCount(1)
+})
+test('real response changes trigger status emphasis while heartbeat alone does not fabricate an incident', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.nodes[1]!.connectivityStatus = 'OFFLINE'
+  state.nodes[0]!.lastHeartbeatReceivedAt = '2026-11-30T01:00:05Z'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.monitor-node.offline')).toContainText('入口摄像机')
+  await expect(page.getByRole('region', { name: '本页最近观测变化' })).toContainText('在线 → 离线')
+  expect(state.writes).toEqual([])
+})
+test('automatic updates pause in hidden tabs and resume with an immediate scoped read', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await expect
+    .poll(() => state.requests.filter((p) => p.startsWith('/api/v1/topology/monitor')).length, {
+      timeout: 8000,
+    })
+    .toBeGreaterThanOrEqual(2)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const before = state.requests.length
+  await page.waitForTimeout(5500)
+  expect(state.requests.length).toBe(before)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => state.requests.length).toBeGreaterThan(before)
+})
+test('refresh preserves a manually zoomed viewport and selected device', async ({ page }) => {
+  const state = await fixture(page)
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  await page.locator('.vue-flow__controls-zoomin').click()
+  const viewport = page.locator('.vue-flow__viewport')
+  const before = await viewport.getAttribute('style')
+  state.nodes[0]!.lastHeartbeatReceivedAt = '2026-11-30T01:00:05Z'
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeEnabled()
+  expect(await viewport.getAttribute('style')).toBe(before)
+  await expect(page.getByRole('complementary', { name: '设备详情' })).toContainText('入口摄像机')
+})
+test('failed updates stop the live indicator and hard-expired snapshots disappear', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await page.getByRole('switch', { name: '自动更新设备状态' }).click()
+  state.expirySeconds = 1
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByRole('button', { name: '刷新', exact: true })).toBeEnabled()
+  state.fail = true
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByText('监控源暂不可用')).toBeVisible()
+  await expect(page.locator('.monitor-sync-dot.live')).toHaveCount(0)
+  await expect(page.locator('.monitor-node')).toHaveCount(0, { timeout: 3000 })
+  expect(state.writes).toEqual([])
+})
+test('late area responses cannot replace a more recent area selection', async ({ page }) => {
+  const state = await fixture(page)
+  state.heldArea = true
+  const tree = page.getByRole('navigation', { name: '楼栋楼层与区域' })
+  await tree.getByRole('button', { name: '入口区域', exact: true }).click()
+  await expect.poll(() => typeof state.release).toBe('function')
+  await tree.getByRole('button', { name: '办公区域', exact: true }).click()
+  await expect(page.locator('.monitor-node')).toHaveCount(1)
+  await expect(page.locator('.monitor-node')).toContainText('办公摄像机')
+  state.release!()
+  await expect(page.locator('.monitor-node')).toContainText('办公摄像机')
+})
+test('old topology links open a device context and asset maintenance remains permission gated', async ({
+  page,
+}) => {
+  await fixture(page, true)
+  await page.goto('/topology?deviceId=ipc')
+  await expect(page).toHaveURL(/\/devices\?.*context=true/)
+  await expect(page.getByRole('complementary', { name: '设备详情' })).toContainText('入口摄像机')
+  await expect(page.getByRole('button', { name: '登记设备', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '关系与点位维护' })).toHaveCount(0)
+  await page.getByRole('button', { name: '设备资料', exact: true }).click()
+  await expect(page).toHaveURL(/\/devices\/manage\?id=ipc/)
+  await expect(page.getByRole('dialog')).toContainText('入口摄像机')
+  await expect(page.getByRole('button', { name: '更换设备密钥', exact: true })).toHaveCount(0)
+})
+test('layout terminates on cyclic relations and preserves all nodes; state diff ignores unavailable health', async ({
+  page,
+}) => {
+  await page.goto('/login')
+  const result = await page.evaluate(async () => {
+    const { monitorPositions, changedDevices } = await import(
+      /* @vite-ignore */ String('/src/deviceMonitor.ts')
+    )
+    const nodes = [
+      {
+        deviceId: 'a',
+        name: 'a',
+        connectivityStatus: 'ONLINE',
+        healthStatus: 'HEALTHY',
+        healthAvailability: 'AVAILABLE',
+      },
+      { deviceId: 'b', name: 'b', connectivityStatus: 'UNKNOWN' },
+    ]
+    const edges = [
+      { sourceDeviceId: 'a', targetDeviceId: 'b' },
+      { sourceDeviceId: 'b', targetDeviceId: 'a' },
+    ]
+    return {
+      positions: [...monitorPositions(nodes, edges).values()],
+      changes: changedDevices(
+        nodes,
+        [{ ...nodes[0], healthStatus: 'UNKNOWN', healthAvailability: 'UNAVAILABLE' }, nodes[1]],
+        new Date().toISOString(),
+      ),
+    }
+  })
+  expect(result.positions).toHaveLength(2)
+  expect(result.positions[0]).not.toEqual(result.positions[1])
+  expect(result.changes).toEqual([])
+})

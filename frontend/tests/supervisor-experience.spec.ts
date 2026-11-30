@@ -26,7 +26,7 @@ test('initial loading uses a skeleton and refresh keeps the same visible records
     await new Promise<void>((resolve) => pending.push(resolve))
     await route.continue()
   })
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   await expect(page.locator('.read-skeleton')).toBeVisible()
   await expect(page.locator('.asset-table')).toBeHidden()
   await expect(page.locator('.breadcrumb, .read-time')).toHaveCount(0)
@@ -48,7 +48,7 @@ test('query changes preserve the active creation form and reduced motion disable
 }) => {
   await login(page)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   await page.getByRole('button', { name: '登记设备', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('资产编号', { exact: true }).fill('UNSAVED-LOADING-REVIEW')
@@ -58,7 +58,7 @@ test('query changes preserve the active creation form and reduced motion disable
         config: { globalProperties: { $router: { replace: (value: string) => Promise<unknown> } } }
       }
     }
-    await app.__vue_app__!.config.globalProperties.$router.replace('/devices?page=2')
+    await app.__vue_app__!.config.globalProperties.$router.replace('/devices/manage?page=2')
   })
   await expect(dialog.getByLabel('资产编号', { exact: true })).toHaveValue('UNSAVED-LOADING-REVIEW')
   const motion = await page.locator('.asset-page').evaluate((el) => ({
@@ -82,12 +82,13 @@ test('mobile navigation keeps full content width and returns keyboard focus afte
   await expect(dialog).toHaveCount(0)
   await expect(trigger).toBeFocused()
   await trigger.click()
-  await dialog.getByRole('link', { name: '设备资产', exact: true }).click()
+  await dialog.getByRole('link', { name: '设备监控', exact: true }).click()
   await expect(page).toHaveURL(/\/devices$/)
   await expect(dialog).toHaveCount(0)
   const content = await page.locator('#main-content').boundingBox()
   expect(content!.width).toBeGreaterThan(360)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.goto('/devices/manage')
   const first = page.locator('.asset-table tbody tr').first()
   await expect(first).toBeVisible()
   expect(await first.evaluate((el) => getComputedStyle(el).display)).toBe('grid')
@@ -133,7 +134,7 @@ test('AC-04 and UE-04: registration protects dirty input, traps focus, restores 
   page,
 }) => {
   await login(page)
-  await page.goto('/devices')
+  await page.goto('/devices/manage')
   const trigger = page.getByRole('button', { name: '登记设备', exact: true })
   await trigger.click()
   const dialog = page.getByRole('dialog')
