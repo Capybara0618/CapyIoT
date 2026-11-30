@@ -188,6 +188,10 @@ function close() {
   closureBusy.value = false
   void url.update({ id: null })
 }
+function closeAnomaly() {
+  anomaly.value = null
+  if (action.value === 'dismiss') action.value = ''
+}
 function chooseAction(value: string) {
   moreMenu.value?.removeAttribute('open')
   action.value = value
@@ -619,14 +623,10 @@ onMounted(
       title="异常证据核查"
       :dirty="action === 'dismiss' && !!form.reason"
       :busy="busy"
-      @close="
-        anomaly = null
-        if (action === 'dismiss') action = ''
-      "
+      @close="closeAnomaly"
     >
       <div class="incident-status">
-        <strong>{{ label(anomaly.anomalyType) }}</strong
-        ><ValueBadge :value="anomaly.status" />
+        <strong>{{ label(anomaly.anomalyType) }}</strong><ValueBadge :value="anomaly.status" />
       </div>
       <p><DeviceReference :device-id="anomaly.deviceId" /></p>
       <IncidentEvidenceGroups

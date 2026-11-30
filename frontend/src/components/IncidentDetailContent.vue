@@ -191,8 +191,7 @@ async function moveTab(event: KeyboardEvent, index: number) {
             <li v-for="order in incident.workOrders" :key="order.workOrderId">
               <RouterLink :to="'/workorders?id=' + order.workOrderId">{{
                 order.workOrderNo
-              }}</RouterLink
-              ><ValueBadge :value="order.status" />
+              }}</RouterLink><ValueBadge :value="order.status" />
             </li>
           </ul>
           <p v-else-if="!progressIncomplete" class="video-muted">尚无关联维修工单。</p>
