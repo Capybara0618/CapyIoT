@@ -101,7 +101,7 @@ onMounted(async () => {
       <p class="video-muted">
         只查看当前授权范围；记录用于追溯，不提供修改、删除或重放。未记录的动作不会由页面补造。
       </p>
-      <form class="video-toolbar" @submit.prevent="load(1)">
+      <form class="video-toolbar labeled-filters" @submit.prevent="load(1)">
         <label
           >操作人ID<input
             v-model="filters.actorUserId"

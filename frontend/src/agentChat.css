@@ -11,7 +11,7 @@
 .agent-conversation {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
   min-width: 0;
 }
 .agent-sessions {
@@ -299,4 +299,19 @@
   .agent-welcome {
     padding: 15px 0;
   }
+}
+
+.agent-history-toggle { display: none !important; }
+.agent-history-content { display: grid; gap: 4px; }
+.agent-answer { line-height: 1.9; }
+.agent-conversation-title { background: #fbfcff; }
+.agent-composer textarea:focus-visible { border-color: #7a9ed7; }
+@media (max-width: 760px) {
+  .agent-history-toggle { display: inline-flex !important; width: 100%; }
+  .agent-sessions:not(.expanded) .agent-history-content { display: none; }
+  .agent-sessions { padding: 8px; }
+  .agent-history-content { padding: 12px 4px 4px; }
+  .agent-conversation { height: max(580px, calc(100dvh - 240px)); min-height: 580px; }
+  .agent-conversation-title { flex-wrap: wrap; gap: 6px; }
+  .agent-conversation-title .video-muted { font-size: 11px; }
 }

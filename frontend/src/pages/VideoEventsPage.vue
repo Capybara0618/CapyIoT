@@ -81,7 +81,7 @@ onMounted(async () => {
     <section class="video-panel">
       <h2>核查设备发生了什么，以及平台如何处理</h2>
       <DevicePicker v-model="filters.deviceId" label="事件设备" :active-only="false" />
-      <form class="video-toolbar" @submit.prevent="load(1)">
+      <form class="video-toolbar labeled-filters" @submit.prevent="load(1)">
         <select v-model="filters.eventType" aria-label="事件类型">
           <option value="">全部业务事件</option>
           <option
@@ -110,7 +110,7 @@ onMounted(async () => {
         发生时间由设备提供，接收时间由平台记录。心跳用于连接判断，不作为长期业务事件保存。
       </p>
       <div class="video-table-wrap">
-        <table class="video-table">
+        <table class="video-table responsive-records">
           <thead>
             <tr>
               <th>事件</th>
@@ -123,14 +123,14 @@ onMounted(async () => {
           </thead>
           <tbody>
             <tr v-for="e in list.data.value?.items" :key="e.eventId">
-              <td>{{ label(e.eventType) }}</td>
-              <td>
+              <td class="record-identity"><strong class="table-title">{{ label(e.eventType) }}</strong></td>
+              <td data-label="设备">
                 {{ e.deviceName ?? e.deviceId }}<small>{{ e.assetCode }}</small>
               </td>
-              <td>{{ formatTime(e.occurredAt) }}</td>
-              <td>{{ formatTime(e.receivedAt) }}</td>
-              <td><ValueBadge :value="e.processingStatus" /></td>
-              <td><button class="link" @click="open(e)">详情</button></td>
+              <td data-label="设备发生时间">{{ formatTime(e.occurredAt) }}</td>
+              <td data-label="平台接收时间">{{ formatTime(e.receivedAt) }}</td>
+              <td data-label="处理"><ValueBadge :value="e.processingStatus" /></td>
+              <td class="record-actions"><button class="link" @click="open(e)">详情</button></td>
             </tr>
           </tbody>
         </table>

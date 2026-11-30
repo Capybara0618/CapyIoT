@@ -31,7 +31,7 @@ watch(
     <PageHeader />
     <section class="video-panel">
       <h2>设备接入与核查</h2>
-      <p>登记资产 → 保存本次密钥并投用 → 建立关系与点位 → 核查实际上报。</p>
+      <ol class="connection-steps"><li><span>01</span><strong>登记资产</strong><p>明确设备与安装区域</p></li><li><span>02</span><strong>保存密钥并投用</strong><p>安全配置接入身份</p></li><li><span>03</span><strong>建立关系与点位</strong><p>补齐实际连接关系</p></li><li><span>04</span><strong>核查实际上报</strong><p>分别检查连接与业务</p></li></ol>
       <p class="video-notice">
         登记不等于已经接入。当前使用虚拟IPC、NVR和交换机上报，平台不接收视频画面，也不远程控制设备。
       </p>

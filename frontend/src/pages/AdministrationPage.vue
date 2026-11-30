@@ -31,6 +31,7 @@ const users = ref<User[]>([]),
       createdAt: string
     }[]
   >([])
+const auditError = ref('')
 const error = ref(''),
   busy = ref(false)
 const create = reactive({ loginName: '', displayName: '', password: '' }),
@@ -56,7 +57,9 @@ async function run(task: () => Promise<void>) {
 }
 async function load() {
   users.value = await core<User[]>('/users')
-  audit.value = (await core<Page<(typeof audit.value)[number]>>('/audit-records?size=50')).items
+  auditError.value = ''
+  try { audit.value = (await core<Page<(typeof audit.value)[number]>>('/audit-records?size=50')).items }
+  catch (cause) { audit.value = []; auditError.value = (cause as Error).message }
 }
 async function open(id: string) {
   selected.value = await core<User>('/users/' + id)
@@ -214,7 +217,7 @@ onMounted(() =>
       </form>
     </details>
     <section class="video-panel">
-      <h2>平台操作记录</h2>
+      <h2>平台操作记录</h2><p v-if="auditError" class="video-error" role="status">操作记录暂不可用：{{ auditError }}<button class="link" @click="run(load)">重试</button></p>
       <table class="video-table">
         <thead>
           <tr>
