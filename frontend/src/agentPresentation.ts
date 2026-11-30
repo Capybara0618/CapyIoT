@@ -47,7 +47,7 @@ export function evidenceLinks(reference: EvidenceReference) {
       links.push({
         ...target,
         label: target.label + ' ' + object.sourceId,
-        query: { id: object.sourceId },
+        query: object.sourceType==='INCIDENT'?{issueKey:'incident:'+object.sourceId}:{ id: object.sourceId },
       })
   }
   const device = reference.sourceObjects?.find(

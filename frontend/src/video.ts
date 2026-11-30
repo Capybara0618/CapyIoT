@@ -214,6 +214,15 @@ export interface WorkOperation {
   workOrderId: string | null
   checkedAt: string
 }
+export async function restoreWorkOperation(id:string){
+  const generation=sessionGeneration
+  const result=await core<WorkOperation & {retryPath?:string;retryBody?:string;idempotencyKey?:string}>('/workorder-operations/'+encodeURIComponent(id))
+  if(generation!==sessionGeneration)throw new ApiError('会话已变化，请重新加载',401)
+  if(result.retryPath&&result.retryBody&&result.idempotencyKey&&!['COMMITTED','ABORTED'].includes(result.state)){
+    const content=typeof result.retryBody==='string'?JSON.stringify(JSON.parse(result.retryBody)):JSON.stringify(result.retryBody)
+    uncertainWorkOrder.value={path:result.retryPath,content,method:'POST',operationId:id};pending.set('POST'+result.retryPath+content,result.idempotencyKey)
+  }return result
+}
 export async function checkWorkOperation() {
   const command = uncertainWorkOrder.value
   const generation = sessionGeneration
@@ -314,6 +323,7 @@ export function query(values: Record<string, string | number | undefined>) {
   return params.toString()
 }
 export const labels: Record<string, string> = {
+  NO_DISPATCH: '无需派修',
   PREPARED: '已受理，待核对',
   RESERVED: '已预约，待完成',
   COMMITTED: '操作已完成',

@@ -30,7 +30,8 @@ final class IssueQueries {
       q.where.append(" AND EXISTS(SELECT 1 FROM anomaly f WHERE (u.source_type='anomaly' AND f.anomaly_id=u.source_id AND f.device_id IN (:aa)) OR (u.source_type='incident' AND f.device_id IN (:ia) AND EXISTS(SELECT 1 FROM incident_anomaly_link fl WHERE fl.incident_id=u.source_id AND fl.anomaly_id=f.anomaly_id)))");
     }
     source=source.replace("a.severity IN ('CRITICAL','ERROR')","a.severity='FAULT'");
-    var result=q.fetch(store.db,source,"u.*","u.priority,u.opened_at,u.issue_key",page,size,Views::row);
+    final String table=source;
+    var result=store.read.execute(s->q.fetch(store.db,table,"u.*","u.priority,u.opened_at,u.issue_key",page,size,Views::row));
     @SuppressWarnings("unchecked") var rows=(List<Map<String,Object>>)result.get("items");
     enrich(actor,rows);return result;
   }

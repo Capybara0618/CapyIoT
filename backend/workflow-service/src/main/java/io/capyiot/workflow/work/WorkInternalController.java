@@ -19,6 +19,9 @@ class WorkInternalController {
 
   @PostMapping("/internal/v1/incidents/order-summaries")
   ApiResponse<?> summaries(@RequestBody WorkOrderApi.SummaryRequest body,HttpServletRequest req){
+    return ok(store.read.execute(s->summaries(body)),req);
+  }
+  private WorkOrderApi.Summaries summaries(WorkOrderApi.SummaryRequest body){
     var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",body.incidentIds());
     var db=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
     var orders=db.queryForList("SELECT incident_id,COUNT(*) total,SUM(status NOT IN ('CLOSED','CANCELLED')) active,SUM(status='VERIFYING') verifying FROM work_order WHERE incident_id IN (:ids) GROUP BY incident_id",params);
@@ -28,7 +31,7 @@ class WorkInternalController {
       var o=orders.stream().filter(r->id.equals(r.get("incident_id"))).findFirst().orElse(java.util.Map.of());
       var p=pending.stream().filter(r->id.equals(r.get("incident_id"))).findFirst().orElse(java.util.Map.of());
       result.add(new WorkOrderApi.Summary(id,((Number)o.getOrDefault("total",0)).longValue(),((Number)o.getOrDefault("active",0)).longValue(),((Number)o.getOrDefault("verifying",0)).longValue(),((Number)p.getOrDefault("pending",0)).longValue(),at));
-    }return ok(new WorkOrderApi.Summaries(result),req);
+    }return new WorkOrderApi.Summaries(result);
   }
 
   private <T> ApiResponse<T> ok(T value, HttpServletRequest req) {

@@ -54,6 +54,8 @@ const actors = computed(() => [
   ).entries(),
 ])
 const actions: Record<string, string> = {
+  IssueNoDispatch: '无需派修',
+  IssueReopened: '重新处理异常',
   IncidentClosed: '关闭故障',
   IncidentReviewed: '故障研判',
   IncidentCreated: '创建故障',
@@ -73,7 +75,7 @@ const resultName = (r: Audit) =>
   ({ SUCCESS: '成功', REJECTED: '被拒绝', FAILED: '失败' })[r.result] ?? r.result
 const objectPath = (r: Audit) =>
   r.resourceType === 'INCIDENT'
-    ? '/alarms?id=' + encodeURIComponent(r.resourceId)
+    ? '/alarms?issueKey=incident:' + encodeURIComponent(r.resourceId)
     : r.resourceType === 'WORK_ORDER'
       ? '/workorders?id=' + encodeURIComponent(r.resourceId)
       : r.resourceType === 'DEVICE'

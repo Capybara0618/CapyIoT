@@ -138,6 +138,7 @@ class GatewayRoutes {
                         "/api/v1/workorder-assignees",
                         "/api/v1/workorder-requests/**",
                         "/api/v1/workorder-operations/**",
+                        "/api/v1/workorder-operations",
                         "/api/v1/devices/*/maintenance-history")
                     .uri(workflowUrl))
         .route(

@@ -150,6 +150,7 @@ final class WorkOperations {
                 "INSERT INTO work_order_operation_device(operation_id,device_id) VALUES(?,?)",
                 id,
                 device);
+          try{store.db.update("UPDATE work_order_operation SET command_path=?,command_json=? WHERE operation_id=?",command instanceof WorkOrderModels.FromIssue?"/workorder-requests/from-issue":type.equals("WorkOrderCreated")?"/workorders":"/workorders/"+target+"/reopen",json.writeValueAsString(command),id);}catch(com.fasterxml.jackson.core.JsonProcessingException invalid){throw new IllegalStateException("Invalid command",invalid);}
           var prepared = row(id);
           operationEvent(prepared, "WorkOrderOperationPrepared", "INTENT_PERSISTED");
           return intent(prepared);

@@ -88,7 +88,7 @@ class QueryIncidents(TimeRange, Pagination):
     deviceId: ID | None = None
     areaId: ID | None = None
     status: (
-        Literal["PENDING_REVIEW", "OPEN", "PROCESSING", "PENDING_CLOSE", "CLOSED", "REJECTED"]
+        Literal["PENDING_REVIEW", "OPEN", "PROCESSING", "PENDING_CLOSE", "CLOSED", "REJECTED", "NO_DISPATCH"]
         | None
     ) = None
     priority: Literal["P1", "P2", "P3", "P4"] | None = None
