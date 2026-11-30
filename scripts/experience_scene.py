@@ -210,7 +210,10 @@ def provision(target, folder):
         for key, parent, kind, label in AREAS:
             code = "SCENE-" + key
             row = next((a for a in existing_areas if a["areaCode"] == code), None)
-            row = row or api.call("/areas?parkId=" + PARK, {"parentAreaId": areas[parent]["areaId"] if parent else None, "areaType": kind, "areaCode": code, "name": label}, key="area/" + key)
+            if not row:
+                body = {"parkId": PARK, "parentAreaId": areas[parent]["areaId"] if parent else None, "areaType": kind, "areaCode": code, "name": label}
+                created = api.call("/areas", body, key="area/" + key)
+                row = {**body, **created}
             if row["name"] != label or row["areaType"] != kind or row.get("parentAreaId") != (areas[parent]["areaId"] if parent else None):
                 raise ValueError("Scene area differs; review the intentional change")
             areas[key] = row
