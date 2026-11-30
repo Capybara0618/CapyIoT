@@ -9,6 +9,12 @@ import experience_scene as scene
 
 
 class ExperienceSceneTest(unittest.TestCase):
+    def test_uncommitted_empty_partition_is_safe_but_missing_nonempty_offset_is_not(self):
+        self.assertTrue(scene.positions_drained({"topic/0": {"offset": "-", "end": "0"}}))
+        self.assertFalse(scene.positions_drained({"topic/0": {"offset": "-", "end": "2"}}))
+        self.assertFalse(scene.positions_drained({"topic/0": {"offset": "1", "end": "2"}}))
+        self.assertFalse(scene.positions_drained({}))
+
     def test_requires_exact_experience_project(self):
         for name in ["capyiot", "production", "capyiot-ms-verify-scene", "capyiot-ms-experience-copy"]:
             with self.assertRaises(ValueError):

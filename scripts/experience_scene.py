@@ -87,7 +87,15 @@ def wait_until(predicate, seconds=180):
     raise TimeoutError("Scene maintenance deadline exceeded; inspect saved state before continuing")
 
 
-def reset(target, folder):
+def positions_drained(positions):
+    return bool(positions) and all(
+        p["offset"] == p["end"] and p["offset"].isdigit()
+        or p["offset"] == "-" and p["end"] == "0"
+        for p in positions.values()
+    )
+
+
+def archive(target, folder):
     if folder.exists():
         raise ValueError("Use a new reset report directory; never overwrite the backup")
     folder.mkdir(parents=True)
@@ -95,7 +103,7 @@ def reset(target, folder):
     mysql = service(items, "mysql")["id"]
     kafka = service(items, "kafka")["id"]
     before = inventory(mysql)
-    sql = reset_sql(before["tables"])
+    reset_sql(before["tables"])
     if db(mysql, "SELECT COUNT(*) FROM device_db.park WHERE park_id<>'CAMPUS-A';").strip() != "0":
         raise ValueError("Another park exists; this cleanup requires an explicit separate design")
     if db(mysql, "SELECT COUNT(*) FROM platform_db.user_access_grant_area;").strip() != "0":
@@ -118,15 +126,35 @@ def reset(target, folder):
     def drained():
         pending_outbox = db(mysql, " UNION ALL ".join("SELECT COUNT(*) FROM " + s + ".outbox_event WHERE status<>'SENT'" for s in SCHEMAS if s != "agent_db") + ";")
         positions = offsets(kafka)
-        return all(n == "0" for n in pending_outbox.split()) and bool(positions) and all(p["offset"] == p["end"] and p["offset"].isdigit() for p in positions.values())
+        return all(n == "0" for n in pending_outbox.split()) and positions_drained(positions)
 
     wait_until(drained)
     frozen = stop_apps(target.project)
-    backup = snapshot(target, frozen, folder / "backup")
+    snapshot(target, frozen, folder / "backup")
     validate_backup(folder / "backup")
     # No consumer offset or topic reset: old records have been fully consumed.
     if not drained():
         raise ValueError("Backlog appeared during freeze; preserve backup and investigate")
+    print("All writers frozen; full backup verified; reset has not run", flush=True)
+
+
+def reset(target, folder):
+    _, backup = validate_backup(folder / "backup")
+    bundle = json.loads((folder / "backup/bundle-manifest.json").read_text(encoding="utf8"))
+    if bundle["project"] != target.project:
+        raise ValueError("Backup belongs to another project")
+    items = containers(target.project)
+    if any(c["running"] and c["service"] in {*APPS, "frontend", "simulator", "emqx"} for c in items):
+        raise ValueError("Every writer must remain frozen after archive")
+    mysql = service(items, "mysql")["id"]
+    if mysql not in {c["id"] for c in backup["sourceContainers"] if c["service"] == "mysql"}:
+        raise ValueError("Backup source database identity differs")
+    if not positions_drained(offsets(service(items, "kafka")["id"])):
+        raise ValueError("Backlog detected; do not reset")
+    before = inventory(mysql)
+    if before != backup["inventory"]:
+        raise ValueError("Frozen database changed since archive; take a new archive")
+    sql = reset_sql(before["tables"])
     db(mysql, sql)
     after = inventory(mysql)
     protected = [t for t in before["tables"] if t.startswith("platform_db.") and t != "platform_db.audit_record"]
@@ -253,7 +281,7 @@ def compose_scene(target, scenario, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["reset", "provision", "steady", "fault"])
+    parser.add_argument("action", choices=["archive", "reset", "provision", "steady", "fault"])
     parser.add_argument("--project", required=True)
     parser.add_argument("--env-file", required=True, type=Path)
     parser.add_argument("--report-dir", required=True, type=Path)
@@ -273,7 +301,9 @@ def main():
     if target.bundle == folder or target.bundle in folder.parents or folder in target.bundle.parents:
         raise ValueError("Keep reports and credentials in separate directories")
     with lock(target.bundle):
-        if args.action == "reset":
+        if args.action == "archive":
+            archive(target, folder)
+        elif args.action == "reset":
             reset(target, folder)
         elif args.action == "provision":
             provision(target, folder)
