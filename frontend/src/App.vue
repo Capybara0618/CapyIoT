@@ -43,6 +43,13 @@ onBeforeUnmount(unsubscribe)
       <button :disabled="retrying" @click="retryAccess">重新核对权限</button>
       <RouterLink to="/dashboard">返回工作台</RouterLink>
     </section>
-    <RouterView v-else :key="viewGeneration" />
+    <RouterView v-else :key="viewGeneration" v-slot="{ Component, route: pageRoute }">
+      <Transition name="page-arrive" mode="out-in" appear>
+        <component
+          :is="Component"
+          :key="String(pageRoute.matched.at(-1)?.path ?? pageRoute.path) + ':' + viewGeneration"
+        />
+      </Transition>
+    </RouterView>
   </AppShell>
 </template>

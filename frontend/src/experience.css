@@ -1,4 +1,132 @@
 /* Shared task-oriented surfaces. All business state remains authoritative. */
+.read-skeleton {
+  padding: 12px 0;
+  animation: skeleton-appear 160ms ease 100ms both;
+}
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 54px;
+  padding: 12px 0;
+}
+.skeleton-row + .skeleton-row {
+  border-top: 1px solid var(--border);
+}
+.skeleton-symbol,
+.skeleton-copy i,
+.skeleton-tail {
+  display: block;
+  border-radius: 6px;
+  background: #e9edf4;
+}
+.skeleton-symbol {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+.skeleton-copy {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+}
+.skeleton-copy i {
+  height: 10px;
+  width: 62%;
+}
+.skeleton-copy i:last-child {
+  width: 35%;
+  height: 7px;
+}
+.skeleton-row:nth-child(3) .skeleton-copy i:first-child {
+  width: 48%;
+}
+.skeleton-tail {
+  width: 48px;
+  height: 18px;
+}
+.read-refresh-slot {
+  height: 2px;
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 12px;
+}
+.read-refresh-slot.active {
+  background: var(--accent-soft);
+}
+.read-refresh-track,
+.navigation-progress > span {
+  position: absolute;
+  height: 100%;
+  width: 35%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: reading-pass 1.25s ease-in-out infinite;
+}
+.navigation-progress {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  animation: skeleton-appear 100ms ease 100ms both;
+}
+.page-arrive-enter-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+.page-arrive-leave-active {
+  transition: opacity 80ms ease;
+}
+.page-arrive-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.page-arrive-leave-to {
+  opacity: 0;
+}
+.data-reveal {
+  animation: data-arrive 180ms ease;
+}
+.login-card h2 {
+  margin-bottom: 28px;
+}
+.video-page .queue-compact .read-empty {
+  padding: 8px 0;
+}
+.video-page .queue-compact .queue-all {
+  margin-top: 8px;
+}
+.agent-composer-actions {
+  justify-content: flex-end;
+}
+@keyframes reading-pass {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+@keyframes skeleton-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes data-arrive {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
 .video-page button {
   display: inline-flex;
   align-items: center;

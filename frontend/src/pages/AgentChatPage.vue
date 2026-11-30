@@ -204,9 +204,7 @@ async function submitWithContext() {
         <div ref="transcript" class="agent-transcript" role="log" aria-label="对话记录">
           <div v-if="!turns.length && !loading" class="agent-welcome">
             <h2>从一个运维问题开始</h2>
-            <p>
-              查询设备、核查故障证据、整理维修建议。需要创建工单时，我会先准备草稿，交给你审阅确认。
-            </p>
+            <p>查询设备、核查故障或准备维修工单。</p>
             <div class="agent-examples">
               <button
                 v-for="example in examples"

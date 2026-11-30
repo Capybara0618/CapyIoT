@@ -70,9 +70,9 @@ async function submit() {
           <div class="glass-pane glass-pane-back"></div>
           <div class="glass-pane glass-pane-middle"></div>
           <div class="glass-pane glass-pane-front">
-            <span class="glass-pane-heading">CAPYIOT<span>CONNECTED OPERATIONS</span></span>
+            <span class="glass-pane-heading">CAPYIOT</span>
             <Layers3 class="glass-emblem" :size="100" :stroke-width="0.9" />
-            <span class="glass-pane-caption">每一处连接，皆有回应。<ArrowRight :size="17" /></span>
+            <span class="glass-pane-caption"><ArrowRight :size="17" /></span>
           </div>
           <span class="glass-node glass-node-device"><Cctv :size="19" />感知</span>
           <span class="glass-node glass-node-network"><Network :size="19" />连接</span>

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ref } from 'vue'
 import {
   LayoutDashboard,
   HardDrive,
@@ -122,6 +123,18 @@ export const router = createRouter({
 })
 
 const positions = new Map<string, { left: number; top: number }>()
+export const navigationPending = ref(false)
+let pendingPath = ''
+router.beforeEach((to) => {
+  pendingPath = to.fullPath
+  navigationPending.value = true
+})
+router.afterEach((to) => {
+  if (to.fullPath === pendingPath) navigationPending.value = false
+})
+router.onError(() => {
+  navigationPending.value = false
+})
 window.addEventListener('capyiot:session-changed', () => positions.clear())
 router.beforeEach(async (to, from) => {
   positions.set(from.fullPath, { left: window.scrollX, top: window.scrollY })

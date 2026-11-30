@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Layers3, MapPin, Bell, ChevronDown, LogOut, RefreshCw, Menu } from 'lucide-vue-next'
 import DetailDrawer from './DetailDrawer.vue'
-import { pages } from '../router'
+import { pages, navigationPending } from '../router'
 import { logout, session } from '../session'
 import { request, type Health } from '../api'
 import { authorizedParks, currentParkId, selectPark, loadMe, me } from '../authorization'
@@ -88,6 +88,14 @@ onMounted(() => {
 
 <template>
   <div class="app-shell">
+    <div
+      v-if="navigationPending"
+      class="navigation-progress"
+      role="progressbar"
+      aria-label="正在打开页面"
+    >
+      <span></span>
+    </div>
     <a class="skip-link" href="#main-content">跳到主要内容</a>
     <aside class="sidebar" aria-label="主导航">
       <RouterLink class="brand" to="/dashboard" aria-label="CapyIoT 首页">
