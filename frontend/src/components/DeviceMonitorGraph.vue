@@ -150,7 +150,11 @@ defineExpose({ locate })
       "
     >
       <template #node-monitor="node"
-        ><MonitorDeviceNode :data="node.data" :selected="node.selected"
+        ><MonitorDeviceNode
+          :data="
+            node.data as { device: Device; changed: boolean; heartbeat: boolean; dimmed: boolean }
+          "
+          :selected="node.selected"
       /></template>
       <template #node-area="node"
         ><div class="monitor-area-node">
