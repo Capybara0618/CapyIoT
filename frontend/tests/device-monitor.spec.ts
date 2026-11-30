@@ -412,6 +412,42 @@ test('park overview shows every device by default and optional region folding pr
   expect(state.writes).toEqual([])
 })
 
+test('network layout keeps sibling cameras together regardless of random registration IDs', async ({
+  page,
+}) => {
+  await fixture(page)
+  const result = await page.evaluate(async () => {
+    const { monitorLayout } = await import(/* @vite-ignore */ String('/src/deviceMonitor.ts'))
+    const nodes = [
+      ['root', 'CORE', 'SWITCH'],
+      ['z-gate', 'GATE-SW', 'SWITCH'],
+      ['a-office', 'OFFICE-SW', 'SWITCH'],
+      ['b-nvr', 'NVR', 'NVR'],
+      ['a-ipc', 'GATE-IPC1', 'IPC'],
+      ['z-ipc', 'GATE-IPC2', 'IPC'],
+      ['b-ipc', 'OFFICE-IPC1', 'IPC'],
+      ['y-ipc', 'OFFICE-IPC2', 'IPC'],
+      ['c-ipc', 'OFFICE-IPC3', 'IPC'],
+    ].map(([deviceId, assetCode, deviceType]) => ({
+      deviceId,
+      assetCode,
+      deviceType,
+      name: assetCode,
+    }))
+    const parents = ['root', 'root', 'root', 'z-gate', 'z-gate', 'a-office', 'a-office', 'a-office']
+    const edges = nodes
+      .slice(1)
+      .map((n, i) => ({ sourceDeviceId: parents[i], targetDeviceId: n.deviceId }))
+    const layout = monitorLayout(nodes, edges)
+    return Object.fromEntries(layout.positions)
+  })
+  expect(Math.max(result['a-ipc'].x, result['z-ipc'].x)).toBeLessThan(
+    Math.min(result['b-ipc'].x, result['y-ipc'].x, result['c-ipc'].x),
+  )
+  expect(result['z-gate'].x).toBeLessThan(result['a-office'].x)
+  expect(result['a-office'].x).toBeLessThan(result['b-nvr'].x)
+})
+
 test('opening the desktop inspector keeps the graph in view and lays out fields as one column', async ({
   page,
 }) => {

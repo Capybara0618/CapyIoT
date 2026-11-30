@@ -102,8 +102,26 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
     const width = Math.max(...[...rows.values()].map((row) => Math.min(5, row.length))) * 214 + 32
     let height = 48
     const local = new Map<string, { x: number; y: number }>()
+    const rank = new Map<string, number>()
     for (const [, row] of [...rows].sort((a, b) => a[0] - b[0])) {
+      // Keep siblings together instead of letting random registration IDs cross branches.
+      const parentRank = (id: string) => {
+        const parents = own
+          .filter((edge) => edge.targetDeviceId === id && rank.has(edge.sourceDeviceId))
+          .map((edge) => rank.get(edge.sourceDeviceId)!)
+        return parents.length ? Math.min(...parents) : 0
+      }
+      const typeRank = (id: string) =>
+        ({ SWITCH: 0, NVR: 1, IPC: 2 })[byId.get(id)!.deviceType] ?? 3
+      row.sort(
+        (a, b) =>
+          parentRank(a) - parentRank(b) ||
+          typeRank(a) - typeRank(b) ||
+          byId.get(a)!.assetCode.localeCompare(byId.get(b)!.assetCode) ||
+          a.localeCompare(b),
+      )
       const columns = Math.min(5, row.length)
+      row.forEach((id, index) => rank.set(id, index))
       row.forEach((id, i) =>
         local.set(id, {
           x: (width - columns * 214) / 2 + (i % 5) * 214 + 16,
