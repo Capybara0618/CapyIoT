@@ -82,8 +82,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
             <div>
               <RouterLink :to="{ path: '/devices', query: { id: item.deviceId } }">{{
                 deviceName(item.deviceId)
-              }}</RouterLink
-              ><span>{{ item.deviceRole === 'MAIN' ? '主设备' : '关联设备' }}</span>
+              }}</RouterLink><span>{{ item.deviceRole === 'MAIN' ? '主设备' : '关联设备' }}</span>
             </div>
             <p>{{ item.issueDescription }}</p>
           </li>

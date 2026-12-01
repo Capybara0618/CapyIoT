@@ -30,8 +30,9 @@ watch(
       :class="{ selected: selectedId === evidence.evidenceId }"
     >
       <header>
-        <span class="agent-evidence-number">{{ index + 1 }}</span
-        ><span>{{ label(evidence.freshnessStatus) }}</span>
+        <span class="agent-evidence-number">{{ index + 1 }}</span><span>{{
+          label(evidence.freshnessStatus)
+        }}</span>
       </header>
       <p>{{ evidence.summary }}</p>
       <time>{{ formatTime(evidence.retrievedAt) }}</time>

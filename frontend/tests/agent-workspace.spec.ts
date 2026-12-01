@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { resolve } from 'node:path'
 
 async function fixture(
   page: Page,
@@ -352,6 +353,10 @@ for (const width of [1600, 1440, 1280, 1024]) {
     await fixture(page, { draft: true })
     await page.goto('/assistant')
     await expect(page.locator('.agent-welcome')).toBeVisible()
+    if (width === 1440 && process.env.CAPYIOT_SCREENSHOT_DIR)
+      await page.screenshot({
+        path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, 'fixture-welcome.png'),
+      })
     await page.goto('/assistant/c1')
     await page.getByRole('button', { name: /查看草稿/ }).click()
     await expect(page.getByRole('region', { name: '工单草稿审阅' })).toBeVisible()
@@ -361,5 +366,14 @@ for (const width of [1600, 1440, 1280, 1024]) {
     expect(box!.y + box!.height).toBeLessThanOrEqual(1000)
     const panel = await page.locator('.agent-result-panel').boundingBox()
     expect(panel!.x + panel!.width).toBeLessThanOrEqual(width)
+    expect(
+      await page
+        .locator('.agent-result-content')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true)
+    if (width === 1440 && process.env.CAPYIOT_SCREENSHOT_DIR)
+      await page.screenshot({
+        path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, 'fixture-draft.png'),
+      })
   })
 }

@@ -661,6 +661,8 @@
   padding: 22px;
   gap: 20px;
   font-size: 13px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 .draft-compact-heading h2 {
   font-size: 19px;
@@ -672,15 +674,17 @@
   color: var(--text-muted);
   font-size: 12px;
 }
-.draft-compact-meta {
+.agent-page .draft-compact-meta {
   margin: 0;
   display: grid;
   gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .draft-compact-meta > div {
   display: grid;
   grid-template-columns: 65px minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
 }
 .draft-compact-meta dt {
   color: var(--text-muted);

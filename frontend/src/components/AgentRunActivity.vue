@@ -27,16 +27,18 @@ const text = computed(() =>
     </summary>
     <ol v-if="steps.length">
       <li v-for="step in steps" :key="step.callId">
-        <span>{{ step.label }}</span
-        ><span :class="{ unfinished: !['SUCCEEDED', 'EMPTY'].includes(step.status) }">{{
-          step.status === 'STARTED'
-            ? running
-              ? '进行中'
-              : '未取得完成回执'
-            : ['SUCCEEDED', 'EMPTY'].includes(step.status)
-              ? '已完成'
-              : '未完成'
-        }}</span>
+        <span>{{ step.label }}</span><span
+          :class="{ unfinished: !['SUCCEEDED', 'EMPTY'].includes(step.status) }"
+          >{{
+            step.status === 'STARTED'
+              ? running
+                ? '进行中'
+                : '未取得完成回执'
+              : ['SUCCEEDED', 'EMPTY'].includes(step.status)
+                ? '已完成'
+                : '未完成'
+          }}</span
+        >
       </li>
     </ol>
     <p v-else>

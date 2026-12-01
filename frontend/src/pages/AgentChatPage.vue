@@ -224,6 +224,10 @@ function toggleHistory() {
   if (!historyOpen.value && !closePanel(false)) return
   historyOpen.value = !historyOpen.value
 }
+function showDraftTab() {
+  panelTab.value = 'draft'
+  draftVisited.value = true
+}
 function leave() {
   if (!canUse.value) return true
   if (chat.creating.value) return false
@@ -533,8 +537,7 @@ async function submitWithContext() {
               @keydown="submitKey"
             />
             <div class="agent-composer-actions">
-              <span>{{ stoppable ? '离开对话会停止本次查询' : 'Ctrl + Enter 发送' }}</span
-              ><button
+              <span>{{ stoppable ? '离开对话会停止本次查询' : 'Ctrl + Enter 发送' }}</span><button
                 v-if="stoppable"
                 type="button"
                 class="agent-stop-button"
@@ -577,10 +580,7 @@ async function submitWithContext() {
               v-if="selectedRun?.draftId"
               :class="{ active: panelTab === 'draft' }"
               :disabled="panelBusy"
-              @click="
-                panelTab = 'draft'
-                draftVisited = true
-              "
+              @click="showDraftTab"
             >
               工单草稿</button
             ><button

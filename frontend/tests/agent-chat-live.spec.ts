@@ -62,9 +62,10 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
   await card.getByRole('checkbox').check()
   // Recreate the card during its original confirmation request, as a focus recheck can do.
   await page.route('**/api/v1/agent/drafts/*/confirm', async (route) => {
-    const path = new URL(route.request().url()).pathname.replace(/\/confirm$/, '')
     const reread = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === path && r.request().method() === 'GET',
+      (r) =>
+        new URL(r.url()).pathname.includes('/agent/conversations/') &&
+        r.request().method() === 'GET',
     )
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await reread
@@ -92,7 +93,7 @@ test('leaving an active POST stream cancels the run and reopening restores its f
   await page.goto('/assistant')
   await page.getByLabel('运维问题', { exact: true }).fill('slow-fixture 请查询设备状态')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
-  await expect(page.locator('.agent-progress')).toBeVisible({ timeout: 15000 })
+  await expect(page.locator('.agent-activity.running')).toBeVisible({ timeout: 15000 })
   const url = page.url(),
     id = new URL(url).pathname.split('/').at(-1)
   let runId: string | undefined

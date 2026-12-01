@@ -284,7 +284,7 @@ test('AI context is verified without starting a model run on navigation', async 
   const d = await open(page)
   await d.getByRole('link', { name: 'AI 辅助分析' }).click()
   await expect(page).toHaveURL(/assistant\?issueKey=/)
-  await expect(page.getByText('当前异常：入口设备通信异常')).toBeVisible()
+  await expect(page.locator('.agent-context-chip')).toContainText('异常 · 入口设备通信异常')
   expect(state.writes).toEqual([])
 })
 
