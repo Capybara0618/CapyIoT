@@ -171,7 +171,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         if(value!=null){where.append(" AND ").append(column).append("=:").append(name);params.addValue(name,value);}
     }
     private static final String SUMMARY_SELECT="""
-        SELECT d.id AS deviceId,d.device_code AS assetCode,d.device_type AS deviceType,d.name,d.campus_id AS parkId,
+        SELECT d.id AS deviceId,d.device_code AS assetCode,d.device_type AS deviceType,d.name,d.campus_id AS parkId,d.managed_source AS managedSource,
         d.area_id AS areaId,a.name AS areaName,d.asset_status AS assetStatus,d.version,d.updated_at AS updatedAt,
         COALESCE(s.connectivity_status,'UNKNOWN') AS connectivityStatus,COALESCE(s.operating_mode,'UNKNOWN') AS operatingMode,
         COALESCE(s.data_freshness,'NO_DATA') AS dataFreshness,COALESCE(s.version,0) AS stateVersion,
@@ -190,14 +190,24 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
                         ||snapshot.devices().stream().anyMatch(v->!ids.contains(v.deviceId())||!Set.of("UNKNOWN","HEALTHY","WARNING","FAULT").contains(v.healthStatus())))
                     throw io.capyiot.service.ServiceFailure.unavailable("HEALTH_INVALID_RESPONSE",io.capyiot.contract.internal.ServiceId.FAULT,false);
                 var values=snapshot.devices().stream().collect(Collectors.toMap(io.capyiot.contract.internal.FaultApi.Health::deviceId,v->v));
+                var physicalIds=batch.stream().filter(r->"HIKVISION".equals(r.get("managedSource"))).map(r->r.get("deviceId").toString()).toList();
+                Map<String,Map<String,Object>> cameraStates=new HashMap<>();
+                if(!physicalIds.isEmpty())for(var observed:new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db).queryForList("SELECT device_id,device_access,stream_status,checked_at FROM camera_collection_state WHERE device_id IN (:ids)",Map.of("ids",physicalIds)))cameraStates.put(observed.get("device_id").toString(),observed);
                 for(var row:batch){var value=values.get(row.get("deviceId"));row.put("healthStatus",value==null?"UNKNOWN":value.healthStatus());
-                    row.put("healthAvailability",snapshot.complete()&&value!=null?"AVAILABLE":"INCOMPLETE");row.put("healthCheckedAt",snapshot.checkedAt());row.put("healthSourceVersion",value==null?null:value.sourceVersion());}
+                    row.put("healthAvailability",snapshot.complete()&&value!=null?"AVAILABLE":"INCOMPLETE");row.put("healthCheckedAt",snapshot.checkedAt());row.put("healthSourceVersion",value==null?null:value.sourceVersion());
+                    if("HIKVISION".equals(row.get("managedSource"))) {
+                        var observation=cameraStates.get(row.get("deviceId").toString());
+                        if(observation==null||!"AVAILABLE".equals(observation.get("device_access"))||!"AVAILABLE".equals(observation.get("stream_status"))||!DbTime.instant(observation.get("checked_at")).plusSeconds(60).isAfter(Instant.now())) {
+                            if(!Set.of("FAULT","WARNING").contains(Objects.toString(row.get("healthStatus"))))row.put("healthStatus","UNKNOWN");
+                        }
+                    }
+                }
             }catch(io.capyiot.service.ServiceFailure error){for(var row:batch){row.put("healthStatus","UNKNOWN");row.put("healthAvailability","UNAVAILABLE");}}
         }
     }
     private Map<String,Object> summary(String id) {
         var result=store.db.queryForMap("""
-            SELECT d.id AS deviceId,d.device_code AS assetCode,d.device_type AS deviceType,d.name,d.campus_id AS parkId,
+            SELECT d.id AS deviceId,d.device_code AS assetCode,d.device_type AS deviceType,d.name,d.campus_id AS parkId,d.managed_source AS managedSource,
              d.area_id AS areaId,a.name AS areaName,d.asset_status AS assetStatus,d.version,d.updated_at AS updatedAt,
              COALESCE(s.connectivity_status,'UNKNOWN') AS connectivityStatus,COALESCE(s.operating_mode,'UNKNOWN') AS operatingMode,
              COALESCE(s.data_freshness,'NO_DATA') AS dataFreshness,COALESCE(s.version,0) AS stateVersion,
@@ -211,6 +221,21 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         result.put("manufacturer",device.get("manufacturer")); result.put("model",device.get("model"));
         result.put("serialNumber",actor.permissions().contains("device.manage")?device.get("serial_number"):null);
         result.put("managementIp",device.get("management_ip")); result.put("criticality",device.get("criticality"));
+        if("HIKVISION".equals(device.get("managed_source"))) {
+            var connections=store.db.queryForList("SELECT collector_id AS collectorId,expected_serial AS expectedSerial,enabled,version FROM camera_connection WHERE device_id=?",id);
+            if(!connections.isEmpty()) {
+                var connection=new LinkedHashMap<>(Views.row(connections.getFirst()));
+                if(!actor.permissions().contains("device.manage"))connection.remove("expectedSerial");
+                result.put("cameraConnection",connection);
+            }
+            var observations=store.db.queryForList("SELECT collector_id AS collectorId,device_access AS deviceAccess,stream_status AS streamStatus,checked_at AS checkedAt,received_at AS receivedAt,model,firmware,serial_number AS serialNumber FROM camera_collection_state WHERE device_id=?",id);
+            if(!observations.isEmpty()) {
+                var observation=new LinkedHashMap<>(Views.row(observations.getFirst()));
+                if(!actor.permissions().contains("device.manage"))observation.remove("serialNumber");
+                observation.put("monitoringStatus",DbTime.instant(observations.getFirst().get("checkedAt")).plusSeconds(60).isAfter(Instant.now())?"RUNNING":"INTERRUPTED");
+                result.put("cameraObservation",observation);
+            }
+        }
         result.put("capabilities",parse(Objects.toString(device.get("capabilities_json"),"{}")));
         var topology=topology(actor,id,null,Instant.now(),1);
         @SuppressWarnings("unchecked") var relations=(List<Map<String,Object>>)topology.get("relations");
@@ -305,7 +330,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
     }
     public Map<String,Object> events(AuthorizationContext actor,String deviceId,String type,String status,Instant from,Instant to,int page,int size,String park) {
         checkPage(page,size);requirePark(actor,"event.read",park);
-        if(type!=null&&!Set.of("STATUS_OBSERVATION","DEVICE_FAULT","DEVICE_RECOVERED").contains(type))throw ApiProblem.invalid("事件类型无效；心跳不作为长期业务事件保存");
+        if(type!=null&&!Set.of("STATUS_OBSERVATION","DEVICE_FAULT","DEVICE_RECOVERED","CAMERA_REPORT").contains(type))throw ApiProblem.invalid("事件类型无效；心跳不作为长期业务事件保存");
         if(status!=null&&!Set.of("APPLIED","IGNORED_STALE","DUPLICATE").contains(status))throw ApiProblem.invalid("处理状态无效");
         if(from!=null&&to!=null&&!from.isBefore(to))throw ApiProblem.invalid("时间范围无效");
         Set<String> visible=new HashSet<>(visibleDeviceIds(actor,"event.read"));visible.retainAll(visibleDeviceIds(actor,"device.read"));

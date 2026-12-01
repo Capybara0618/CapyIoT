@@ -10,13 +10,17 @@
     "schemaVersion": { "const": 1 },
     "deviceId": { "type": "string", "minLength": 1, "maxLength": 64 },
     "sessionId": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "eventType": { "enum": ["HEARTBEAT", "STATUS_OBSERVATION", "DEVICE_FAULT", "DEVICE_RECOVERED"] },
+    "eventType": { "enum": ["HEARTBEAT", "STATUS_OBSERVATION", "DEVICE_FAULT", "DEVICE_RECOVERED", "CAMERA_REPORT"] },
     "streamKey": { "type": "string", "minLength": 1, "maxLength": 128 },
     "sequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
     "occurredAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
     "payload": { "type": "object" }
   },
   "allOf": [
+    {
+      "if": { "properties": { "eventType": { "const": "CAMERA_REPORT" } }, "required": ["eventType"] },
+      "then": { "properties": { "streamKey": { "const": "COLLECTION/DEVICE/device" }, "payload": { "$ref": "#/$defs/cameraReport" } } }
+    },
     {
       "if": { "properties": { "eventType": { "const": "HEARTBEAT" } }, "required": ["eventType"] },
       "then": { "properties": { "streamKey": { "const": "HEARTBEAT" }, "payload": { "$ref": "#/$defs/heartbeat" } } }
@@ -35,6 +39,21 @@
     }
   ],
   "$defs": {
+    "cameraReport": {
+      "type": "object", "additionalProperties": false,
+      "required": ["collectorId", "deviceAccess", "streamStatus", "resourceType", "resourceKey"],
+      "properties": {
+        "collectorId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "resourceType": { "const": "DEVICE" }, "resourceKey": { "const": "device" },
+        "deviceAccess": { "enum": ["AVAILABLE", "UNREACHABLE", "AUTH_FAILED", "ERROR", "VERIFYING"] },
+        "streamStatus": { "enum": ["AVAILABLE", "UNAVAILABLE", "AUTH_FAILED", "ERROR", "NOT_CHECKED", "VERIFYING"] },
+        "model": { "type": "string", "maxLength": 100 },
+        "firmware": { "type": "string", "maxLength": 100 },
+        "serialNumber": { "type": "string", "maxLength": 128 }
+      },
+      "allOf": [{ "if": { "properties": { "deviceAccess": { "not": { "const": "AVAILABLE" } } } },
+                   "then": { "properties": { "streamStatus": { "const": "NOT_CHECKED" } } } }]
+    },
     "heartbeat": {
       "type": "object",
       "additionalProperties": false,

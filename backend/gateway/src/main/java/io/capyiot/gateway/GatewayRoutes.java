@@ -108,6 +108,7 @@ class GatewayRoutes {
                         "/api/v1/devices/*/status-history",
                         "/api/v1/device-sessions",
                         "/api/v1/devices/*/credential/rotate",
+                        "/api/v1/devices/*/camera-connection",
                         "/api/v1/devices",
                         "/api/v1/devices/*",
                         "/api/v1/devices/*/events",

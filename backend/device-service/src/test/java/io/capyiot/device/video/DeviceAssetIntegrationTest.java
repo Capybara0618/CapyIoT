@@ -126,6 +126,7 @@ class DeviceAssetIntegrationTest {
   @Autowired AssetStore store;
   @Autowired DeviceSessions sessions;
   @Autowired DeviceStateService states;
+  @Autowired CameraConnections cameras;
   @Autowired DeviceSigningKeys signing;
   @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
   @Autowired MockMvc http;
@@ -199,6 +200,36 @@ class DeviceAssetIntegrationTest {
 
   String key() {
     return UUID.randomUUID().toString();
+  }
+
+  @Test
+  void physicalCameraReportsAreBoundFreshAndDoNotConfuseCollectorLossWithCameraLoss() {
+    var created=create("REAL-CAMERA",DeviceType.IPC,"AREA-1-1",Map.of());
+    String id=created.path("device").path("deviceId").asText();
+    var config=new CameraConnections.Configure("collector-local","SERIAL-FIXTURE",true,0L);
+    String commandKey=key();
+    cameras.configure(supervisor,id,commandKey,config);
+    cameras.configure(supervisor,id,commandKey,config);
+    assertThrows(ApiProblem.class,()->cameras.configure(actor("REPAIR_TECH","ASSIGNED_TO_ME","CAMPUS-A",List.of()),id,key(),new CameraConnections.Configure("other","SERIAL-FIXTURE",true,1L)));
+    assets.updateDevice(supervisor,key(),id,new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.IN_SERVICE,1L));
+    var session=sessions.create(new DeviceSessions.SessionCommand(id,created.path("deviceSecret").asText(),"real-session"));
+    Instant at=Instant.now();
+    java.util.function.BiFunction<String,Instant,io.capyiot.contract.VideoDeviceEvent> report=(collector,time)->{
+      var payload=json.createObjectNode().put("collectorId",collector).put("resourceType","DEVICE").put("resourceKey","device")
+          .put("deviceAccess","AVAILABLE").put("streamStatus","AVAILABLE").put("serialNumber","SERIAL-FIXTURE");
+      return new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","CAMERA_REPORT",io.capyiot.contract.CameraReport.STREAM,
+          1,time,payload,"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion");
+    };
+    assertThrows(ApiProblem.class,()->states.accept(report.apply("unbound",at),0,0));
+    assertThrows(ApiProblem.class,()->states.accept(report.apply("collector-local",at.minusSeconds(31)),0,0));
+    assertEquals("APPLIED",states.accept(report.apply("collector-local",at),0,1));
+    assertEquals("ONLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertEquals("UNKNOWN",store.db.queryForObject("SELECT operating_mode FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertThrows(ApiProblem.class,()->states.accept(new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","HEARTBEAT","HEARTBEAT",1,at,json.createObjectNode().put("bootId","collector-process"),"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion"),0,2));
+    states.expire(at.plusSeconds(61),45,120);
+    assertEquals("UNKNOWN",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertEquals("STALE",store.db.queryForObject("SELECT data_freshness FROM device_runtime_state WHERE device_id=?",String.class,id));
+    assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceConnectionLost'",Integer.class,id));
   }
 
   @Test

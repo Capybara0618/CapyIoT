@@ -1059,7 +1059,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     var device = devices.device(deviceId);
     if (!device.parkId().equals(park)) throw ApiProblem.invalid("观察园区不一致");
     if (type.equals("DeviceObservationAccepted")) {
-      if (!Set.of("STATUS_OBSERVATION", "DEVICE_FAULT", "DEVICE_RECOVERED")
+      if (!Set.of("STATUS_OBSERVATION", "DEVICE_FAULT", "DEVICE_RECOVERED", "CAMERA_REPORT")
           .contains(body.path("eventType").asText())) throw ApiProblem.invalid("观察事件类型无效");
       io.capyiot.contract.VideoDeviceMessage.validatePayload(
           body.path("payload"),
@@ -1109,7 +1109,13 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             var payload = body.path("payload");
             resource = payload.path("resourceKey").asText();
             String eventType = body.path("eventType").asText();
-            if (Set.of("DEVICE_FAULT", "DEVICE_RECOVERED").contains(eventType)) {
+            if (eventType.equals("CAMERA_REPORT")) {
+              if (payload.path("deviceAccess").asText().equals("AVAILABLE")
+                  && Set.of("AVAILABLE", "UNAVAILABLE").contains(payload.path("streamStatus").asText())) {
+                anomalyType = "CAMERA_STREAM_UNAVAILABLE";
+                recovering = payload.path("streamStatus").asText().equals("AVAILABLE");
+              }
+            } else if (Set.of("DEVICE_FAULT", "DEVICE_RECOVERED").contains(eventType)) {
               anomalyType = payload.path("faultCode").asText();
               recovering = eventType.equals("DEVICE_RECOVERED");
             } else if (eventType.equals("STATUS_OBSERVATION")
@@ -1167,7 +1173,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
               sequence,
               DbTime.sql(received));
           if (type.equals("DeviceObservationAccepted")
-              && (body.path("eventType").asText().equals("DEVICE_RECOVERED")
+              && (body.path("eventType").asText().equals("CAMERA_REPORT") && io.capyiot.contract.CameraReport.good(body.path("payload"))
+                  || body.path("eventType").asText().equals("DEVICE_RECOVERED")
                   || body.path("eventType").asText().equals("STATUS_OBSERVATION")
                       && body.path("payload").path("quality").asText().equals("GOOD")
                       && !body.path("payload").path("value").asText().equals("UNKNOWN")))

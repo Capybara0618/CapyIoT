@@ -24,6 +24,14 @@ public class DeviceStateService {
             String topic="capyiot/v1/devices/"+e.deviceId()+"/sessions/"+e.sessionId()+"/events";
             var wire=new VideoDeviceMessage(e.eventId(),e.schemaVersion(),e.deviceId(),e.sessionId(),e.eventType(),e.streamKey(),e.sequence(),e.occurredAt(),e.payload());
             VideoDeviceMessage.validate(json.valueToTree(wire),topic,e.deviceType(),e.receivedAt());
+            boolean physical="HIKVISION".equals(context.source());
+            if(physical!=e.eventType().equals(CameraReport.TYPE))throw ApiProblem.invalid("接入来源与上报协议不一致");
+            if(physical) {
+                var config=store.db.queryForList("SELECT collector_id,expected_serial FROM camera_connection WHERE device_id=? AND enabled=TRUE",e.deviceId());
+                if(config.isEmpty()||!config.getFirst().get("collector_id").equals(e.payload().path("collectorId").asText()))throw ApiProblem.invalid("采集器未绑定或已停用");
+                if(!CameraReport.fresh(e.occurredAt(),Instant.now()))throw ApiProblem.invalid("采集结果已过期或设备时钟无效");
+                if("AVAILABLE".equals(e.payload().path("deviceAccess").asText())&&!config.getFirst().get("expected_serial").equals(e.payload().path("serialNumber").asText()))throw ApiProblem.invalid("摄像机序列号与绑定不一致");
+            }
             if(e.payload().has("monitoringPointId")&&!Objects.equals(context.monitoringPointId(),e.payload().path("monitoringPointId").asText()))throw ApiProblem.invalid("观察点位与当前 IPC 绑定不一致");
             String hash=hash(wire);var receipts=store.db.queryForList("SELECT envelope_hash FROM device_event_receipt WHERE source=? AND event_id=?",e.source(),e.eventId());
             if(!receipts.isEmpty()){
@@ -42,6 +50,7 @@ public class DeviceStateService {
                 """,e.eventId(),e.parkId(),e.deviceId(),e.eventType(),e.sessionEpoch(),e.sequence(),ts(e.occurredAt()),ts(e.receivedAt()),e.traceId(),e.source(),result,serialize(e.payload()),hash,partition,offset,Integer.toString(e.schemaVersion()),e.streamKey(),e.sequence());
             if(stale)return result;
             store.db.update("INSERT INTO device_stream_cursor(device_id,session_epoch,stream_key,last_sequence,last_event_id,last_envelope_hash,received_at) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE last_sequence=VALUES(last_sequence),last_event_id=VALUES(last_event_id),last_envelope_hash=VALUES(last_envelope_hash),received_at=VALUES(received_at)",e.deviceId(),e.sessionEpoch(),e.streamKey(),e.sequence(),e.eventId(),hash,ts(e.receivedAt()));
+            if(physical)return acceptCamera(e,state);
             long version=((Number)state.get("version")).longValue();boolean changed=false;
             if(e.eventType().equals("HEARTBEAT")) {
                 var previous=DbTime.instant(state.get("last_heartbeat_received_at"));
@@ -77,6 +86,23 @@ public class DeviceStateService {
             return result;
         });
     }
+    private String acceptCamera(VideoDeviceEvent e,Map<String,Object> state) {
+        var p=e.payload();
+        var old=store.db.queryForList("SELECT checked_at FROM camera_collection_state WHERE device_id=?",e.deviceId());
+        if(!old.isEmpty()&&!e.occurredAt().isAfter(DbTime.instant(old.getFirst().get("checked_at"))))return "IGNORED_OLD_OBSERVATION";
+        String access=p.path("deviceAccess").asText();
+        String connection=switch(access){case "AVAILABLE"->"ONLINE";case "UNREACHABLE"->"OFFLINE";default->"UNKNOWN";};
+        long version=((Number)state.get("version")).longValue()+1;
+        if(!connection.equals(state.get("connectivity_status"))) {
+            transition(e,"CONNECTIVITY",state.get("connectivity_status").toString(),connection,version);
+            if(!connection.equals("UNKNOWN"))events.append(connection.equals("ONLINE")?"DeviceConnectionRestored":"DeviceConnectionLost",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.occurredAt(),"occurredAt",e.occurredAt()));
+        }
+        store.db.update("INSERT INTO camera_collection_state(device_id,collector_id,device_access,stream_status,checked_at,received_at,model,firmware,serial_number) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE collector_id=VALUES(collector_id),device_access=VALUES(device_access),stream_status=VALUES(stream_status),checked_at=VALUES(checked_at),received_at=VALUES(received_at),model=VALUES(model),firmware=VALUES(firmware),serial_number=VALUES(serial_number)",e.deviceId(),p.path("collectorId").asText(),access,p.path("streamStatus").asText(),ts(e.occurredAt()),ts(e.receivedAt()),p.path("model").asText(null),p.path("firmware").asText(null),p.path("serialNumber").asText(null));
+        store.db.update("UPDATE device_runtime_state SET connectivity_status=?,operating_mode='UNKNOWN',data_freshness='FRESH',last_business_data_received_at=?,last_heartbeat_received_at=?,session_epoch=?,version=?,updated_at=? WHERE device_id=?",connection,ts(e.occurredAt()),connection.equals("ONLINE")?ts(e.occurredAt()):state.get("last_heartbeat_received_at"),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
+        events.append("DeviceObservationAccepted",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"eventType",e.eventType(),"payload",p,"streamKey",e.streamKey(),"sequence",e.sequence(),"sessionEpoch",e.sessionEpoch(),"occurredAt",e.occurredAt(),"receivedAt",e.occurredAt(),"stateVersion",version));
+        events.append("DeviceRuntimeStateChanged",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"connectivityStatus",connection,"receivedAt",e.occurredAt()));
+        return "APPLIED";
+    }
     private void transition(VideoDeviceEvent e,String dimension,String old,String next,long version) {
         store.db.update("INSERT INTO device_status_history(device_id,state_dimension,old_value,new_value,source_event_id,occurred_at,received_at,stream_key,stream_sequence,state_version) VALUES(?,?,?,?,?,?,?,?,?,?)",e.deviceId(),dimension,old,next,e.eventId(),ts(e.occurredAt()),ts(e.receivedAt()),e.streamKey(),e.sequence(),version);
     }
@@ -85,9 +111,17 @@ public class DeviceStateService {
         int changed=0;
         for(var item:store.db.queryForList("SELECT s.device_id FROM device_runtime_state s JOIN device d ON d.id=s.device_id WHERE d.asset_status='IN_SERVICE' ORDER BY s.device_id")) {
             boolean result=Boolean.TRUE.equals(store.tx.execute(status->{
-                String id=item.get("device_id").toString();var d=store.db.queryForMap("SELECT campus_id FROM device WHERE id=? FOR UPDATE",id);
+                String id=item.get("device_id").toString();var d=store.db.queryForMap("SELECT campus_id,managed_source FROM device WHERE id=? FOR UPDATE",id);
                 var s=store.db.queryForMap("SELECT * FROM device_runtime_state WHERE device_id=? FOR UPDATE",id);long version=((Number)s.get("version")).longValue();long original=version;
                 Instant hb=DbTime.instant(s.get("last_heartbeat_received_at")),business=DbTime.instant(s.get("last_business_data_received_at"));
+                if("HIKVISION".equals(d.get("managed_source"))) {
+                    if(business!=null&&business.plusSeconds(60).isBefore(now)&&!s.get("data_freshness").equals("STALE")) {
+                        version++;serverTransition(id,"CONNECTIVITY",s.get("connectivity_status").toString(),"UNKNOWN",now,version);
+                        store.db.update("UPDATE device_runtime_state SET connectivity_status='UNKNOWN',data_freshness='STALE',version=?,updated_at=? WHERE device_id=?",version,ts(now),id);
+                        return true;
+                    }
+                    return false;
+                }
                 if(hb!=null&&hb.plusSeconds(heartbeatSeconds).isBefore(now)&&s.get("connectivity_status").equals("ONLINE")) {
                     version++;serverTransition(id,"CONNECTIVITY","ONLINE","OFFLINE",now,version);
                     store.db.update("UPDATE device_runtime_state SET connectivity_status='OFFLINE' WHERE device_id=?",id);

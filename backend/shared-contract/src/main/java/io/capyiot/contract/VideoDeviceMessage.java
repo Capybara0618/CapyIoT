@@ -37,6 +37,10 @@ public record VideoDeviceMessage(String eventId,int schemaVersion,String deviceI
     public static void validatePayload(JsonNode payload,String deviceType,String type,String stream){
         require(stream!=null&&!stream.isBlank()&&stream.length()<=128);
         switch(type) {
+            case "CAMERA_REPORT" -> {
+                require(deviceType.equals("IPC")&&stream.equals(CameraReport.STREAM));
+                CameraReport.validate(payload);
+            }
             case "HEARTBEAT" -> {
                 fields(payload,Set.of("bootId","uptimeSeconds","firmwareVersion"),Set.of("bootId"));text(payload,"bootId",64);
                 if(payload.has("uptimeSeconds"))require(payload.path("uptimeSeconds").isIntegralNumber()&&payload.path("uptimeSeconds").canConvertToLong()&&payload.path("uptimeSeconds").asLong()>=0);

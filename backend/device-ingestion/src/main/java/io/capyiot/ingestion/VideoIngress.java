@@ -167,7 +167,7 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
     String target =
         switch (event.eventType()) {
           case "HEARTBEAT" -> VideoDeviceMessage.HEARTBEAT_TOPIC;
-          case "STATUS_OBSERVATION" -> VideoDeviceMessage.STATUS_TOPIC;
+          case "STATUS_OBSERVATION", "CAMERA_REPORT" -> VideoDeviceMessage.STATUS_TOPIC;
           default -> VideoDeviceMessage.EVENT_TOPIC;
         };
     return kafka.send(target, event.deviceId(), json.writeValueAsString(event));
