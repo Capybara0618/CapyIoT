@@ -369,6 +369,34 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void repeatedEvidenceDoesNotInvalidateHumanDecisionButRecoveryDoes() {
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 1));
+    String id = store.db.queryForObject("SELECT anomaly_id FROM anomaly", String.class);
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 2));
+    assertTrue(
+        store.db.queryForObject("SELECT version FROM anomaly WHERE anomaly_id=?", Long.class, id)
+            > 0);
+    assertEquals(
+        0L,
+        store.db.queryForObject(
+            "SELECT decision_version FROM anomaly WHERE anomaly_id=?", Long.class, id));
+    var result =
+        faults.noDispatch(
+            actor(), key(), "anomaly:" + id, new FaultModels.Reason("同一异常重复观测，决定无需派修", 0L), true);
+    assertEquals("NO_DISPATCH", result.path("status").asText());
+    faults.observation(connection("ipc-1", "DeviceConnectionRestored", 3));
+    assertEquals(
+        1L,
+        store.db.queryForObject(
+            "SELECT decision_version FROM anomaly WHERE anomaly_id=?", Long.class, id));
+    assertThrows(
+        ApiProblem.class,
+        () ->
+            faults.noDispatch(
+                actor(), key(), "anomaly:" + id, new FaultModels.Reason("过期依据", 0L), true));
+  }
+
+  @Test
   void unifiedQueueIncludesStandaloneAndDeduplicatesLinkedSourcesBeforePagination() {
     var id = open();
     faults.observation(connection("ipc-2", "DeviceConnectionLost", 1));
@@ -394,7 +422,7 @@ class FaultProtocolIntegrationTest {
                   .toList();
             });
     var remote = mock(RemoteFaultOrders.class);
-    when(remote.summaries(anyList(),anyList()))
+    when(remote.summaries(anyList(), anyList()))
         .thenReturn(Map.of(id, new WorkOrderApi.Summary(id, 0, 0, 0, 0, Instant.now())));
     var queries = new IssueQueries(store, faults, devices, remote);
     var page = queries.page(actor(), "ACTIVE", "ROOT", null, null, null, null, 1, 1, "PARK-A");

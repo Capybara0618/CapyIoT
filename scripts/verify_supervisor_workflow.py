@@ -86,15 +86,19 @@ def verify(target, folder):
 
         def active_sources():
             rows = api.call("/issues?stage=ACTIVE&size=100&parkId=CAMPUS-A")["items"]
-            grouped = next(
-                (r for r in rows if r["sourceType"] == "incident" and r["affectedCount"] >= 3),
-                None,
-            )
+            active={r['anomalyId'] for r in api.call('/anomalies?status=ACTIVE&size=100')['items']}
+            grouped=None
+            for row in rows:
+                if row['sourceType']=='incident' and row['affectedCount']>=3:
+                    candidate=api.call('/issues/'+row['issueKey'])
+                    if len(active.intersection(r['anomalyId'] for r in candidate['detail']['anomalyLinks']))>=3:
+                        grouped=row
+                        break
             single = next(
                 (
                     r
                     for r in rows
-                    if r["sourceType"] == "anomaly"
+                    if r["sourceType"] == "anomaly" and r['sourceId'] in active
                     and any("录像" in d["name"] for d in r["devices"])
                 ),
                 None,

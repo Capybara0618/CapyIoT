@@ -111,7 +111,10 @@ async function submit() {
         evidenceReferenceIds: issue.detail?.evidenceReferences?.map((e) => e.evidenceId) ?? [],
       }
       method = 'PATCH'
-    } else if (action.value === 'dismiss') path = '/anomalies/' + issue.sourceId + '/dismiss'
+    } else if (action.value === 'dismiss') {
+      path = '/anomalies/' + issue.sourceId + '/dismiss'
+      body.expectedVersion = issue.detail?.version
+    }
     const result = await command<{ issueKey?: string }>(path, body, method)
     choose('')
     emit('changed', result.issueKey ?? issue.issueKey)

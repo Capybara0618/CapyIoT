@@ -5,6 +5,7 @@ async function fixture(page: Page, readonly = false) {
     writes: [] as { path: string; body: Record<string, unknown> }[],
     requests: [] as string[],
     progressDown: false,
+    readFailure: false,
     hold: false,
     release: undefined as (() => void) | undefined,
     blocked: false,
@@ -118,6 +119,11 @@ async function fixture(page: Page, readonly = false) {
     if (path === '/health') return ok({ status: 'UP' })
     if (path === '/devices/summary')
       return ok({ total: 1, online: 1, offline: 0, unknown: 0, stale: 0, abnormal: 1 })
+    if (path === '/issues' && state.readFailure)
+      return route.fulfill({
+        status: 503,
+        json: { code: 'DEPENDENCY_UNAVAILABLE', message: '异常列表暂不可用' },
+      })
     if (path === '/issues')
       return ok({
         items: url.searchParams.get('stage') === 'WAITING_CONFIRM' ? [] : [state.issue],
@@ -279,5 +285,39 @@ test('AI context is verified without starting a model run on navigation', async 
   await d.getByRole('link', { name: 'AI 辅助分析' }).click()
   await expect(page).toHaveURL(/assistant\?issueKey=/)
   await expect(page.getByText('当前异常：入口设备通信异常')).toBeVisible()
+  expect(state.writes).toEqual([])
+})
+
+test('foreground updates pause for an open drawer and hidden tabs; failed reads preserve visible records', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const state = await fixture(page)
+  const reads = () => state.requests.filter((p) => p.startsWith('/issues?')).length
+  const first = reads()
+  await page.clock.fastForward(16000)
+  await expect.poll(reads).toBeGreaterThan(first)
+  const dialog = await open(page)
+  const opened = reads()
+  await page.clock.fastForward(30000)
+  expect(reads()).toBe(opened)
+  await dialog.getByRole('button', { name: '关闭详情' }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const hidden = reads()
+  await page.clock.fastForward(30000)
+  expect(reads()).toBe(hidden)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(reads).toBeGreaterThan(hidden)
+  state.readFailure = true
+  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await expect(page.locator('.issue-table tbody tr')).toHaveCount(1)
+  await expect(page.locator('.read-state.warning')).toContainText('异常列表暂不可用')
   expect(state.writes).toEqual([])
 })

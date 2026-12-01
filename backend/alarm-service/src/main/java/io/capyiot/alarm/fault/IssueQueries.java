@@ -69,10 +69,10 @@ final class IssueQueries {
             + " source_id,a.park_id,a.anomaly_type title,CASE WHEN a.severity='FAULT' THEN 'P1'"
             + " WHEN a.severity='WARNING' THEN 'P2' ELSE 'P3' END priority,a.status"
             + " native_status,CASE WHEN a.status='ACTIVE' THEN 'TODO' ELSE 'ENDED' END"
-            + " stage,a.first_observed_at opened_at,a.version FROM anomaly a WHERE a.device_id IN"
-            + " (:av) AND (a.status IN ('ACTIVE','DISMISSED')) AND NOT EXISTS(SELECT 1 FROM"
-            + " incident_anomaly_link l WHERE l.anomaly_id=a.anomaly_id AND l.unlinked_at IS NULL)"
-            + " UNION ALL SELECT"
+            + " stage,a.first_observed_at opened_at,a.decision_version version FROM anomaly a WHERE"
+            + " a.device_id IN (:av) AND (a.status IN ('ACTIVE','DISMISSED')) AND NOT EXISTS(SELECT"
+            + " 1 FROM incident_anomaly_link l WHERE l.anomaly_id=a.anomaly_id AND l.unlinked_at IS"
+            + " NULL) UNION ALL SELECT"
             + " CONCAT('incident:',i.incident_id),'incident',i.incident_id,i.park_id,i.title,i.priority,i.status,CASE"
             + " WHEN i.status IN ('CLOSED','REJECTED','NO_DISPATCH') THEN 'ENDED' WHEN"
             + " i.status='PENDING_CLOSE' THEN 'WAITING_CONFIRM' WHEN i.status='PROCESSING' THEN"
@@ -292,7 +292,8 @@ final class IssueQueries {
     row.put("detail", detail);
     String status = detail.get("status").toString();
     row.put("nativeStatus", status);
-    row.put("version", detail.get("version"));
+    row.put(
+        "version", p[0].equals("incident") ? detail.get("version") : detail.get("decisionVersion"));
     row.put("title", p[0].equals("incident") ? detail.get("title") : detail.get("anomalyType"));
     row.put(
         "priority",

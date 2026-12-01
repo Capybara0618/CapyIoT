@@ -234,7 +234,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
               if (!current.get("status").equals("ACTIVE")) throw ApiProblem.conflict("异常已终结");
               store.db.update(
                   "UPDATE anomaly SET"
-                      + " status='DISMISSED',active_dedupe_key=NULL,resolution_reason=?,version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
+                      + " status='DISMISSED',active_dedupe_key=NULL,resolution_reason=?,version=version+1,decision_version=decision_version+1,updated_at=CURRENT_TIMESTAMP(3)"
                       + " WHERE anomaly_id=?",
                   c.reason(),
                   id);
@@ -716,7 +716,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       SourceIssue source, long expected, String reason, AuthorizationContext actor) {
     if (source.kind().equals("anomaly")) {
       var current = anomaly(source.id());
-      Views.version(current, expected);
+      if (((Number) current.get("decision_version")).longValue() != expected)
+        throw ApiProblem.conflict("异常状态已变更，请刷新后重新核查");
       if (!Set.of("ACTIVE", "RECOVERED").contains(current.get("status")))
         throw ApiProblem.conflict("设备异常状态已变更，请重新确认");
       if (Boolean.TRUE.equals(
@@ -1232,8 +1233,9 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             }
             store.db.update(
                 "UPDATE anomaly SET"
-                    + " status=?,active_dedupe_key=?,last_observed_at=GREATEST(last_observed_at,?),recovered_at=?,observation_count=observation_count+1,version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
+                    + " decision_version=decision_version+IF(status<>?,1,0),status=?,active_dedupe_key=?,last_observed_at=GREATEST(last_observed_at,?),recovered_at=?,observation_count=observation_count+1,version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
                     + " WHERE anomaly_id=?",
+                recovering ? "RECOVERED" : "ACTIVE",
                 recovering ? "RECOVERED" : "ACTIVE",
                 recovering ? null : dedupe,
                 DbTime.sql(received),
