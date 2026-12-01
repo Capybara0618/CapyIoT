@@ -696,19 +696,33 @@ class WorkOperationsIntegrationTest {
   @Test
   void dualRoleSupervisorCannotAcceptOwnRepairOrAnUnassignedOrder() {
     long id = manual();
+    var dual =
+        new AuthorizationContext(
+            "supervisor", "supervisor", "主管兼维修", 1, "session",
+            List.of(
+                new AuthorizationContext.Grant(
+                    "sup", "OPS_SUPERVISOR", "PARK", "PARK-A", List.of(), null),
+                new AuthorizationContext.Grant(
+                    "rep", "REPAIR_TECH", "ASSIGNED_TO_ME", "PARK-A", List.of(), "REPAIRER")));
+    assertThrows(
+        ApiProblem.class,
+        () -> orders.assign(dual, key(), id, new Assign("supervisor", "supervisor", 0L, null), false));
+    assertThrows(
+        org.springframework.dao.DataAccessException.class,
+        () -> store.db.update(
+            "UPDATE work_order SET status='VERIFYING',assigned_repairer_id='supervisor',"
+                + "designated_acceptor_id='supervisor' WHERE id=?", id));
     store.db.update(
-        "UPDATE work_order SET"
-            + " status='VERIFYING',assigned_repairer_id='supervisor',designated_acceptor_id='supervisor'"
-            + " WHERE id=?",
-        id);
+        "UPDATE work_order SET status='VERIFYING',assigned_repairer_id='supervisor',"
+            + "designated_acceptor_id='other' WHERE id=?", id);
     var input =
         new Acceptance(AcceptanceResult.PASS, "核查", List.of(new Check("已核查", true)), List.of(), 0L);
-    assertThrows(ApiProblem.class, () -> orders.acceptance(supervisor(), key(), id, input));
+    assertThrows(ApiProblem.class, () -> orders.acceptance(dual, key(), id, input));
     store.db.update(
         "UPDATE work_order SET assigned_repairer_id='repairer',designated_acceptor_id='other' WHERE"
             + " id=?",
         id);
-    assertThrows(ApiProblem.class, () -> orders.acceptance(supervisor(), key(), id, input));
+    assertThrows(ApiProblem.class, () -> orders.acceptance(dual, key(), id, input));
     assertEquals(
         0, store.db.queryForObject("SELECT COUNT(*) FROM acceptance_record", Integer.class));
   }
