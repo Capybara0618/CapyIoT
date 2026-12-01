@@ -167,20 +167,80 @@ async def test_each_tool_projects_and_records_current_authorized_evidence(settin
 async def test_incident_business_evidence_is_distinct_from_run_query_citations(settings):
     raw = {
         **INCIDENT,
-        "evidenceReferences": [{"evidenceId": "business-event-reference", "sourceContext": "device",
-                                "sourceType": "DEVICE_EVENT", "sourceId": "device-event-one"}],
+        "evidenceReferences": [
+            {
+                "evidenceId": "business-event-reference",
+                "sourceContext": "device",
+                "sourceType": "DEVICE_EVENT",
+                "sourceId": "device-event-one",
+            }
+        ],
     }
-    async with httpx.AsyncClient(transport=httpx.MockTransport(
-        lambda _: httpx.Response(200, json={"code": "OK", "data": raw})
-    )) as http:
-        deps = AgentDeps(principal(), BusinessApiClient(http, settings, ServiceIdentity(settings.service_key_file)), "run", "trace")
-        result = await ToolRunner(settings, ToolRepository()).execute("get_incident_detail", {"incidentId": "incident-one"}, deps)
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"code": "OK", "data": raw})
+        )
+    ) as http:
+        deps = AgentDeps(
+            principal(),
+            BusinessApiClient(http, settings, ServiceIdentity(settings.service_key_file)),
+            "run",
+            "trace",
+        )
+        result = await ToolRunner(settings, ToolRepository()).execute(
+            "get_incident_detail", {"incidentId": "incident-one"}, deps
+        )
     assert "evidenceReferences" not in result["data"]
     business = result["data"]["businessEvidenceReferences"][0]
     assert business["businessEvidenceId"] == "business-event-reference"
     assert "evidenceId" not in business
     assert result["evidenceReferences"][0]["evidenceId"] != business["businessEvidenceId"]
     assert deps.evidence_ids == {result["evidenceReferences"][0]["evidenceId"]}
+
+
+async def test_large_incident_retains_recent_recovery_and_disposition_with_explicit_truncation(
+    settings,
+):
+    raw = {
+        **INCIDENT,
+        "status": "NO_DISPATCH",
+        "noDispatchReason": "现场核查无需派修，设备仍可异常",
+        "anomalyLinks": [
+            {"anomalyId": "a-1", "deviceId": "ipc-one", "unlinkedAt": "2026-11-30T01:00:00Z"}
+        ],
+        "evidenceReferences": [
+            {
+                "evidenceId": "e-" + str(i),
+                "sourceContext": "device",
+                "sourceType": "DEVICE_EVENT",
+                "sourceId": "source-" + str(i),
+                "receivedAt": "2026-11-30T01:00:00Z",
+            }
+            for i in range(350)
+        ],
+    }
+    settings.max_tool_result_chars = 2000
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={"code": "OK", "data": raw})
+        )
+    ) as http:
+        deps = AgentDeps(
+            principal(),
+            BusinessApiClient(http, settings, ServiceIdentity(settings.service_key_file)),
+            "run",
+            "trace",
+        )
+        result = await ToolRunner(settings, ToolRepository()).execute(
+            "get_incident_detail", {"incidentId": "incident-one"}, deps
+        )
+    assert result["status"] == "SUCCEEDED"
+    assert result["truncated"] and result["completeness"] == "INCOMPLETE"
+    assert result["data"]["noDispatchReason"] == raw["noDispatchReason"]
+    assert result["data"]["anomalyLinks"][0]["unlinkedAt"]
+    references = result["data"]["businessEvidenceReferences"]
+    assert references and references[-1]["businessEvidenceId"] == "e-349"
+    assert len(json.dumps(result["data"], ensure_ascii=False)) <= 2000
 
 
 async def test_unavailable_health_is_incomplete_evidence_with_source_metadata(settings):

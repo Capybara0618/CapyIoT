@@ -263,6 +263,7 @@ class AnomalyLink(Projection):
     anomalyId: ID
     deviceId: str | None = None
     relationKind: str | None = None
+    unlinkedAt: datetime | None = None
 
 
 class EvidenceSource(Projection):
@@ -275,6 +276,8 @@ class EvidenceSource(Projection):
 
 
 class IncidentDetail(Incident):
+    noDispatchReason: Text | None = None
+    noDispatchAt: datetime | None = None
     anomalyLinks: list[AnomalyLink] = Field(default_factory=list)
     businessEvidenceReferences: list[EvidenceSource] = Field(
         default_factory=list, validation_alias="evidenceReferences"

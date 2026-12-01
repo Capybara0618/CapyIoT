@@ -173,7 +173,10 @@ onBeforeUnmount(() => {
               <td>
                 <span class="issue-location">{{ location(issue) }}</span><span
                   class="issue-row-meta"
-                  >{{ issue.affectedCount }} 台设备</span
+                  >{{ issue.devices[0]?.name
+                  }}<template v-if="issue.affectedCount > 1">
+                    等 {{ issue.affectedCount }} 台</template
+                  ></span
                 >
               </td>
               <td>

@@ -210,18 +210,33 @@ class ToolRunner:
                 name, principal, correlation, identity=identity, filters=values
             )
         # Validate the typed projection before it enters model context. Raw payload fields are dropped.
+        recent_evidence_cut = False
+        if name == "get_incident_detail" and isinstance(raw.get("evidenceReferences"), list):
+            # The domain returns chronological observations. Keep the newest evidence,
+            # including recovery, rather than filling model context with old repeats.
+            references = raw["evidenceReferences"]
+            recent_evidence_cut = len(references) > 100
+            raw = {**raw, "evidenceReferences": references[-100:]}
         clipped, truncated = bounded_projection(raw)
         projected = CONTRACTS[name][1].model_validate(clipped).model_dump(mode="json")
-        cut = truncated()
+        cut = truncated() or recent_evidence_cut
         if len(json.dumps(projected, ensure_ascii=False)) > self.settings.max_tool_result_chars:
-            key = "items" if "items" in projected else "nodes" if "nodes" in projected else None
+            key = (
+                "items"
+                if "items" in projected
+                else "nodes"
+                if "nodes" in projected
+                else "businessEvidenceReferences"
+                if name == "get_incident_detail"
+                else None
+            )
             if key:
                 while (
                     projected[key]
                     and len(json.dumps(projected, ensure_ascii=False))
                     > self.settings.max_tool_result_chars
                 ):
-                    projected[key].pop()
+                    projected[key].pop(0 if key == "businessEvidenceReferences" else -1)
                 if key == "nodes":
                     ids = {node["deviceId"] for node in projected["nodes"]}
                     projected["relations"] = [
