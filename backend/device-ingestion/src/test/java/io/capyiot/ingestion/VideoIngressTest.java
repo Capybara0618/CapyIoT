@@ -18,6 +18,24 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
 class VideoIngressTest {
+    @Test void obsoleteAndMalformedMessagesNeverReachBusinessTopics() throws Exception {
+        var json=new ObjectMapper().findAndRegisterModules();var devices=mock(DeviceAuthorityClient.class);
+        @SuppressWarnings("unchecked") var kafka=(KafkaTemplate<String,String>)mock(KafkaTemplate.class);
+        when(kafka.send(anyString(),anyString(),anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        try(var clients=mockConstruction(MqttAsyncClient.class)) {
+            var ingress=new VideoIngress(kafka,json,new SimpleMeterRegistry(),"ssl://localhost:8883","capyiot-ingestion-test","unused-ca.pem",devices);
+            try {
+                for(String payload:new String[]{"{\"sessionToken\":\"private-token\"}","not-json","x".repeat(16385)}) {
+                    var message=new MqttMessage(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));message.setQos(1);
+                    ingress.publish("capyiot/CAMPUS-A/devices/ipc-1/events",message);
+                }
+                var bodies=ArgumentCaptor.forClass(String.class);
+                verify(kafka,times(3)).send(eq("capyiot.device.rejected.v1"),anyString(),bodies.capture());
+                bodies.getAllValues().forEach(body->assertThat(body).contains("payloadSha256").doesNotContain("private-token"));
+                verifyNoInteractions(devices);
+            } finally { ingress.stop(); }
+        }
+    }
     @Test void acknowledgmentWaitsForKafkaAndFailedDeliveryRemainsUnacknowledged()throws Exception{
         exercise(false);exercise(true);
     }

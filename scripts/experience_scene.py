@@ -49,7 +49,7 @@ CLEAR = {
     "agent_db": "agent_command_outbox agent_run agent_step confirmation_record conversation conversation_message evidence_reference execution_record operation_draft operation_draft_revision tool_call_record".split(),
 }
 KEEP = {
-    "device_db": {"campus", "park", "command_lock", "flyway_schema_history"},
+    "device_db": {"campus", "park", "command_lock", "flyway_schema_history", "camera_connection", "camera_collection_state"},
     "alarm_db": {"command_lock", "flyway_schema_history"},
     "workflow_db": {"command_lock", "flyway_schema_history"},
     "agent_db": {"alembic_version"},
@@ -62,6 +62,8 @@ def require_target(project):
 
 
 def reset_sql(tables):
+    if any(tables.get("device_db." + name, 0) for name in ("camera_connection", "camera_collection_state")):
+        raise ValueError("Physical camera records exist; demo-wide reset is forbidden")
     for schema, names in CLEAR.items():
         actual = {t.split(".", 1)[1] for t in tables if t.startswith(schema + ".")}
         if actual != set(names) | KEEP[schema]:
@@ -104,6 +106,7 @@ def archive(target, folder):
     kafka = service(items, "kafka")["id"]
     before = inventory(mysql)
     reset_sql(before["tables"])
+    require_simulated_assets(mysql)
     if db(mysql, "SELECT COUNT(*) FROM device_db.park WHERE park_id<>'CAMPUS-A';").strip() != "0":
         raise ValueError("Another park exists; this cleanup requires an explicit separate design")
     if db(mysql, "SELECT COUNT(*) FROM platform_db.user_access_grant_area;").strip() != "0":
@@ -152,6 +155,7 @@ def reset(target, folder):
     if not positions_drained(offsets(service(items, "kafka")["id"])):
         raise ValueError("Backlog detected; do not reset")
     before = inventory(mysql)
+    require_simulated_assets(mysql)
     if before != backup["inventory"]:
         raise ValueError("Frozen database changed since archive; take a new archive")
     sql = reset_sql(before["tables"])
@@ -197,6 +201,11 @@ class Api:
             raise RuntimeError("Scene API " + path.split("?")[0] + " HTTP " + str(error.code)) from None
 
 
+def require_simulated_assets(mysql):
+    if db(mysql, "SELECT COUNT(*) FROM device_db.device WHERE managed_source<>'SIMULATOR';").strip() != "0":
+        raise ValueError("Non-simulator assets exist; demo-wide reset is forbidden")
+
+
 def provision(target, folder):
     folder.mkdir(parents=True, exist_ok=True)
     api = Api(target)
@@ -222,6 +231,8 @@ def provision(target, folder):
         if inventory["total"] > 9 or any(d["assetCode"] not in expected for d in inventory["items"]):
             raise ValueError("Unexpected assets exist; no automatic deletion during provision")
         current = {d["assetCode"]: d for d in inventory["items"]}
+        if any(d.get("managedSource") != "SIMULATOR" for d in current.values()):
+            raise ValueError("Scene contains non-simulator assets; refusing to provision simulator credentials")
         devices = {}
         for key, kind, label, area, upstream, port, channel in DEVICES:
             code = "SCENE-" + key

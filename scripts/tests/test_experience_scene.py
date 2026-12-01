@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,6 +10,18 @@ import experience_scene as scene
 
 
 class ExperienceSceneTest(unittest.TestCase):
+    def test_physical_records_and_sources_block_demo_reset(self):
+        tables = {s + "." + t: 0 for s, names in scene.CLEAR.items() for t in set(names) | scene.KEEP[s]}
+        for name in ("camera_connection", "camera_collection_state"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    scene.reset_sql({**tables, "device_db." + name: 1})
+        with patch.object(scene, "db", return_value="1"):
+            with self.assertRaises(ValueError):
+                scene.require_simulated_assets("fixture")
+        with patch.object(scene, "db", return_value="0"):
+            scene.require_simulated_assets("fixture")
+
     def test_uncommitted_empty_partition_is_safe_but_missing_nonempty_offset_is_not(self):
         self.assertTrue(scene.positions_drained({"topic/0": {"offset": "-", "end": "0"}}))
         self.assertFalse(scene.positions_drained({"topic/0": {"offset": "-", "end": "2"}}))

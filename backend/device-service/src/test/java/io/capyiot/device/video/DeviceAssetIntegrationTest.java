@@ -134,6 +134,19 @@ class DeviceAssetIntegrationTest {
   @Autowired HistoricalDeviceController historical;
   AuthorizationContext supervisor;
 
+  @Test
+  void allOwnedMigrationsAreAppliedAndOutboxEventIdsRemainUnique() throws Exception {
+    var resources = new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+        .getResources("classpath:db/migration/V*.sql");
+    var expected = Arrays.stream(resources).map(org.springframework.core.io.Resource::getFilename).sorted().toList();
+    var applied = store.db.queryForList("SELECT script FROM flyway_schema_history WHERE success=1 AND type='SQL' ORDER BY script", String.class);
+    assertFalse(expected.isEmpty());
+    assertEquals(expected, applied);
+    String insert = "INSERT INTO outbox_event (aggregate_type,aggregate_id,event_type,event_id,topic,message_key,payload_json) VALUES ('DEVICE','migration-test','DEVICE_UPDATED','migration-test-event','capyiot.domain.device.v1','migration-test','{}')";
+    store.db.update(insert);
+    assertThrows(org.springframework.dao.DuplicateKeyException.class, () -> store.db.update(insert));
+  }
+
   @BeforeEach
   void reset() {
     for (String table :
