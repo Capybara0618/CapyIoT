@@ -281,7 +281,7 @@ onMounted(() =>
         <summary>添加角色与数据范围</summary>
         <form class="video-form" @submit.prevent="addGrant">
           <label
-            >角色<select v-model="grant.roleCode">
+            >角色<select v-model="grant.roleCode" aria-label="角色">
               <option v-for="(name, code) in roleNames" :key="code" :value="code">
                 {{ name }}
               </option>

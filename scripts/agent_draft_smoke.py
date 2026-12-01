@@ -131,7 +131,7 @@ def main():
             "draft-fixture MANUAL 请为可见的模拟视频设备生成维修工单草稿，等待我确认。"
         )
         assert call("/workorders")["total"] == before
-        login("operator")
+        login("repairer")
         call("/agent/drafts/" + draft["draftId"], expected=(404,))
         decision(draft, "confirm", expected=(404,))
         token = supervisor

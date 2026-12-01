@@ -302,7 +302,8 @@ class PlatformIntegrationTest {
                 new AuthorizationContext.Grant(
                     "b", "OPS_SUPERVISOR", "PARK", "PARK-B", List.of(), null)));
     assertEquals("PARK-B", context.require("device.read").getFirst().parkId());
-    assertThrows(ApiProblem.class, () -> context.require("device.manage"));
+    assertEquals("PARK-B", context.require("device.manage").getFirst().parkId());
+    assertThrows(ApiProblem.class, () -> context.require("workorder.repair.record"));
   }
 
   @Test

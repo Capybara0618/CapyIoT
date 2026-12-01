@@ -302,6 +302,18 @@ for (const role of ['repairer'] as const) {
       'aria-pressed',
       'true',
     )
+    await page.getByLabel('更多工单状态').selectOption('VERIFYING')
+    await expect
+      .poll(() =>
+        requests
+          .filter((url) => url.pathname.endsWith('/workorders'))
+          .at(-1)
+          ?.searchParams.get('status'),
+      )
+      .toBe('VERIFYING')
+    const verification = requests.filter((url) => url.pathname.endsWith('/workorders')).at(-1)!
+    expect(verification.searchParams.get('assignedRepairerId')).toBe('repairer')
+    expect(verification.searchParams.has('designatedAcceptorId')).toBe(false)
   })
 }
 test('本人待办读取失败显示未知，不伪造零任务', async ({ page }) => {
@@ -387,6 +399,7 @@ test('账号授权只提供三个角色', async ({ page }) => {
   await fixture(page, 'admin')
   await page.locator('.sidebar').getByRole('link', { name: '账号与授权', exact: true }).click()
   await page.getByRole('button', { name: '管理授权', exact: true }).first().click()
+  await page.getByRole('dialog').getByText('添加角色与数据范围', { exact: true }).click()
   const options = page.getByRole('dialog').getByLabel('角色', { exact: true }).locator('option')
   await expect(options).toHaveText(['平台管理员', '运维主管', '维修人员'])
 })

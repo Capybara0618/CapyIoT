@@ -48,7 +48,7 @@ async function fixture(page: Page, options: { empty?: boolean; operator?: boolea
     userId: 'fixture-supervisor',
     loginName: 'supervisor',
     displayName: '运维主管',
-    roleCodes: [options.operator ? 'OPS_SUPERVISOR' : 'OPS_SUPERVISOR'],
+    roleCodes: ['OPS_SUPERVISOR'],
     authorizationVersion: 1,
     permissionCodes: [
       'device.read',
@@ -199,8 +199,8 @@ test('empty queues collapse into one neutral state and observer roles have no di
   await fixture(page, { empty: true, operator: true })
   await expect(page.locator('.wb-empty')).toHaveCount(1)
   await expect(page.locator('.wb-progress-empty')).toBeVisible()
-  await expect(page.getByRole('tab')).toHaveCount(3)
-  await expect(page.getByRole('heading', { name: '业务事项', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  await expect(page.getByRole('heading', { name: '需要我处理', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: '创建维修工单', exact: true })).toHaveCount(0)
   await page.getByRole('tab', { name: /待派工/ }).click()
   await expect(page.locator('.wb-empty')).toContainText('暂无待派工')

@@ -127,13 +127,13 @@ test('工单阶段和细分状态使用原接口，筛选与清除来源保持�
   const requests = await fixture(page)
   await page.goto('/workorders?page=3&deviceId=d1&priority=P2')
   await expect(page.locator('.queue-table tbody tr')).toHaveCount(1)
-  await page.getByRole('button', { name: '待验收', exact: true }).click()
+  await page.getByRole('button', { name: '待我验收', exact: true }).click()
   await expect.poll(() => requests.at(-1)?.searchParams.get('status')).toBe('VERIFYING')
   expect(requests.at(-1)?.searchParams.get('page')).toBe('1')
   expect(requests.at(-1)?.searchParams.get('priority')).toBe('P2')
   await page.getByLabel('更多工单状态').selectOption('RETURNED')
   await expect.poll(() => requests.at(-1)?.searchParams.get('status')).toBe('RETURNED')
-  await expect(page.getByRole('button', { name: '待验收', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: '待我验收', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
   )

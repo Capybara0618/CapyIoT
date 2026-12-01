@@ -65,7 +65,7 @@ def main():
             row["conversationId"] == identity
             for row in call("/agent/conversations")["items"]
         )
-        login("operator")
+        login("repairer")
         assert call("/agent/conversations")["total"] == 0
         call("/agent/conversations/" + identity, expected=(404,))
         login("admin")

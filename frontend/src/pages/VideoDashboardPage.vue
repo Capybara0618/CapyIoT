@@ -90,7 +90,7 @@ const groups = [
     title: '待我验收',
     status: 'VERIFYING',
     read: acceptance,
-    permission: 'workorder.acceptance.pass',
+    permission: 'workorder.read',
     actionPermission: 'workorder.acceptance.pass',
     path: '/workorders',
     api: '/workorders',

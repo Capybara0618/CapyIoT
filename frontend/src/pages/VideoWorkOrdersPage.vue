@@ -168,7 +168,8 @@ const listing = useScopedRead(
           page: rows.value.page,
           status: status.value,
           assignedRepairerId: assignmentRole.value === 'REPAIR_TECH' ? me.value?.userId : undefined,
-          designatedAcceptorId: status.value === 'VERIFYING' ? me.value?.userId : undefined,
+          designatedAcceptorId:
+            status.value === 'VERIFYING' && !assignmentRole.value ? me.value?.userId : undefined,
           priority: filters.priority,
           from: filters.from ? new Date(filters.from).toISOString() : undefined,
           to: filters.to ? new Date(filters.to).toISOString() : undefined,
@@ -538,6 +539,11 @@ watch(
     <DetailDrawer
       v-if="selected"
       :title="selected.workOrderNo + ' · ' + selected.title"
+      :busy="busy || peopleBusy"
+      :dirty="
+        handoffOpen &&
+        (!!assign.reason || assign.designatedAcceptorId !== selected.designatedAcceptorId)
+      "
       @close="closeDetail"
       ><p v-if="error" class="video-error" role="alert">{{ error }}</p>
       <section class="task-summary">

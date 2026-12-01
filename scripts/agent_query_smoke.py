@@ -118,7 +118,7 @@ def main():
             raise AssertionError("Idempotent replay created a different Run")
         if call("/workorders")["total"] != initial_order_count:
             raise AssertionError("A read-only query created business work")
-        login("operator")
+        login("repairer")
         call("/agent/runs/" + run, expected=(404,))
         token = supervisor
         third = call(
