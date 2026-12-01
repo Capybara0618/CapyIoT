@@ -17,6 +17,7 @@ onBeforeUnmount(() => {
 const active = computed(
   () =>
     observation.value?.monitoringStatus === 'RUNNING' &&
+    props.device.assetStatus === 'IN_SERVICE' &&
     props.device.cameraConnection?.enabled &&
     Date.parse(observation.value.checkedAt) + 60000 > now.value,
 )
@@ -56,13 +57,15 @@ function stream(value?: string) {
   >
     <h3>
       真实设备检测<span>{{
-        !device.cameraConnection?.enabled
-          ? '未启用'
-          : active
-            ? '持续检测中'
-            : observation
-              ? '监测中断'
-              : '等待首次上报'
+        device.assetStatus !== 'IN_SERVICE'
+          ? '未投用'
+          : !device.cameraConnection?.enabled
+            ? '未启用'
+            : active
+              ? '持续检测中'
+              : observation
+                ? '监测中断'
+                : '等待首次上报'
       }}</span>
     </h3>
     <dl>

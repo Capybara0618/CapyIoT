@@ -218,11 +218,12 @@ class DeviceAssetIntegrationTest {
       var payload=json.createObjectNode().put("collectorId",collector).put("resourceType","DEVICE").put("resourceKey","device")
           .put("deviceAccess","AVAILABLE").put("streamStatus","AVAILABLE").put("serialNumber","SERIAL-FIXTURE");
       return new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","CAMERA_REPORT",io.capyiot.contract.CameraReport.STREAM,
-          1,time,payload,"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion");
+          time.equals(at)?1:2,time,payload,"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion");
     };
     assertThrows(ApiProblem.class,()->states.accept(report.apply("unbound",at),0,0));
     assertThrows(ApiProblem.class,()->states.accept(report.apply("collector-local",at.minusSeconds(31)),0,0));
     assertEquals("APPLIED",states.accept(report.apply("collector-local",at),0,1));
+    assertEquals("IGNORED_STALE",states.accept(report.apply("collector-local",at.minusSeconds(1)),0,2));
     assertEquals("ONLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertEquals("UNKNOWN",store.db.queryForObject("SELECT operating_mode FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertThrows(ApiProblem.class,()->states.accept(new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","HEARTBEAT","HEARTBEAT",1,at,json.createObjectNode().put("bootId","collector-process"),"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion"),0,2));

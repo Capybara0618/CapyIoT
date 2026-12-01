@@ -105,6 +105,8 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 ### 可选真实摄像头采集
 
+升级时先部署匹配版本的设备、接入、故障、Gateway、AI 服务与前端并完成迁移，再启用采集器；旧版本不认识 `CAMERA_REPORT`，不要在采集启用后直接回滚旧消费者。下述可选 Compose 配置还需要同时启用 `public` 和 `ingress` profile，完整参数为 `--profile public --profile ingress --profile physical-camera`。Windows 未安装独立 Maven 时使用项目的 `backend/mvnw.cmd`。
+
 `camera-collector` 是独立 Java 21 采集程序，与 AI 运维助手分开；使用 ISAPI Digest 读取设备身份、RTSP/TCP 检查视频 RTP 数据，经现有 MQTTS/Kafka 链路上报。当前代码面向海康 IPC，实际型号和固件必须实机验证；收到 RTP 不代表已解码、画质正常或录像成功。
 
 先登记新的 IPC 资产，保存一次性平台设备密钥。在设备资料中打开“真实摄像头接入”，绑定采集器编号和从实机核实的序列号，启用并投用资产。旧模拟设备切换前先停用、撤销原会话；真实与模拟来源不能共同更新同一资产。

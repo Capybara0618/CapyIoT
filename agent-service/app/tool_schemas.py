@@ -212,7 +212,9 @@ class Relation(Projection):
 
 
 class CameraObservation(Projection):
-    deviceAccess: Literal["AVAILABLE", "UNREACHABLE", "AUTH_FAILED", "ERROR", "VERIFYING", "UNKNOWN"]
+    deviceAccess: Literal[
+        "AVAILABLE", "UNREACHABLE", "AUTH_FAILED", "ERROR", "VERIFYING", "UNKNOWN"
+    ]
     streamStatus: Literal[
         "AVAILABLE", "UNAVAILABLE", "AUTH_FAILED", "ERROR", "NOT_CHECKED", "VERIFYING", "UNKNOWN"
     ]

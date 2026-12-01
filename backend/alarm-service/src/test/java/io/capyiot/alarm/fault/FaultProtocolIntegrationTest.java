@@ -895,6 +895,28 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void cameraCollectorEvidenceDoesNotRecoverAStreamFaultOnAuthenticationOrUnknownResults() {
+    java.util.function.BiFunction<Long,String,JsonNode> report=(sequence,stream)->{
+      var e=(com.fasterxml.jackson.databind.node.ObjectNode)connection("ipc-1","DeviceObservationAccepted",0);
+      var body=(com.fasterxml.jackson.databind.node.ObjectNode)e.path("body");
+      body.put("eventType","CAMERA_REPORT").put("streamKey",io.capyiot.contract.CameraReport.STREAM).put("sessionEpoch",1).put("sequence",sequence);
+      body.putObject("payload").put("resourceType","DEVICE").put("resourceKey","device").put("collectorId","camera-local")
+          .put("deviceAccess",stream.equals("NOT_CHECKED")?"AUTH_FAILED":"AVAILABLE").put("streamStatus",stream);
+      return e;
+    };
+    var failed=report.apply(1L,"UNAVAILABLE");faults.observation(failed);faults.observation(failed);
+    assertEquals("CAMERA_STREAM_UNAVAILABLE",store.db.queryForObject("SELECT anomaly_type FROM anomaly",String.class));
+    assertEquals(1,store.db.queryForObject("SELECT observation_count FROM anomaly",Integer.class));
+    faults.observation(report.apply(2L,"NOT_CHECKED"));
+    assertEquals("ACTIVE",store.db.queryForObject("SELECT status FROM anomaly",String.class));
+    assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM fault_device_observation",Integer.class));
+    faults.observation(report.apply(3L,"AVAILABLE"));
+    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
+    faults.observation(report.apply(1L,"UNAVAILABLE"));
+    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
+  }
+
+  @Test
   void duplicatesAndStaleRecoveryDoNotReopenAnOlderInterval() {
     var lost = connection("ipc-1", "DeviceConnectionLost", 1);
     faults.observation(lost);

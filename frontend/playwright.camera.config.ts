@@ -10,5 +10,6 @@ export default defineConfig({
     command: 'npm run dev -- --port 5188 --strictPort',
     url: 'http://127.0.0.1:5188/login',
     reuseExistingServer: !process.env.CI,
+    env: { API_PROXY_TARGET: 'http://127.0.0.1:9' },
   },
 })

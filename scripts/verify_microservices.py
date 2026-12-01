@@ -206,6 +206,11 @@ def verify(args):
             )
             step("agent-install", ["uv", "sync", "--locked"], ROOT / "agent-service")
             step(
+                "camera-collector-tests",
+                [maven, "-B", "-ntp", "-f", ROOT / "camera-collector/pom.xml", "verify"],
+                ROOT / "backend",
+            )
+            step(
                 "agent-lint",
                 ["uv", "run", "--no-sync", "ruff", "check", "."],
                 ROOT / "agent-service",

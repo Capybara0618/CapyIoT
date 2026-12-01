@@ -69,6 +69,7 @@ const actions: Record<string, string> = {
   WorkOrderCancelled: '取消工单',
   WorkOrderReopened: '重开工单',
   DeviceRegistered: '登记设备',
+  DeviceCameraConnectionConfigured: '配置真实摄像头接入',
   DeviceUpdated: '修改资产',
   AnomalyDismissed: '排除异常',
 }

@@ -447,6 +447,7 @@ export const labels: Record<string, string> = {
   IGNORED_STALE: '已忽略旧序号',
   DEVICE_CONNECTION_LOST: '设备失联',
   CAMERA_NO_VIDEO: '摄像机无视频信号',
+  CAMERA_STREAM_UNAVAILABLE: '摄像头视频取流失败',
   SWITCH_DEVICE_ERROR: '交换机设备异常',
   SWITCH_PORT_LINK_DOWN: '交换机端口断链',
   SWITCH_POE_FAULT: '交换机供电异常',

@@ -429,6 +429,7 @@ class GatewayIntegrationTest {
             "/api/v1/devices/device-1/maintenance-history", "workorders",
             "/api/v1/workorder-operations/operation-1", "workorders",
             "/api/v1/devices/device-1/status-history", "device-assets",
+            "/api/v1/devices/device-1/camera-connection", "device-assets",
             "/api/v1/incidents/incident-1", "faults",
             "/api/v1/users/user-1", "foundation-api",
             "/api/v1/agent/conversations/conversation-1/messages", "agent-stream",
@@ -438,7 +439,9 @@ class GatewayIntegrationTest {
           var exchange =
               org.springframework.mock.web.server.MockServerWebExchange.from(
                   org.springframework.mock.http.server.reactive.MockServerHttpRequest.method(
-                      path.endsWith("/messages")
+                      path.endsWith("/camera-connection")
+                          ? org.springframework.http.HttpMethod.PUT
+                          : path.endsWith("/messages")
                           ? org.springframework.http.HttpMethod.POST
                           : org.springframework.http.HttpMethod.GET,
                       path));

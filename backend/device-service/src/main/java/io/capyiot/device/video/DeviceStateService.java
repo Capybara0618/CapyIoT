@@ -42,6 +42,10 @@ public class DeviceStateService {
             var state=store.db.queryForMap("SELECT * FROM device_runtime_state WHERE device_id=? FOR UPDATE",e.deviceId());
             var cursors=store.db.queryForList("SELECT last_sequence FROM device_stream_cursor WHERE device_id=? AND session_epoch=? AND stream_key=?",e.deviceId(),e.sessionEpoch(),e.streamKey());
             boolean stale=!cursors.isEmpty()&&((Number)cursors.getFirst().get("last_sequence")).longValue()>=e.sequence();
+            if(physical) {
+                var observed=store.db.queryForList("SELECT checked_at FROM camera_collection_state WHERE device_id=?",e.deviceId());
+                stale|=!observed.isEmpty()&&!e.occurredAt().isAfter(DbTime.instant(observed.getFirst().get("checked_at")));
+            }
             String result=stale?"IGNORED_STALE":"APPLIED";
             store.db.update("INSERT INTO device_event_receipt(source,event_id,envelope_hash,device_id,processing_status,received_at) VALUES(?,?,?,?,?,?)",e.source(),e.eventId(),hash,e.deviceId(),result,ts(e.receivedAt()));
             if(!e.eventType().equals("HEARTBEAT"))store.db.update("""
@@ -88,8 +92,6 @@ public class DeviceStateService {
     }
     private String acceptCamera(VideoDeviceEvent e,Map<String,Object> state) {
         var p=e.payload();
-        var old=store.db.queryForList("SELECT checked_at FROM camera_collection_state WHERE device_id=?",e.deviceId());
-        if(!old.isEmpty()&&!e.occurredAt().isAfter(DbTime.instant(old.getFirst().get("checked_at"))))return "IGNORED_OLD_OBSERVATION";
         String access=p.path("deviceAccess").asText();
         String connection=switch(access){case "AVAILABLE"->"ONLINE";case "UNREACHABLE"->"OFFLINE";default->"UNKNOWN";};
         long version=((Number)state.get("version")).longValue()+1;
