@@ -123,6 +123,11 @@ export interface IssueDevice {
   connectivityStatus: string
   healthStatus: string
 }
+export function issuePath(key: string) {
+  if (!/^(anomaly|incident):[A-Za-z0-9_-]{1,64}$/.test(key)) throw new ApiError('异常来源无效', 400)
+  // The public path normalizer intentionally rejects escaped delimiters.
+  return '/issues/' + key
+}
 export interface Issue {
   issueKey: string
   sourceType: 'anomaly' | 'incident'

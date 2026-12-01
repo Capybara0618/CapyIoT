@@ -9,7 +9,7 @@ import { useAgentChat } from '../useAgentChat'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
 import { useRoute } from 'vue-router'
-import { core, type Device, type Incident, type Order, type Issue } from '../video'
+import { core, issuePath, type Device, type Incident, type Order, type Issue } from '../video'
 import { requireIdentity } from '../authorization'
 
 const route = useRoute()
@@ -40,7 +40,7 @@ watch(
       await requireIdentity()
       if (issueKey) {
         if (!/^(anomaly|incident):[A-Za-z0-9_-]{1,64}$/.test(issueKey)) return
-        const d = await core<Issue>('/issues/' + encodeURIComponent(issueKey))
+        const d = await core<Issue>(issuePath(issueKey))
         if (generation === contextGeneration)
           context.value = {
             label: d.title,
@@ -172,7 +172,7 @@ async function submitWithContext() {
           : c.type === '维修工单'
             ? '/workorders/' + c.id
             : c.type === '异常'
-              ? '/issues/' + encodeURIComponent(c.id)
+              ? issuePath(c.id)
               : '/incidents/' + c.id,
       )
     } catch {

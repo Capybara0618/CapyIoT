@@ -5,6 +5,7 @@ import {
   allowed,
   command,
   core,
+  issuePath,
   uncertainWorkOrder,
   label,
   type Device,
@@ -112,7 +113,7 @@ async function submit() {
 onMounted(async () => {
   try {
     if (sourceKey.value) {
-      issue.value = await core<Issue>('/issues/' + encodeURIComponent(sourceKey.value))
+      issue.value = await core<Issue>(issuePath(sourceKey.value))
       const source = issue.value
       form.title = source.title
       form.priority = source.priority

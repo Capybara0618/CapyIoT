@@ -43,7 +43,7 @@ class Session:
             result = json.load(response)
             if response.status not in expected:
                 raise AssertionError(
-                    f"{request.method} {path.split('?')[0]} HTTP {response.status} "
+                    f"{request.get_method()} {path.split('?')[0]} HTTP {response.status} "
                     + result.get("code", "UNKNOWN")
                 )
             return result.get("data", result)
@@ -103,8 +103,8 @@ def verify(target, folder):
 
         rows, grouped, single = wait(active_sources, "correlated and standalone sources")
         group_key, single_key = grouped["issueKey"], single["issueKey"]
-        group_path = "/issues/" + quote(group_key, safe="")
-        single_path = "/issues/" + quote(single_key, safe="")
+        group_path = "/issues/" + quote(group_key, safe=":")
+        single_path = "/issues/" + quote(single_key, safe=":")
         detail = api.call(group_path)
         linked = {"anomaly:" + r["anomalyId"] for r in detail["detail"]["anomalyLinks"]}
         assert not linked.intersection(r["issueKey"] for r in rows)
@@ -126,7 +126,7 @@ def verify(target, folder):
         replay = api.call(single_path + "/no-dispatch", disposition, key=decision_key)
         assert ended["incidentId"] == replay["incidentId"]
         assert api.call("/anomalies/" + single["sourceId"])["status"] == "ACTIVE"
-        retained_path = "/issues/" + quote(ended["issueKey"], safe="")
+        retained_path = "/issues/" + quote(ended["issueKey"], safe=":")
         retained = api.call(retained_path)
         assert retained["nativeStatus"] == "NO_DISPATCH" and retained["stage"] == "ENDED"
         assert retained["detail"]["noDispatchReason"] == disposition["reason"]

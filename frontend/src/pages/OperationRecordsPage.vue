@@ -74,11 +74,11 @@ const actionName = (r: Audit) => actions[r.actionCode] ?? r.actionCode
 const resultName = (r: Audit) =>
   ({ SUCCESS: '成功', REJECTED: '被拒绝', FAILED: '失败' })[r.result] ?? r.result
 const objectPath = (r: Audit) =>
-  r.resourceType === 'INCIDENT'
+  r.resourceType.toUpperCase() === 'INCIDENT'
     ? '/alarms?issueKey=incident:' + encodeURIComponent(r.resourceId)
-    : r.resourceType === 'WORK_ORDER'
+    : ['WORK_ORDER', 'WORKORDER'].includes(r.resourceType.toUpperCase())
       ? '/workorders?id=' + encodeURIComponent(r.resourceId)
-      : r.resourceType === 'DEVICE'
+      : r.resourceType.toUpperCase() === 'DEVICE'
         ? '/devices?id=' + encodeURIComponent(r.resourceId)
         : null
 async function load(next = page.value) {

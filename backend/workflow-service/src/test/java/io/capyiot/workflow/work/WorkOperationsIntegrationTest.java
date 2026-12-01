@@ -258,7 +258,8 @@ class WorkOperationsIntegrationTest {
     assertEquals("WORKORDER_OPERATION_PENDING", failure.code());
     assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM work_order", Integer.class));
     doReturn(new FaultApi.IncidentRef("incident-1", "PARK-A", "OPEN", "P2", 1))
-        .when(faults).prepareIssue(any());
+        .when(faults)
+        .prepareIssue(any());
     doAnswer(
             i -> {
               WorkOrderApi.CommandBinding b = i.getArgument(0);
@@ -268,7 +269,9 @@ class WorkOperationsIntegrationTest {
                   b,
                   null,
                   Instant.now());
-            }).when(faults).reserve(any());
+            })
+        .when(faults)
+        .reserve(any());
     var result = orders.fromIssue(supervisor(), requestKey, key(), command);
     assertTrue(result.has("workOrderId"));
     assertEquals(
@@ -281,6 +284,47 @@ class WorkOperationsIntegrationTest {
             .create(supervisor(), key(), key(), create(Source.MANUAL))
             .path("workOrderId")
             .asText());
+  }
+
+  @Test
+  void summaryIncludesUnboundAndUnknownPreparedOperationsWithoutInventingAnOrder() {
+    var original =
+        operations.prepare(
+            supervisor(),
+            "PARK-A",
+            key(),
+            "WorkOrderCreated",
+            create(Source.MANUAL),
+            null,
+            null,
+            key(),
+            List.of("ipc-1"));
+    var controller = new WorkInternalController(facts, operations, store);
+    var request =
+        new WorkOrderApi.SummaryRequest(
+            List.of("incident-1"),
+            List.of(new WorkOrderApi.Preparation(original.id(), "incident-1")));
+    JsonNode pending =
+        json.valueToTree(
+            controller.summaries(
+                request, new org.springframework.mock.web.MockHttpServletRequest()));
+    assertEquals(1, pending.path("data").path("items").get(0).path("pending").asInt());
+    assertEquals(0, pending.path("data").path("items").get(0).path("total").asInt());
+    operations.abort(original, "用户重新核查来源");
+    JsonNode aborted =
+        json.valueToTree(
+            controller.summaries(
+                request, new org.springframework.mock.web.MockHttpServletRequest()));
+    assertEquals(0, aborted.path("data").path("items").get(0).path("pending").asInt());
+    var unknown =
+        new WorkOrderApi.SummaryRequest(
+            List.of("incident-1"),
+            List.of(new WorkOrderApi.Preparation("not-found", "incident-1")));
+    JsonNode missing =
+        json.valueToTree(
+            controller.summaries(
+                unknown, new org.springframework.mock.web.MockHttpServletRequest()));
+    assertEquals(1, missing.path("data").path("items").get(0).path("pending").asInt());
   }
 
   WorkOperations.Intent prepare(String key) {

@@ -4,7 +4,16 @@ import DetailDrawer from './DetailDrawer.vue'
 import ReadState from './ReadState.vue'
 import IncidentEvidenceGroups from './IncidentEvidenceGroups.vue'
 import IncidentClosurePanel from './IncidentClosurePanel.vue'
-import { allowed, command, core, issueConditions, issueStages, label, type Issue } from '../video'
+import {
+  allowed,
+  command,
+  core,
+  issuePath,
+  issueConditions,
+  issueStages,
+  label,
+  type Issue,
+} from '../video'
 import { formatTime } from '../domain'
 const props = defineProps<{ issueKey: string }>()
 const actionNames: Record<string, string> = {
@@ -61,7 +70,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await core<Issue>('/issues/' + encodeURIComponent(props.issueKey))
+    const result = await core<Issue>(issuePath(props.issueKey))
     if (current === generation) value.value = result
   } catch (e) {
     if (current === generation) error.value = (e as Error).message
@@ -82,7 +91,7 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    let path = '/issues/' + encodeURIComponent(issue.issueKey) + '/' + action.value
+    let path = issuePath(issue.issueKey) + '/' + action.value
     let body: Record<string, unknown> = { reason: reason.value, expectedVersion: issue.version }
     let method = 'POST'
     if (action.value === 'no-dispatch') body.acknowledgeActive = acknowledge.value

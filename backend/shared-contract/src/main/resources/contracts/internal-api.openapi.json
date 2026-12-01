@@ -4336,6 +4336,25 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "preparations": {
+                    "type": "array",
+                    "maxItems": 1000,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "operationId",
+                        "incidentId"
+                      ],
+                      "properties": {
+                        "operationId": {
+                          "type": "string"
+                        },
+                        "incidentId": {
+                          "type": "string"
+                        }
+                      }
+                    }
                   }
                 }
               }

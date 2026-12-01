@@ -73,12 +73,27 @@ final class RemoteFaultOrders implements FaultOrders, WorkOrderQueryPort {
         id, List.copyOf(orders.values()), pending.stream().sorted().toList(), true, checked);
   }
 
-  java.util.Map<String,WorkOrderApi.Summary> summaries(java.util.List<String> ids){
-    FaultDevices.outside();if(ids.isEmpty())return java.util.Map.of();
-    var value=client.call(InternalEndpoint.INCIDENT_ORDER_SUMMARIES,null,new WorkOrderApi.SummaryRequest(ids),WorkOrderApi.Summaries.class,RequestCalls.budget(),RequestCalls.correlation());
-    var result=new java.util.HashMap<String,WorkOrderApi.Summary>();
-    for(var item:value.items())if(result.put(item.incidentId(),item)!=null)throw invalid();
-    if(!result.keySet().equals(new java.util.HashSet<>(ids)))throw invalid();return result;
+  java.util.Map<String, WorkOrderApi.Summary> summaries(java.util.List<String> ids) {
+    return summaries(ids, java.util.List.of());
+  }
+
+  java.util.Map<String, WorkOrderApi.Summary> summaries(
+      java.util.List<String> ids, java.util.List<WorkOrderApi.Preparation> preparations) {
+    FaultDevices.outside();
+    if (ids.isEmpty()) return java.util.Map.of();
+    if (preparations.size() > 1000) throw invalid();
+    var value =
+        client.call(
+            InternalEndpoint.INCIDENT_ORDER_SUMMARIES,
+            null,
+            new WorkOrderApi.SummaryRequest(ids, preparations),
+            WorkOrderApi.Summaries.class,
+            RequestCalls.budget(),
+            RequestCalls.correlation());
+    var result = new java.util.HashMap<String, WorkOrderApi.Summary>();
+    for (var item : value.items()) if (result.put(item.incidentId(), item) != null) throw invalid();
+    if (!result.keySet().equals(new java.util.HashSet<>(ids))) throw invalid();
+    return result;
   }
 
   public List<OrderRef> forIncident(String id) {

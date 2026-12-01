@@ -39,6 +39,28 @@ class WorkInternalController {
                 + " (:ids) AND state NOT IN ('COMMITTED','ABORTED') GROUP BY incident_id",
             params);
     var result = new java.util.ArrayList<WorkOrderApi.Summary>();
+    var additional = new java.util.HashMap<String, Long>();
+    if (!body.preparations().isEmpty()) {
+      var operations =
+          db.queryForList(
+              "SELECT operation_id,incident_id,state FROM work_order_operation WHERE operation_id"
+                  + " IN (:operations)",
+              new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(
+                  "operations",
+                  body.preparations().stream()
+                      .map(WorkOrderApi.Preparation::operationId)
+                      .toList()));
+      for (var prepared : body.preparations()) {
+        var actual =
+            operations.stream()
+                .filter(r -> prepared.operationId().equals(r.get("operation_id")))
+                .findFirst();
+        if (actual.isEmpty()
+            || (!java.util.Set.of("COMMITTED", "ABORTED").contains(actual.get().get("state"))
+                && !prepared.incidentId().equals(actual.get().get("incident_id"))))
+          additional.merge(prepared.incidentId(), 1L, Long::sum);
+      }
+    }
     var at = java.time.Instant.now();
     for (var id : body.incidentIds()) {
       var o =
@@ -57,7 +79,7 @@ class WorkInternalController {
               ((Number) o.getOrDefault("total", 0)).longValue(),
               ((Number) o.getOrDefault("active", 0)).longValue(),
               ((Number) o.getOrDefault("verifying", 0)).longValue(),
-              ((Number) p.getOrDefault("pending", 0)).longValue(),
+              ((Number) p.getOrDefault("pending", 0)).longValue() + additional.getOrDefault(id, 0L),
               at));
     }
     return new WorkOrderApi.Summaries(result);

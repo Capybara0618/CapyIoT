@@ -96,9 +96,15 @@ async function changed(key: string) {
   await refresh()
 }
 watch(
-  () => route.query.issueKey,
+  () => [route.query.issueKey, route.query.id],
   (key) => {
-    if (typeof key === 'string' && key !== selectedKey.value) void open(key)
+    const next =
+      typeof key[0] === 'string' ? key[0] : typeof key[1] === 'string' ? 'incident:' + key[1] : ''
+    if (next !== selectedKey.value) {
+      selectedKey.value = next
+      if (next) clearTimeout(timer)
+      else schedule()
+    }
   },
 )
 const total = computed(() => read.data.value?.total ?? 0)

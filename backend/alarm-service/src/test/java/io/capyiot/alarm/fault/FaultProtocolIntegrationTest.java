@@ -394,7 +394,7 @@ class FaultProtocolIntegrationTest {
                   .toList();
             });
     var remote = mock(RemoteFaultOrders.class);
-    when(remote.summaries(anyList()))
+    when(remote.summaries(anyList(),anyList()))
         .thenReturn(Map.of(id, new WorkOrderApi.Summary(id, 0, 0, 0, 0, Instant.now())));
     var queries = new IssueQueries(store, faults, devices, remote);
     var page = queries.page(actor(), "ACTIVE", "ROOT", null, null, null, null, 1, 1, "PARK-A");

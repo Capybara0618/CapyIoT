@@ -187,7 +187,7 @@ test('chat consumes POST SSE, renders referenced facts and restores history with
   )
   await expect(page.getByRole('link', { name: '故障 incident-one', exact: true })).toHaveAttribute(
     'href',
-    '/alarms?id=incident-one',
+    '/alarms?issueKey=incident:incident-one',
   )
   await expect(page.getByRole('link', { name: '工单 101', exact: true })).toHaveAttribute(
     'href',
