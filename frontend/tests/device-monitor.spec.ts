@@ -19,7 +19,7 @@ function device(id: string, name: string, type = 'IPC', areaId = 'AREA-1') {
     networkDependencies: [] as unknown[],
   }
 }
-async function fixture(page: Page, readonly = false) {
+async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assigned' | null = null) {
   const state = {
     nodes: [
       device('sw', '入口交换机', 'SWITCH'),
@@ -35,34 +35,36 @@ async function fixture(page: Page, readonly = false) {
       version: number
     }[],
     fail: false,
+    summaryFail: false,
     expirySeconds: 20,
     requests: [] as string[],
     writes: [] as string[],
     heldArea: false,
     release: undefined as (() => void) | undefined,
   }
+  if (taskMode === 'empty') state.nodes = []
   const user = {
     userId: 'monitor-user',
-    loginName: 'supervisor',
+    loginName: taskMode ? 'repairer' : 'supervisor',
     displayName: '运维主管',
     authorizationVersion: 1,
-    roleCodes: ['OPS_SUPERVISOR'],
+    roleCodes: [taskMode ? 'REPAIR_TECH' : 'OPS_SUPERVISOR'],
     permissionCodes: [
       'device.read',
       'topology.read',
       'incident.read',
       'workorder.read',
       'event.read',
-      ...(readonly ? [] : ['device.manage', 'topology.manage']),
+      ...(readonly || taskMode ? [] : ['device.manage', 'topology.manage']),
     ],
     scopeSummaries: [
       {
         grantId: 'g',
-        roleCode: 'OPS_SUPERVISOR',
-        scopeType: 'PARK',
+        roleCode: taskMode ? 'REPAIR_TECH' : 'OPS_SUPERVISOR',
+        scopeType: taskMode ? 'ASSIGNED_TO_ME' : 'PARK',
         parkId: 'CAMPUS-A',
         rootAreaIds: [],
-        assignmentRelation: null,
+        assignmentRelation: taskMode ? 'REPAIRER' : null,
       },
     ],
   }
@@ -116,7 +118,19 @@ async function fixture(page: Page, readonly = false) {
         },
       ])
     if (path === '/devices/summary')
-      return ok({ total: 124, online: 120, offline: 3, unknown: 1, abnormal: 2 })
+      return state.summaryFail
+        ? route.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '设备统计暂不可用' } })
+        : ok(
+            taskMode
+              ? {
+                  total: state.nodes.length,
+                  online: state.nodes.length,
+                  offline: 0,
+                  unknown: 0,
+                  abnormal: 0,
+                }
+              : { total: 124, online: 120, offline: 3, unknown: 1, abnormal: 2 },
+          )
     if (path === '/topology/monitor') {
       if (state.fail)
         return route.fulfill({
@@ -208,7 +222,9 @@ async function fixture(page: Page, readonly = false) {
   await page.getByRole('button', { name: '进入工作台' }).click()
   await expect(page).toHaveURL(/dashboard$/)
   await page.goto('/devices')
-  await expect(page.locator('.monitor-node')).toHaveCount(4)
+  if (taskMode === 'empty')
+    await expect(page.getByRole('heading', { name: '暂无分派设备', exact: true })).toBeVisible()
+  else await expect(page.locator('.monitor-node')).toHaveCount(4)
   return state
 }
 test('merged monitor renders region hierarchy, isolated devices, status nodes and a nonmodal inspector', async ({
@@ -629,4 +645,40 @@ test('visual motion respects user preference, hidden tabs and failed synchroniza
   await expect(page.getByText('监控源暂不可用')).toBeVisible()
   await expect(page.locator('.monitor-node.node-running')).toHaveCount(0)
   await expect(page.locator('.monitor-relation-flow')).toHaveCount(0)
+})
+
+test('维修人员没有分派设备时展示任务空状态，读取失败不能解释为未派单', async ({ page }) => {
+  const state = await fixture(page, true, 'empty')
+  await expect(page.locator('.sidebar nav a')).toContainText([
+    '运维工作台',
+    '我的维修',
+    '任务设备',
+    'AI 运维助手',
+  ])
+  await expect(page.getByRole('heading', { name: '任务设备', exact: true })).toBeVisible()
+  await expect(page.locator('.task-devices-empty')).toContainText('接到维修任务后')
+  await expect(page.locator('.monitor-metrics, .monitor-workspace')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '查看我的维修', exact: true })).toHaveAttribute(
+    'href',
+    '/workorders',
+  )
+  state.summaryFail = true
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.locator('.read-state.warning')).toContainText('设备统计暂不可用')
+  await expect(page.getByRole('heading', { name: '暂无分派设备', exact: true })).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
+
+test('维修任务设备保留状态与详情，筛选无结果可恢复且不冒充未派单', async ({ page }) => {
+  await fixture(page, true, 'assigned')
+  await expect(page.getByRole('region', { name: '我的任务设备概况' })).toBeVisible()
+  await expect(page.locator('.monitor-metric-scope')).toHaveText('我的维修任务')
+  await page.getByRole('button', { name: '离线', exact: false }).first().click()
+  await expect(page.getByText('暂无匹配的任务设备', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '暂无分派设备', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '清除筛选', exact: true }).click()
+  await expect(page.locator('.monitor-node')).toHaveCount(4)
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  await expect(page.getByRole('complementary', { name: '设备详情' })).toContainText('入口区域')
+  await expect(page.getByRole('button', { name: '登记设备', exact: true })).toHaveCount(0)
 })

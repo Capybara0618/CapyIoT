@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Building2, Layers, MapPin } from 'lucide-vue-next'
 import type { Area } from '../video'
-const props = defineProps<{ areas: Area[]; selected: string }>()
+const props = defineProps<{ areas: Area[]; selected: string; allLabel?: string }>()
 defineEmits<{ select: [id: string] }>()
 const collapsed = ref(new Set<string>())
 const rows = computed(() => {
@@ -51,7 +51,7 @@ watch(
       :aria-current="!selected ? 'true' : undefined"
       @click="$emit('select', '')"
     >
-      <Building2 :size="16" />全部授权区域
+      <Building2 :size="16" />{{ allLabel ?? '全部授权区域' }}
     </button>
     <div
       v-for="row in rows"

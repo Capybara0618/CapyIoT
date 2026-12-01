@@ -55,7 +55,9 @@ const visiblePages = computed(() =>
             ? '平台工作台'
             : assignmentRole.value && path === '/workorders'
               ? '我的维修'
-              : page.title,
+              : assignmentRole.value && path === '/devices'
+                ? '任务设备'
+                : page.title,
       },
     ]
   }),

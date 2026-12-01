@@ -9,6 +9,8 @@ import {
   RefreshCw,
   ChevronRight,
   Activity,
+  Wrench,
+  ArrowUpRight,
 } from 'lucide-vue-next'
 import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
@@ -20,7 +22,8 @@ import { useScopedRead } from '../composables/useScopedRead'
 import { usePageQuery } from '../composables/usePageQuery'
 import { scopedSnapshot } from '../scopedReads'
 import { currentParkId } from '../authorization'
-import { allowed, loadMe, label, query, type Area, type Device } from '../video'
+import { taskRole } from '../rolePresentation'
+import { allowed, loadMe, me, label, query, type Area, type Device } from '../video'
 import { changedDevices, type MonitorSnapshot, type MonitorChange } from '../deviceMonitor'
 
 type Summary = {
@@ -36,6 +39,7 @@ const route = useRoute(),
   url = usePageQuery(),
   canManage = allowed('device.manage'),
   canRelations = allowed('topology.manage')
+const taskDevices = computed(() => taskRole(me.value?.roleCodes ?? []) === 'REPAIR_TECH')
 const mode = ref(route.query.view === 'list' ? 'list' : 'topology'),
   kind = ref(
     ['NETWORK', 'POWER', 'VIDEO'].includes(String(route.query.kind))
@@ -89,6 +93,23 @@ const monitor = useScopedRead(
     ),
   (r) => !r.nodes.length,
 )
+const noAssignedDevices = computed(
+  () =>
+    taskDevices.value &&
+    ['ready', 'refreshing'].includes(summary.status.value) &&
+    !summary.snapshot.value?.meta.stale &&
+    summary.data.value?.total === 0 &&
+    ['empty', 'refreshing'].includes(monitor.status.value) &&
+    monitor.data.value?.nodes.length === 0 &&
+    !monitor.snapshot.value?.meta.stale &&
+    !selectedId.value &&
+    !contextId.value,
+)
+async function resetFilters() {
+  Object.assign(filters, { areaId: '', keyword: '', deviceType: '', connectivityStatus: '' })
+  draftKeyword.value = ''
+  await search()
+}
 const scopeKey = computed(() =>
   JSON.stringify([
     currentParkId.value,
@@ -106,7 +127,9 @@ let previous: Device[] = [],
   closed = false,
   failures = 0
 const selectedArea = computed(
-  () => areas.data.value?.find((a) => a.areaId === filters.areaId)?.name ?? '全部授权区域',
+  () =>
+    areas.data.value?.find((a) => a.areaId === filters.areaId)?.name ??
+    (taskDevices.value ? '全部任务设备' : '全部授权区域'),
 )
 const lastSync = computed(() =>
   monitor.snapshot.value?.meta.receivedAt
@@ -321,7 +344,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="video-page device-monitor-page">
-    <PageHeader
+    <PageHeader :title="taskDevices ? '任务设备' : undefined"
       ><div class="monitor-sync" role="status">
         <i
           class="monitor-sync-dot"
@@ -344,9 +367,27 @@ onBeforeUnmount(() => {
         <Plus :size="15" />登记设备
       </button></PageHeader
     >
-    <section class="monitor-metrics" aria-label="当前园区设备概况">
+    <section
+      v-if="noAssignedDevices"
+      class="video-panel task-devices-empty"
+      aria-labelledby="task-devices-empty-title"
+    >
+      <span class="task-devices-empty-icon"><Wrench :size="28" /></span>
+      <h2 id="task-devices-empty-title">暂无分派设备</h2>
+      <p>接到维修任务后，可在这里查看设备状态、位置和相关异常。</p>
+      <RouterLink class="task-devices-empty-link" to="/workorders"
+        >查看我的维修<ArrowUpRight :size="16"
+      /></RouterLink>
+    </section>
+    <section
+      v-if="!noAssignedDevices"
+      class="monitor-metrics"
+      :aria-label="taskDevices ? '我的任务设备概况' : '当前园区设备概况'"
+    >
       <div class="monitor-metric-total">
-        <span>纳管设备</span><strong>{{ summary.data.value?.total ?? '—' }}</strong>
+        <span>{{ taskDevices ? '任务设备' : '纳管设备' }}</span><strong>{{
+          summary.data.value?.total ?? '—'
+        }}</strong>
       </div>
       <button
         v-for="item in [
@@ -368,7 +409,7 @@ onBeforeUnmount(() => {
           summary.data.value?.abnormal ?? '待核对'
         }}</strong>
       </div>
-      <span class="monitor-metric-scope">当前园区</span>
+      <span class="monitor-metric-scope">{{ taskDevices ? '我的维修任务' : '当前园区' }}</span>
     </section>
     <ReadState
       v-if="summary.error.value"
@@ -376,7 +417,11 @@ onBeforeUnmount(() => {
       :error="summary.error.value"
       @retry="summary.refresh()"
     />
-    <div class="monitor-workspace" :class="{ 'has-inspector': !!selectedId }">
+    <div
+      v-if="!noAssignedDevices"
+      class="monitor-workspace"
+      :class="{ 'has-inspector': !!selectedId }"
+    >
       <aside class="monitor-navigator">
         <form class="monitor-search" @submit.prevent="search">
           <label
@@ -395,6 +440,7 @@ onBeforeUnmount(() => {
           @retry="areas.refresh()"
         /><MonitorAreaTree
           :areas="areas.data.value ?? []"
+          :all-label="taskDevices ? '全部任务设备' : undefined"
           :selected="filters.areaId"
           @select="areaSelect"
         />
@@ -472,7 +518,11 @@ onBeforeUnmount(() => {
             {{ monitor.data.value?.nodes.length ?? '—' }} 台</span
           ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button
           ><span v-else>{{
-            overviewMode ? '授权园区总览 · 已登记关系' : '仅显示本页设备间的已登记关系'
+            overviewMode
+              ? taskDevices
+                ? '任务设备 · 已登记关系'
+                : '授权园区总览 · 已登记关系'
+              : '仅显示本页设备间的已登记关系'
           }}</span>
         </div>
         <p
@@ -485,7 +535,26 @@ onBeforeUnmount(() => {
           已展示 {{ monitor.data.value.nodes.length }} /
           {{ monitor.data.value.total }} 台，请选择楼栋或楼层查看其余设备。
         </p>
-        <ReadState :status="monitor.status.value" :error="monitor.error.value" @retry="refresh()" />
+        <div
+          v-if="taskDevices && monitor.status.value === 'empty'"
+          class="monitor-empty task-devices-filter-empty"
+        >
+          <p>暂无匹配的任务设备</p>
+          <button
+            v-if="
+              filters.areaId || filters.keyword || filters.deviceType || filters.connectivityStatus
+            "
+            @click="resetFilters"
+          >
+            清除筛选
+          </button>
+        </div>
+        <ReadState
+          v-else
+          :status="monitor.status.value"
+          :error="monitor.error.value"
+          @retry="refresh()"
+        />
         <p v-if="monitor.data.value?.relationsTruncated" class="video-notice">
           关系范围不完整，请缩小区域或进入设备关系维护核查。
         </p>
