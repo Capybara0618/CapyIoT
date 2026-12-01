@@ -13,9 +13,7 @@ export interface UserInfo {
   loginName: string
   displayName: string
   authorizationVersion: number
-  roleCodes: (
-    'SYS_ADMIN' | 'OPS_SUPERVISOR' | 'OPS_OPERATOR' | 'REPAIR_TECH' | 'ACCEPTANCE_STAFF'
-  )[]
+  roleCodes: ('SYS_ADMIN' | 'OPS_SUPERVISOR' | 'REPAIR_TECH')[]
 }
 
 export interface LoginResult {

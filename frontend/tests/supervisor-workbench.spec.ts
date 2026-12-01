@@ -48,7 +48,7 @@ async function fixture(page: Page, options: { empty?: boolean; operator?: boolea
     userId: 'fixture-supervisor',
     loginName: 'supervisor',
     displayName: '运维主管',
-    roleCodes: [options.operator ? 'OPS_OPERATOR' : 'OPS_SUPERVISOR'],
+    roleCodes: [options.operator ? 'OPS_SUPERVISOR' : 'OPS_SUPERVISOR'],
     authorizationVersion: 1,
     permissionCodes: [
       'device.read',

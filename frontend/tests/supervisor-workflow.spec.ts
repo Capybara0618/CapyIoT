@@ -36,7 +36,7 @@ async function waitCommand(page: Page, path: string, act: () => Promise<unknown>
   return (await result.json()).data
 }
 
-test('supervisor creates and assigns one order, repairer handles it, independent acceptor closes it, supervisor only follows progress', async ({
+test('supervisor creates and assigns one order, repairer handles it, independent acceptor closes it, supervisor performs acceptance', async ({
   browser,
 }) => {
   test.setTimeout(90000)
@@ -63,9 +63,9 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   const id = created.workOrderId
   const dialog = supervisor.getByRole('dialog')
   await expect(dialog).toContainText(title)
-  await dialog.getByRole('button', { name: '安排 / 改派维修与验收人员' }).click()
+  await dialog.getByRole('button', { name: '安排 / 改派维修' }).click()
   await dialog.getByRole('combobox', { name: '维修人', exact: true }).selectOption({ index: 1 })
-  await dialog.getByRole('combobox', { name: '独立验收人', exact: true }).selectOption({ index: 1 })
+  await dialog.getByRole('combobox', { name: '验收主管', exact: true }).selectOption({ index: 1 })
   await waitCommand(supervisor, `/workorders/${id}/assign`, () =>
     dialog.getByRole('button', { name: '指派任务', exact: true }).click(),
   )
@@ -89,7 +89,7 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   await waitCommand(repairer, `/workorders/${id}/submit-completion`, () =>
     repairer.getByRole('button', { name: '提交验收', exact: true }).click(),
   )
-  const acceptor = await login(browser, 'acceptor')
+  const acceptor = await login(browser, 'supervisor')
   await acceptor.goto('/workorders?id=' + id)
   const acceptance = acceptor.getByRole('dialog')
   await expect(acceptance.getByRole('button', { name: '提交验收结果' })).toBeDisabled()

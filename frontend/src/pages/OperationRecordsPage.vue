@@ -64,6 +64,8 @@ const actions: Record<string, string> = {
   WorkOrderCreated: '创建工单',
   WorkOrderAssigned: '指派工单',
   WorkOrderReassigned: '改派工单',
+  WorkOrderAcceptorChanged: '交接验收主管',
+  'platform.role.consolidate': '角色收敛迁移',
   WorkOrderCancelled: '取消工单',
   WorkOrderReopened: '重开工单',
   DeviceRegistered: '登记设备',

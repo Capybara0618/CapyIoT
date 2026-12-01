@@ -29,7 +29,7 @@ const error = ref(''),
   busy = ref(false),
   loaded = ref(false)
 const create = reactive({ loginName: '', displayName: '', password: '' }),
-  grant = reactive({ roleCode: 'OPS_OPERATOR', scopeType: 'PARK', parkId: 'CAMPUS-A', roots: '' })
+  grant = reactive({ roleCode: 'OPS_SUPERVISOR', scopeType: 'PARK', parkId: 'CAMPUS-A', roots: '' })
 const matches = computed(() =>
   users.value.filter((user) =>
     (user.loginName + ' ' + user.displayName)
@@ -39,7 +39,7 @@ const matches = computed(() =>
 )
 const grantDirty = computed(
   () =>
-    grant.roleCode !== 'OPS_OPERATOR' ||
+    grant.roleCode !== 'OPS_SUPERVISOR' ||
     grant.scopeType !== 'PARK' ||
     grant.parkId !== 'CAMPUS-A' ||
     !!grant.roots,
@@ -81,7 +81,7 @@ function closeCreate() {
 function closeSelected() {
   selected.value = null
   Object.assign(grant, {
-    roleCode: 'OPS_OPERATOR',
+    roleCode: 'OPS_SUPERVISOR',
     scopeType: 'PARK',
     parkId: 'CAMPUS-A',
     roots: '',
@@ -116,7 +116,7 @@ async function addGrant() {
   const user = selected.value
   if (!user) return
   const admin = grant.roleCode === 'SYS_ADMIN',
-    assigned = ['REPAIR_TECH', 'ACCEPTANCE_STAFF'].includes(grant.roleCode)
+    assigned = grant.roleCode === 'REPAIR_TECH'
   await run(async () => {
     await command('/users/' + user.userId + '/grants', {
       roleCode: grant.roleCode,
@@ -129,14 +129,10 @@ async function addGrant() {
               .map((r) => r.trim())
               .filter(Boolean)
           : [],
-      assignmentRelation: assigned
-        ? grant.roleCode === 'REPAIR_TECH'
-          ? 'REPAIRER'
-          : 'ACCEPTOR'
-        : null,
+      assignmentRelation: assigned ? 'REPAIRER' : null,
     })
     Object.assign(grant, {
-      roleCode: 'OPS_OPERATOR',
+      roleCode: 'OPS_SUPERVISOR',
       scopeType: 'PARK',
       parkId: 'CAMPUS-A',
       roots: '',
@@ -292,7 +288,7 @@ onMounted(() =>
             </select></label
           ><template v-if="grant.roleCode !== 'SYS_ADMIN'"
             ><label>园区编号<input v-model="grant.parkId" required /></label
-            ><template v-if="!['REPAIR_TECH', 'ACCEPTANCE_STAFF'].includes(grant.roleCode)"
+            ><template v-if="!(grant.roleCode === 'REPAIR_TECH')"
               ><label
                 >范围<select v-model="grant.scopeType">
                   <option value="PARK">整个园区</option>
@@ -301,7 +297,9 @@ onMounted(() =>
               ><label v-if="grant.scopeType === 'AREA_SUBTREE'"
                 >区域编号，以逗号分隔<input v-model="grant.roots" required /></label></template
           ></template>
-          <p class="video-muted">授权变化会使该用户的旧登录失效。维修和验收仅获得本人任务范围。</p>
+          <p class="video-muted">
+            授权变化会使该用户的旧登录失效。维修人员只处理本人任务；主管在授权区域内派修、验收。
+          </p>
           <button class="primary" :disabled="busy">新增授权</button>
         </form>
       </details>

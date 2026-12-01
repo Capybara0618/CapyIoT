@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allowed } from '../video'
 import { computed, nextTick, ref, watch } from 'vue'
 import ReadState from '../components/ReadState.vue'
 import AgentAnswer from '../components/AgentAnswer.vue'
@@ -384,7 +385,10 @@ async function submitWithContext() {
           <RefreshCw :size="16" /></button
         ><button v-if="id" class="agent-new-button" :disabled="panelBusy" @click="newConversation">
           <Plus :size="16" />新对话</button
-        ><RouterLink v-else class="agent-draft-history" to="/agent-drafts"
+        ><RouterLink
+          v-else-if="allowed('agent.draft.confirm').value"
+          class="agent-draft-history"
+          to="/agent-drafts"
           ><FileText :size="15" />审阅草稿</RouterLink
         >
       </div>

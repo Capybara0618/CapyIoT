@@ -17,7 +17,7 @@ import PersonalTaskDesk from '../components/PersonalTaskDesk.vue'
 import { taskRole } from '../rolePresentation'
 import ReadState from '../components/ReadState.vue'
 import WorkbenchTaskContext from '../components/WorkbenchTaskContext.vue'
-import { allowed, loadMe, me, type Issue, type Order, type Page } from '../video'
+import { allowed, loadMe, me, query, type Issue, type Order, type Page } from '../video'
 import { formatTime } from '../domain'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -49,7 +49,19 @@ function queue<T>(path: string) {
 }
 const review = queue<Issue>('/issues?stage=TODO&size=4')
 const dispatch = queue<Order>('/workorders?status=OPEN&size=4')
-const acceptance = queue<Order>('/workorders?status=VERIFYING&size=2')
+const acceptance = useScopedRead(
+  (signal) =>
+    scopedSnapshot<Page<Order>>(
+      '/workorders?' +
+        query({
+          status: 'VERIFYING',
+          designatedAcceptorId: me.value?.userId,
+          size: 4,
+        }),
+      { signal },
+    ),
+  (r) => !r.items.length,
+)
 const closure = queue<Issue>('/issues?stage=WAITING_CONFIRM&size=4')
 const groups = [
   {
@@ -75,6 +87,17 @@ const groups = [
     order: '最近更新',
   },
   {
+    title: '待我验收',
+    status: 'VERIFYING',
+    read: acceptance,
+    permission: 'workorder.acceptance.pass',
+    actionPermission: 'workorder.acceptance.pass',
+    path: '/workorders',
+    api: '/workorders',
+    action: '核查并验收',
+    order: '最近更新',
+  },
+  {
     title: '待确认结果',
     status: 'PENDING_CLOSE',
     read: closure,
@@ -97,7 +120,7 @@ const priority = ref('')
 const filtered = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Issue | Order>>(
-      `${active.value!.api}?${active.value!.api === '/issues' ? 'stage=' + (active.value!.status === 'PENDING_CLOSE' ? 'WAITING_CONFIRM' : 'TODO') : 'status=' + active.value!.status}&priority=${priority.value}&size=4`,
+      `${active.value!.api}?${active.value!.api === '/issues' ? 'stage=' + (active.value!.status === 'PENDING_CLOSE' ? 'WAITING_CONFIRM' : 'TODO') : 'status=' + active.value!.status}&priority=${priority.value}&size=4${active.value!.status === 'VERIFYING' ? '&designatedAcceptorId=' + encodeURIComponent(me.value!.userId) : ''}`,
       { signal },
     ),
   (r) => r.items.length === 0,
@@ -167,7 +190,6 @@ async function refresh(initial = false) {
     if (assignmentRole.value) return
     await Promise.allSettled([
       ...(me.value?.permissionCodes.includes('device.read') ? [overview.refresh()] : []),
-      ...(me.value?.permissionCodes.includes('workorder.read') ? [acceptance.refresh()] : []),
       ...visibleGroups.value.map((g) => g.read.refresh()),
       ...(priority.value && active.value ? [filtered.refresh()] : []),
     ])
@@ -205,7 +227,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PersonalTaskDesk v-if="assignmentRole" :role="assignmentRole" />
+  <PersonalTaskDesk v-if="assignmentRole" />
   <div v-else-if="platformOnly" class="video-page platform-home">
     <PageHeader title="平台管理" />
     <div class="platform-home-cards">
@@ -406,7 +428,7 @@ onBeforeUnmount(() => {
             <RouterLink to="/workorders">查看工单<ArrowUpRight :size="14" /></RouterLink>
           </div>
           <div class="wb-progress-label">
-            <span>待独立验收</span><strong>{{ acceptance.data.value?.total ?? '—' }}</strong>
+            <span>待我验收</span><strong>{{ acceptance.data.value?.total ?? '—' }}</strong>
           </div>
           <ReadState
             v-if="acceptance.status.value !== 'empty'"
@@ -414,7 +436,7 @@ onBeforeUnmount(() => {
             :error="acceptance.error.value"
             @retry="acceptance.refresh()"
           />
-          <p v-else class="wb-progress-empty"><Check :size="16" />暂无待验收工单</p>
+          <p v-else class="wb-progress-empty"><Check :size="16" />暂无待我验收工单</p>
           <ul v-if="acceptance.data.value?.items.length" class="wb-progress-list">
             <li v-for="order in acceptance.data.value.items.slice(0, 2)" :key="order.workOrderId">
               <RouterLink
@@ -428,7 +450,7 @@ onBeforeUnmount(() => {
             v-if="(acceptance.data.value?.total ?? 0) > 2"
             class="wb-all"
             to="/workorders?status=VERIFYING"
-            >查看全部待验收工单<ArrowUpRight :size="14"
+            >查看全部待我验收工单<ArrowUpRight :size="14"
           /></RouterLink>
         </section>
       </aside>

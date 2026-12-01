@@ -1,27 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowUpRight, RefreshCw, ClipboardCheck, Wrench, Check } from 'lucide-vue-next'
+import { ArrowUpRight, RefreshCw, Wrench, Check } from 'lucide-vue-next'
 import PageHeader from './PageHeader.vue'
 import ReadState from './ReadState.vue'
 import { me, query, type Order, type Page } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 import { formatTime } from '../domain'
-const props = defineProps<{ role: 'REPAIR_TECH' | 'ACCEPTANCE_STAFF' }>()
-const repairer = computed(() => props.role === 'REPAIR_TECH')
-const definitions = computed(() =>
-  repairer.value
-    ? [
-        { status: 'ASSIGNED', title: '待接单', action: '查看并接单' },
-        { status: 'ACCEPTED', title: '已接单', action: '开始处理' },
-        { status: 'IN_PROGRESS', title: '维修中', action: '继续维修' },
-        { status: 'RETURNED', title: '验收退回', action: '补充维修' },
-      ]
-    : [
-        { status: 'VERIFYING', title: '待我验收', action: '核查并验收' },
-        { status: 'CLOSED', title: '已完成', action: '查看结果' },
-      ],
-)
+const definitions = [
+  { status: 'ASSIGNED', title: '待接单', action: '查看并接单' },
+  { status: 'ACCEPTED', title: '已接单', action: '开始处理' },
+  { status: 'IN_PROGRESS', title: '维修中', action: '继续维修' },
+  { status: 'RETURNED', title: '验收退回', action: '补充维修' },
+]
 function queue(status: string) {
   return useScopedRead(
     (signal) =>
@@ -29,7 +20,7 @@ function queue(status: string) {
         '/workorders?' +
           query({
             status,
-            [repairer.value ? 'assignedRepairerId' : 'designatedAcceptorId']: me.value?.userId,
+            assignedRepairerId: me.value?.userId,
             size: 4,
           }),
         { signal },
@@ -42,12 +33,10 @@ const reads = {
   ACCEPTED: queue('ACCEPTED'),
   IN_PROGRESS: queue('IN_PROGRESS'),
   RETURNED: queue('RETURNED'),
-  VERIFYING: queue('VERIFYING'),
-  CLOSED: queue('CLOSED'),
 }
-const selected = ref(repairer.value ? 'ASSIGNED' : 'VERIFYING')
+const selected = ref('ASSIGNED')
 const active = computed(
-  () => definitions.value.find((item) => item.status === selected.value) ?? definitions.value[0]!,
+  () => definitions.find((item) => item.status === selected.value) ?? definitions[0]!,
 )
 const read = computed(() => reads[active.value.status as keyof typeof reads])
 const busy = ref(false)
@@ -58,9 +47,7 @@ async function refresh() {
   if (busy.value) return
   busy.value = true
   try {
-    await Promise.all(
-      definitions.value.map((item) => reads[item.status as keyof typeof reads].refresh()),
-    )
+    await Promise.all(definitions.map((item) => reads[item.status as keyof typeof reads].refresh()))
   } finally {
     busy.value = false
     clearTimeout(timer)
@@ -83,16 +70,12 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="video-page personal-task-desk">
-    <PageHeader :title="repairer ? '我的维修工作台' : '我的验收工作台'"
+    <PageHeader title="我的维修工作台"
       ><button :disabled="busy" @click="refresh"><RefreshCw :size="15" />刷新</button></PageHeader
     >
     <section class="video-panel queue-panel">
       <div class="personal-desk-heading">
-        <h2>
-          <Wrench v-if="repairer" :size="19" /><ClipboardCheck v-else :size="19" />{{
-            repairer ? '分派给我的维修' : '需要我独立验收'
-          }}
-        </h2>
+        <h2><Wrench :size="19" />分派给我的维修</h2>
         <RouterLink to="/workorders?view=all">查看全部<ArrowUpRight :size="14" /></RouterLink>
       </div>
       <div class="queue-tabs" role="group" aria-label="我的任务阶段">

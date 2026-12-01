@@ -42,6 +42,7 @@ const createDirty = ref(false),
 const people = ref<{ userId: string; displayName: string; roleCode: string }[]>([])
 const url = usePageQuery(),
   assignOpen = ref(false),
+  handoffOpen = ref(false),
   peopleBusy = ref(false),
   reasonName = ref(''),
   reason = ref('')
@@ -60,19 +61,13 @@ const orderTabs = computed(() =>
         { value: 'IN_PROGRESS', title: '维修中' },
         { value: 'RETURNED', title: '验收退回' },
       ]
-    : assignmentRole.value === 'ACCEPTANCE_STAFF'
-      ? [
-          { value: '', title: '全部任务' },
-          { value: 'VERIFYING', title: '待我验收' },
-          { value: 'CLOSED', title: '已完成' },
-        ]
-      : [
-          { value: '', title: '全部工单' },
-          { value: 'OPEN', title: '待派修' },
-          { value: 'IN_PROGRESS', title: '维修中' },
-          { value: 'VERIFYING', title: '待验收' },
-          { value: 'CLOSED', title: '已完成' },
-        ],
+    : [
+        { value: '', title: '全部工单' },
+        { value: 'OPEN', title: '待派修' },
+        { value: 'IN_PROGRESS', title: '维修中' },
+        { value: 'VERIFYING', title: '待我验收' },
+        { value: 'CLOSED', title: '已完成' },
+      ],
 )
 const otherStatuses = computed(() =>
   [
@@ -145,12 +140,12 @@ const nextStep = computed(() => {
     return status === 'ASSIGNED'
       ? '核对任务并接单，或说明原因拒接。'
       : status === 'VERIFYING'
-        ? '已提交验收，等待独立验收人员核查。'
+        ? '已提交验收，等待验收主管核查。'
         : '记录诊断和处置结果，完成后提交独立验收。'
   if (isAcceptor.value && status === 'VERIFYING')
     return '逐台核查设备及维修证据，独立给出验收结论。'
   return status === 'OPEN'
-    ? '安排维修人与独立验收人，开始任务协作。'
+    ? '安排维修人与验收主管，开始任务协作。'
     : '跟踪当前处置进度；维修与独立验收由相应人员执行。'
 })
 async function run(task: () => Promise<void>) {
@@ -173,8 +168,7 @@ const listing = useScopedRead(
           page: rows.value.page,
           status: status.value,
           assignedRepairerId: assignmentRole.value === 'REPAIR_TECH' ? me.value?.userId : undefined,
-          designatedAcceptorId:
-            assignmentRole.value === 'ACCEPTANCE_STAFF' ? me.value?.userId : undefined,
+          designatedAcceptorId: status.value === 'VERIFYING' ? me.value?.userId : undefined,
           priority: filters.priority,
           from: filters.from ? new Date(filters.from).toISOString() : undefined,
           to: filters.to ? new Date(filters.to).toISOString() : undefined,
@@ -228,6 +222,7 @@ async function open(id: string) {
     if (current !== opening) return
     selected.value = o
     assignOpen.value = false
+    handoffOpen.value = false
     people.value = []
     assign.assignedRepairerId = o.assignedRepairerId ?? ''
     assign.designatedAcceptorId = o.designatedAcceptorId ?? ''
@@ -241,7 +236,7 @@ async function open(id: string) {
     if (current === opening) openingId.value = null
   }
 }
-async function readPeople() {
+async function readPeople(mode: 'assign' | 'handoff' = 'assign') {
   if (!selected.value) return
   peopleBusy.value = true
   error.value = ''
@@ -253,7 +248,26 @@ async function readPeople() {
     )
     if (selected.value?.workOrderId !== readingOrder) return
     people.value = result
-    assignOpen.value = true
+    if (
+      !result.some(
+        (p) =>
+          p.roleCode === 'OPS_SUPERVISOR' &&
+          p.userId === assign.designatedAcceptorId &&
+          p.userId !== assign.assignedRepairerId,
+      )
+    ) {
+      assign.designatedAcceptorId = result.some(
+        (p) =>
+          p.roleCode === 'OPS_SUPERVISOR' &&
+          p.userId === me.value?.userId &&
+          p.userId !== assign.assignedRepairerId,
+      )
+        ? me.value!.userId
+        : ''
+    }
+    assign.reason = ''
+    assignOpen.value = mode === 'assign'
+    handoffOpen.value = mode === 'handoff'
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -300,7 +314,7 @@ onMounted(() =>
   run(async () => {
     await loadMe()
     if (!route.query.status && route.query.view !== 'all' && assignmentRole.value)
-      status.value = assignmentRole.value === 'REPAIR_TECH' ? 'ASSIGNED' : 'VERIFYING'
+      status.value = 'ASSIGNED'
     rows.value.page = url.page.value
     await reload()
     recoverable.value =
@@ -328,14 +342,7 @@ watch(
 </script>
 <template>
   <div class="video-page workorder-page">
-    <PageHeader
-      :title="
-        assignmentRole === 'REPAIR_TECH'
-          ? '我的维修'
-          : assignmentRole === 'ACCEPTANCE_STAFF'
-            ? '我的验收'
-            : undefined
-      "
+    <PageHeader :title="assignmentRole ? '我的维修' : undefined"
       ><button
         v-if="canCreate"
         class="primary"
@@ -561,7 +568,7 @@ watch(
         <dd>{{ selected.expectedResult }}</dd>
         <dt>维修人</dt>
         <dd>{{ selected.assignedRepairerId ?? '待分派' }}</dd>
-        <dt>验收人</dt>
+        <dt>验收主管</dt>
         <dd>{{ selected.designatedAcceptorId ?? '待分派' }}</dd>
       </dl>
       <table class="video-table">
@@ -586,9 +593,9 @@ watch(
           ['OPEN', 'ASSIGNED', 'ACCEPTED'].includes(selected.status)
         "
         :disabled="peopleBusy"
-        @click="readPeople"
+        @click="readPeople('assign')"
       >
-        {{ peopleBusy ? '正在读取适用人员' : '安排 / 改派维修与验收人员' }}
+        {{ peopleBusy ? '正在读取适用人员' : '安排 / 改派维修' }}
       </button>
       <form
         v-if="
@@ -612,12 +619,11 @@ watch(
               </option>
             </select></label
           ><label
-            >独立验收人<select v-model="assign.designatedAcceptorId" required>
+            >验收主管<select v-model="assign.designatedAcceptorId" required>
               <option value="">请选择</option>
               <option
                 v-for="p in people.filter(
-                  (p) =>
-                    p.roleCode === 'ACCEPTANCE_STAFF' && p.userId !== assign.assignedRepairerId,
+                  (p) => p.roleCode === 'OPS_SUPERVISOR' && p.userId !== assign.assignedRepairerId,
                 )"
                 :key="p.userId"
                 :value="p.userId"
@@ -638,6 +644,57 @@ watch(
           "
         >
           {{ selected.status === 'OPEN' ? '指派任务' : '保存改派' }}
+        </button>
+      </form>
+      <button
+        v-if="
+          canReassign &&
+          ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'VERIFYING', 'RETURNED', 'CLOSED'].includes(
+            selected.status,
+          )
+        "
+        :disabled="peopleBusy || busy || !!uncertainWorkOrder"
+        @click="readPeople('handoff')"
+      >
+        调整验收主管
+      </button>
+      <form
+        v-if="handoffOpen && canReassign"
+        class="video-form"
+        @submit.prevent="
+          act('change-acceptor', {
+            designatedAcceptorId: assign.designatedAcceptorId,
+            reason: assign.reason,
+          })
+        "
+      >
+        <label
+          >验收主管<select v-model="assign.designatedAcceptorId" required>
+            <option value="">请选择</option>
+            <option
+              v-for="p in people.filter(
+                (p) => p.roleCode === 'OPS_SUPERVISOR' && p.userId !== selected!.assignedRepairerId,
+              )"
+              :key="p.userId"
+              :value="p.userId"
+            >
+              {{ p.displayName }}
+            </option>
+          </select></label
+        >
+        <label
+          >交接原因<textarea v-model="assign.reason" required maxlength="1000"></textarea>
+        </label>
+        <button
+          class="primary"
+          :disabled="
+            busy ||
+            !!uncertainWorkOrder ||
+            !assign.designatedAcceptorId ||
+            assign.designatedAcceptorId === selected.designatedAcceptorId
+          "
+        >
+          确认交接
         </button>
       </form>
       <div class="video-actions">

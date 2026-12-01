@@ -54,9 +54,7 @@ const visiblePages = computed(() =>
           platformOnly.value && path === '/dashboard'
             ? '平台工作台'
             : assignmentRole.value && path === '/workorders'
-              ? assignmentRole.value === 'REPAIR_TECH'
-                ? '我的维修'
-                : '我的验收'
+              ? '我的维修'
               : page.title,
       },
     ]

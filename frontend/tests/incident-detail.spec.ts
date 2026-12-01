@@ -63,7 +63,7 @@ async function fixture(page: Page, readonly = false) {
     userId: 'fixture',
     loginName: 'supervisor',
     displayName: '主管',
-    roleCodes: [readonly ? 'OPS_OPERATOR' : 'OPS_SUPERVISOR'],
+    roleCodes: [readonly ? 'OPS_SUPERVISOR' : 'OPS_SUPERVISOR'],
     authorizationVersion: 1,
     permissionCodes: [
       'device.read',
