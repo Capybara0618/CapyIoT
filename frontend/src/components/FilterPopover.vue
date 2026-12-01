@@ -22,7 +22,7 @@ async function toggle() {
     )
     ?.focus()
 }
-function outside(event: PointerEvent) {
+function outside(event: Event) {
   if (!root.value?.contains(event.target as Node)) close()
 }
 function escape(event: KeyboardEvent) {
@@ -32,16 +32,17 @@ function escape(event: KeyboardEvent) {
     close(true)
   }
 }
-function focusOut() {
-  void nextTick(() => {
-    if (!root.value?.contains(document.activeElement)) close()
-  })
-}
-onMounted(() => document.addEventListener('pointerdown', outside))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
+onMounted(() => {
+  document.addEventListener('pointerdown', outside)
+  document.addEventListener('focusin', outside)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', outside)
+  document.removeEventListener('focusin', outside)
+})
 </script>
 <template>
-  <div ref="root" class="queue-popover" @keydown="escape" @focusout="focusOut">
+  <div ref="root" class="queue-popover" @keydown="escape">
     <button
       ref="trigger"
       type="button"
