@@ -558,7 +558,7 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
     if (c.assignedRepairerId().equals(c.designatedAcceptorId()))
       throw ApiProblem.invalid("维修人和验收人必须不同");
     users.requireRoleForDevices(c.assignedRepairerId(), "REPAIR_TECH", refs);
-    users.requireRoleForDevices(c.designatedAcceptorId(), "ACCEPTANCE_STAFF", refs);
+    users.requireRoleForDevices(c.designatedAcceptorId(), "OPS_SUPERVISOR", refs);
     if (reassign) io.capyiot.workflow.work.ApiProblem.requireReason(c.reason());
     return mutate(
         actor,
@@ -580,6 +580,40 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
           return "ASSIGNED";
         },
         c.reason());
+  }
+
+  public JsonNode changeAcceptor(
+      AuthorizationContext actor, String key, long id, ChangeAcceptor c) {
+    var order = require(actor, "workorder.reassign", id);
+    var refs = deviceIds(id).stream().map(devices::device).toList();
+    if (c.designatedAcceptorId().equals(order.get("assigned_repairer_id")))
+      throw ApiProblem.invalid("维修人不能验收自己的工单");
+    users.requireRoleForDevices(c.designatedAcceptorId(), "OPS_SUPERVISOR", refs);
+    return mutate(
+        actor,
+        key,
+        id,
+        "WorkOrderAcceptorChanged",
+        "workorder.reassign",
+        c,
+        c.expectedVersion(),
+        o -> {
+          allowed(
+              o, Set.of("ASSIGNED", "ACCEPTED", "IN_PROGRESS", "VERIFYING", "RETURNED", "CLOSED"));
+          if (c.designatedAcceptorId().equals(o.get("assigned_repairer_id")))
+            throw ApiProblem.invalid("维修人不能验收自己的工单");
+          store.db.update(
+              "UPDATE work_order SET designated_acceptor_id=? WHERE id=?",
+              c.designatedAcceptorId(),
+              id);
+          return o.get("status").toString();
+        },
+        "验收交接："
+            + Objects.toString(order.get("designated_acceptor_id"), "未指定")
+            + " → "
+            + c.designatedAcceptorId()
+            + "；"
+            + c.reason());
   }
 
   public JsonNode accept(AuthorizationContext actor, String key, long id, Version c) {
@@ -724,6 +758,8 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
             ? "workorder.acceptance.pass"
             : "workorder.acceptance.reject";
     validateEvidence(actor, id, c.evidenceReferenceIds(), permission);
+    users.requireRoleForDevices(
+        actor.userId(), "OPS_SUPERVISOR", deviceIds(id).stream().map(devices::device).toList());
     return mutate(
         actor,
         key,
@@ -804,7 +840,7 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
     users.requireRoleForDevices(
         Objects.toString(order.get("assigned_repairer_id"), ""), "REPAIR_TECH", refs);
     users.requireRoleForDevices(
-        Objects.toString(order.get("designated_acceptor_id"), ""), "ACCEPTANCE_STAFF", refs);
+        Objects.toString(order.get("designated_acceptor_id"), ""), "OPS_SUPERVISOR", refs);
     var operation =
         operations.prepare(
             actor,

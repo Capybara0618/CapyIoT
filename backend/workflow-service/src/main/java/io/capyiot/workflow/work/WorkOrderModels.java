@@ -64,8 +64,16 @@ public final class WorkOrderModels {
       @NotNull @Min(0) Long expectedVersion,
       @Size(max = 1000) String reason) {}
 
-  public record FromIssue(@NotBlank @Size(max=140) String issueKey,@NotNull @Min(0) Long expectedVersion,
-      @NotBlank @Size(max=1000) String reason,@NotNull @Valid Create order) {}
+  public record FromIssue(
+      @NotBlank @Size(max = 140) String issueKey,
+      @NotNull @Min(0) Long expectedVersion,
+      @NotBlank @Size(max = 1000) String reason,
+      @NotNull @Valid Create order) {}
+
+  public record ChangeAcceptor(
+      @NotBlank String designatedAcceptorId,
+      @NotNull @Min(0) Long expectedVersion,
+      @NotBlank @Size(max = 1000) String reason) {}
 
   public record Version(@NotNull @Min(0) Long expectedVersion) {}
 

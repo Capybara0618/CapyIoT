@@ -62,7 +62,7 @@ class PlatformBoundaryTest {
                     admin(),
                     "user-1",
                     new PlatformService.GrantCommand(
-                        "OPS_OPERATOR", "PARK", "CAMPUS-A", List.of(), null)))
+                        "OPS_SUPERVISOR", "PARK", "CAMPUS-A", List.of(), null)))
         .isInstanceOf(io.capyiot.service.ServiceFailure.class);
     verifyNoInteractions(db);
   }
@@ -74,7 +74,7 @@ class PlatformBoundaryTest {
     var actor = admin();
     var token = Jwt.withTokenValue("token").header("alg", "RS256").subject("admin").build();
     var body =
-        new PlatformService.GrantCommand("OPS_OPERATOR", "PARK", "CAMPUS-A", List.of(), null);
+        new PlatformService.GrantCommand("OPS_SUPERVISOR", "PARK", "CAMPUS-A", List.of(), null);
     var input = Map.of("userId", "u", "body", body);
     when(service.current(token)).thenReturn(actor);
     when(journal.replay("key", actor.userId(), "grant.create", input))
@@ -102,7 +102,7 @@ class PlatformBoundaryTest {
     var actor = admin();
     var token = Jwt.withTokenValue("token").header("alg", "RS256").subject("admin").build();
     var body =
-        new PlatformService.GrantCommand("OPS_OPERATOR", "PARK", "CAMPUS-A", List.of(), null);
+        new PlatformService.GrantCommand("OPS_SUPERVISOR", "PARK", "CAMPUS-A", List.of(), null);
     when(service.current(token)).thenReturn(actor);
     when(journal.replay(eq("key"), eq(actor.userId()), eq("grant.create"), any()))
         .thenReturn(java.util.Optional.of(new ObjectMapper().createObjectNode()));
@@ -130,7 +130,7 @@ class PlatformBoundaryTest {
             "s",
             List.of(
                 new AuthorizationContext.Grant(
-                    "g", "OPS_OPERATOR", "AREA_SUBTREE", "PARK-A", List.of("AREA-A"), null)));
+                    "g", "OPS_SUPERVISOR", "AREA_SUBTREE", "PARK-A", List.of("AREA-A"), null)));
     assertThat(actor.require("device.read").getFirst().rootAreaIds()).containsExactly("AREA-A");
     assertThatThrownBy(() -> actor.requirePlatform("platform.grant.assign"))
         .isInstanceOf(ApiProblem.class);

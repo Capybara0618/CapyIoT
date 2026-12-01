@@ -43,8 +43,9 @@ public final class Roles {
                       "workorder.assign",
                       "workorder.reassign",
                       "workorder.cancel",
-                      "workorder.reopen")),
-          "OPS_OPERATOR", plus(READ, Set.of("workorder.create")),
+                      "workorder.reopen",
+                      "workorder.acceptance.pass",
+                      "workorder.acceptance.reject")),
           "REPAIR_TECH",
               Set.of(
                   "device.read",
@@ -57,18 +58,7 @@ public final class Roles {
                   "workorder.repair.accept",
                   "workorder.repair.start",
                   "workorder.repair.record",
-                  "workorder.repair.submit"),
-          "ACCEPTANCE_STAFF",
-              Set.of(
-                  "device.read",
-                  "topology.read",
-                  "anomaly.read",
-                  "incident.read",
-                  "workorder.read",
-                  "event.read",
-                  "agent.use",
-                  "workorder.acceptance.pass",
-                  "workorder.acceptance.reject"));
+                  "workorder.repair.submit"));
 
   private static Set<String> plus(Set<String> first, Set<String> second) {
     return Stream.concat(first.stream(), second.stream()).collect(Collectors.toUnmodifiableSet());

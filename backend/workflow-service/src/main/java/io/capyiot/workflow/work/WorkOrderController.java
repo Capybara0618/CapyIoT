@@ -60,7 +60,8 @@ class WorkOrderController {
             from,
             to,
             page,
-            size, parkId),
+            size,
+            parkId),
         req);
   }
 
@@ -115,6 +116,16 @@ class WorkOrderController {
       @Valid @RequestBody Assign body,
       HttpServletRequest req) {
     return ok(orders.assign(platform.current(jwt), key, id, body, true), req);
+  }
+
+  @PostMapping("/workorders/{id}/change-acceptor")
+  ApiResponse<?> changeAcceptor(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable long id,
+      @RequestHeader("Idempotency-Key") String key,
+      @Valid @RequestBody ChangeAcceptor body,
+      HttpServletRequest req) {
+    return ok(orders.changeAcceptor(platform.current(jwt), key, id, body), req);
   }
 
   @PostMapping("/workorders/{id}/accept")

@@ -90,7 +90,12 @@ class DeviceAssetIntegrationTest {
               "fixture-session",
               List.of(
                   new AuthorizationContext.Grant(
-                      "g", "OPS_OPERATOR", "AREA_SUBTREE", "CAMPUS-A", List.of("AREA-1-1"), null)));
+                      "g",
+                      "OPS_SUPERVISOR",
+                      "AREA_SUBTREE",
+                      "CAMPUS-A",
+                      List.of("AREA-1-1"),
+                      null)));
     }
 
     @Bean
@@ -199,59 +204,175 @@ class DeviceAssetIntegrationTest {
   @Test
   void deviceSearchPaginatesBeyondFirstHundredAndKeepsAuthorizedTotals() {
     String base = device("PAGE-BASE", DeviceType.IPC);
-    for (int i=0;i<120;i++) {
-      String id=UUID.randomUUID().toString();
-      store.db.update("INSERT INTO device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash) SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash FROM device WHERE id=?",id,"PAGE-"+i,"page camera "+i,base);
-      store.db.update("INSERT INTO device_runtime_state(device_id) VALUES(?)",id);
+    for (int i = 0; i < 120; i++) {
+      String id = UUID.randomUUID().toString();
+      store.db.update(
+          "INSERT INTO"
+              + " device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash)"
+              + " SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash"
+              + " FROM device WHERE id=?",
+          id,
+          "PAGE-" + i,
+          "page camera " + i,
+          base);
+      store.db.update("INSERT INTO device_runtime_state(device_id) VALUES(?)", id);
     }
-    var first=assets.devices(supervisor,"IPC",null,"SUBTREE",null,null,null,null,"page",null,1,100,"CAMPUS-A");
-    var second=assets.devices(supervisor,"IPC",null,"SUBTREE",null,null,null,null,"page",null,2,100,"CAMPUS-A");
-    assertEquals(121,first.total());assertEquals(100,first.items().size());assertEquals(21,second.items().size());
-    var ids=first.items().stream().map(r->r.get("deviceId")).collect(java.util.stream.Collectors.toSet());
-    assertTrue(second.items().stream().noneMatch(r->ids.contains(r.get("deviceId"))));
-    assertThrows(ApiProblem.class,()->assets.devices(supervisor,null,null,"SUBTREE",null,null,null,null,null,null,1,20,"PARK-B"));
-    assertEquals(121,((Number)assets.overview(supervisor,"CAMPUS-A").get("total")).intValue());
-    var monitor=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,null,null,"page",3,40));
-    assertEquals(121,monitor.path("total").asInt());assertEquals(40,monitor.path("nodes").size());
-    var last=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,null,null,"page",4,40));
-    assertEquals(1,last.path("nodes").size());
-    var overview=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
-    assertEquals(121,overview.path("nodes").size());assertEquals("OVERVIEW",overview.path("relationCoverage").asText());assertFalse(overview.path("nodesTruncated").asBoolean());
-    String switchId=device("OVERVIEW-SW",DeviceType.SWITCH);
-    assets.network(supervisor,key(),new Network(switchId,base,"p1",null,"跨页连接"));
-    var acrossPages=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
-    assertEquals(122,acrossPages.path("nodes").size());assertEquals(1,acrossPages.path("relations").size());
-    for(int i=0;i<130;i++)store.db.update("INSERT INTO device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash) SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash FROM device WHERE id=?",UUID.randomUUID().toString(),"BOUND-"+i,"bound camera "+i,base);
-    var bounded=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
-    assertEquals(252,bounded.path("total").asInt());assertEquals(240,bounded.path("nodes").size());assertTrue(bounded.path("nodesTruncated").asBoolean());
+    var first =
+        assets.devices(
+            supervisor,
+            "IPC",
+            null,
+            "SUBTREE",
+            null,
+            null,
+            null,
+            null,
+            "page",
+            null,
+            1,
+            100,
+            "CAMPUS-A");
+    var second =
+        assets.devices(
+            supervisor,
+            "IPC",
+            null,
+            "SUBTREE",
+            null,
+            null,
+            null,
+            null,
+            "page",
+            null,
+            2,
+            100,
+            "CAMPUS-A");
+    assertEquals(121, first.total());
+    assertEquals(100, first.items().size());
+    assertEquals(21, second.items().size());
+    var ids =
+        first.items().stream()
+            .map(r -> r.get("deviceId"))
+            .collect(java.util.stream.Collectors.toSet());
+    assertTrue(second.items().stream().noneMatch(r -> ids.contains(r.get("deviceId"))));
+    assertThrows(
+        ApiProblem.class,
+        () ->
+            assets.devices(
+                supervisor,
+                null,
+                null,
+                "SUBTREE",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                1,
+                20,
+                "PARK-B"));
+    assertEquals(121, ((Number) assets.overview(supervisor, "CAMPUS-A").get("total")).intValue());
+    var monitor =
+        json.valueToTree(assets.monitor(supervisor, "CAMPUS-A", null, null, null, "page", 3, 40));
+    assertEquals(121, monitor.path("total").asInt());
+    assertEquals(40, monitor.path("nodes").size());
+    var last =
+        json.valueToTree(assets.monitor(supervisor, "CAMPUS-A", null, null, null, "page", 4, 40));
+    assertEquals(1, last.path("nodes").size());
+    var overview = json.valueToTree(assets.monitorOverview(supervisor, "CAMPUS-A"));
+    assertEquals(121, overview.path("nodes").size());
+    assertEquals("OVERVIEW", overview.path("relationCoverage").asText());
+    assertFalse(overview.path("nodesTruncated").asBoolean());
+    String switchId = device("OVERVIEW-SW", DeviceType.SWITCH);
+    assets.network(supervisor, key(), new Network(switchId, base, "p1", null, "跨页连接"));
+    var acrossPages = json.valueToTree(assets.monitorOverview(supervisor, "CAMPUS-A"));
+    assertEquals(122, acrossPages.path("nodes").size());
+    assertEquals(1, acrossPages.path("relations").size());
+    for (int i = 0; i < 130; i++)
+      store.db.update(
+          "INSERT INTO"
+              + " device(id,campus_id,device_code,type,device_type,name,area_id,password_hash,device_secret_hash)"
+              + " SELECT ?,campus_id,?,type,device_type,?,area_id,password_hash,device_secret_hash"
+              + " FROM device WHERE id=?",
+          UUID.randomUUID().toString(),
+          "BOUND-" + i,
+          "bound camera " + i,
+          base);
+    var bounded = json.valueToTree(assets.monitorOverview(supervisor, "CAMPUS-A"));
+    assertEquals(252, bounded.path("total").asInt());
+    assertEquals(240, bounded.path("nodes").size());
+    assertTrue(bounded.path("nodesTruncated").asBoolean());
   }
 
   @Test
   void monitorIncludesIsolatedDevicesAndOnlyEdgesBetweenScopedPageNodes() {
-    String upstream=device("MON-SW",DeviceType.SWITCH);
-    String camera=device("MON-CAMERA",DeviceType.IPC);
-    String isolated=device("MON-ISOLATED",DeviceType.NVR);
-    String outside=create("MON-OUTSIDE",DeviceType.IPC,"AREA-B",Map.of()).path("device").path("deviceId").asText();
-    assets.network(supervisor,key(),new Network(upstream,camera,"port-1",null,"监控图验证"));
-    var result=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,null,null,"MON-",1,40));
-    assertEquals(3,result.path("nodes").size());assertEquals(3,result.path("total").asInt());
-    assertTrue(result.path("nodes").toString().contains(isolated));assertFalse(result.toString().contains(outside));
-    assertEquals(1,result.path("relations").size());assertEquals("PAGE_ONLY",result.path("relationCoverage").asText());
-    var overview=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
-    assertEquals(3,overview.path("nodes").size());assertEquals(1,overview.path("relations").size());assertFalse(overview.toString().contains(outside));
-    assertThrows(ApiProblem.class,()->assets.monitorOverview(supervisor,"PARK-B"));
-    var context=json.valueToTree(assets.monitorContext(supervisor,"CAMPUS-A",camera));
-    assertEquals("CONTEXT",context.path("relationCoverage").asText());assertEquals(2,context.path("nodes").size());
+    String upstream = device("MON-SW", DeviceType.SWITCH);
+    String camera = device("MON-CAMERA", DeviceType.IPC);
+    String isolated = device("MON-ISOLATED", DeviceType.NVR);
+    String outside =
+        create("MON-OUTSIDE", DeviceType.IPC, "AREA-B", Map.of())
+            .path("device")
+            .path("deviceId")
+            .asText();
+    assets.network(supervisor, key(), new Network(upstream, camera, "port-1", null, "监控图验证"));
+    var result =
+        json.valueToTree(assets.monitor(supervisor, "CAMPUS-A", null, null, null, "MON-", 1, 40));
+    assertEquals(3, result.path("nodes").size());
+    assertEquals(3, result.path("total").asInt());
+    assertTrue(result.path("nodes").toString().contains(isolated));
+    assertFalse(result.toString().contains(outside));
+    assertEquals(1, result.path("relations").size());
+    assertEquals("PAGE_ONLY", result.path("relationCoverage").asText());
+    var overview = json.valueToTree(assets.monitorOverview(supervisor, "CAMPUS-A"));
+    assertEquals(3, overview.path("nodes").size());
+    assertEquals(1, overview.path("relations").size());
+    assertFalse(overview.toString().contains(outside));
+    assertThrows(ApiProblem.class, () -> assets.monitorOverview(supervisor, "PARK-B"));
+    var context = json.valueToTree(assets.monitorContext(supervisor, "CAMPUS-A", camera));
+    assertEquals("CONTEXT", context.path("relationCoverage").asText());
+    assertEquals(2, context.path("nodes").size());
     assertTrue(context.path("nodes").toString().contains("UNAVAILABLE"));
-    assertThrows(ApiProblem.class,()->assets.monitorContext(supervisor,"CAMPUS-A",outside));
-    var filtered=json.valueToTree(assets.monitor(supervisor,"CAMPUS-A",null,"IPC",null,"MON-",1,40));
-    assertEquals(1,filtered.path("nodes").size());assertEquals(0,filtered.path("relations").size());
-    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"PARK-B",null,null,null,null,1,40));
-    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"CAMPUS-A",null,null,null,null,1,61));
-    assertThrows(ApiProblem.class,()->assets.monitor(supervisor,"CAMPUS-A",null,null,null,null,0,40));
-    assertThrows(ApiProblem.class,()->assets.monitor(actor("SYS_ADMIN","PARK","CAMPUS-A",List.of()),"CAMPUS-A",null,null,null,null,1,40));
-    var subset=json.valueToTree(assets.monitor(actor("OPS_OPERATOR","AREA_SUBTREE","CAMPUS-A",List.of("AREA-1-1")),"CAMPUS-A","AREA-1-1",null,null,"MON-",1,1));
-    assertEquals(3,subset.path("total").asInt());assertEquals(1,subset.path("nodes").size());assertEquals(0,subset.path("relations").size());
+    assertThrows(ApiProblem.class, () -> assets.monitorContext(supervisor, "CAMPUS-A", outside));
+    var filtered =
+        json.valueToTree(assets.monitor(supervisor, "CAMPUS-A", null, "IPC", null, "MON-", 1, 40));
+    assertEquals(1, filtered.path("nodes").size());
+    assertEquals(0, filtered.path("relations").size());
+    assertThrows(
+        ApiProblem.class,
+        () -> assets.monitor(supervisor, "PARK-B", null, null, null, null, 1, 40));
+    assertThrows(
+        ApiProblem.class,
+        () -> assets.monitor(supervisor, "CAMPUS-A", null, null, null, null, 1, 61));
+    assertThrows(
+        ApiProblem.class,
+        () -> assets.monitor(supervisor, "CAMPUS-A", null, null, null, null, 0, 40));
+    assertThrows(
+        ApiProblem.class,
+        () ->
+            assets.monitor(
+                actor("SYS_ADMIN", "PARK", "CAMPUS-A", List.of()),
+                "CAMPUS-A",
+                null,
+                null,
+                null,
+                null,
+                1,
+                40));
+    var subset =
+        json.valueToTree(
+            assets.monitor(
+                actor("OPS_SUPERVISOR", "AREA_SUBTREE", "CAMPUS-A", List.of("AREA-1-1")),
+                "CAMPUS-A",
+                "AREA-1-1",
+                null,
+                null,
+                "MON-",
+                1,
+                1));
+    assertEquals(3, subset.path("total").asInt());
+    assertEquals(1, subset.path("nodes").size());
+    assertEquals(0, subset.path("relations").size());
   }
 
   @Test
@@ -464,7 +585,7 @@ class DeviceAssetIntegrationTest {
             .path("deviceId")
             .asText();
     assets.network(supervisor, key(), new Network(hidden, ipc, "p1", null, "跨区域连接"));
-    var scoped = actor("OPS_OPERATOR", "AREA_SUBTREE", "CAMPUS-A", List.of("AREA-1-1"));
+    var scoped = actor("OPS_SUPERVISOR", "AREA_SUBTREE", "CAMPUS-A", List.of("AREA-1-1"));
     var page =
         assets.devices(scoped, null, null, "SUBTREE", null, null, null, null, null, null, 1, 20);
     assertEquals(1, page.total());
@@ -644,16 +765,61 @@ class DeviceAssetIntegrationTest {
   void backlogHeartbeatBeforeTimeoutCannotRestoreConnectivityButFreshHeartbeatCan() {
     var d = activeDevice("IPC-BACKLOG");
     String id = d.path("device").path("deviceId").asText();
-    var session = sessions.create(new DeviceSessions.SessionCommand(id, d.path("deviceSecret").asText(), "backlog"));
+    var session =
+        sessions.create(
+            new DeviceSessions.SessionCommand(id, d.path("deviceSecret").asText(), "backlog"));
     Instant at = Instant.now();
-    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",1,at,Map.of("bootId","backlog")),0,1);
-    states.expire(at.plusSeconds(46),45,120);
-    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",2,at.plusSeconds(10),Map.of("bootId","backlog")),0,2);
-    assertEquals("OFFLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",Integer.class));
-    states.accept(event(id,session,"backlog","HEARTBEAT","HEARTBEAT",3,at.plusSeconds(47),Map.of("bootId","backlog")),0,3);
-    assertEquals("ONLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
-    assertEquals(2,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",Integer.class));
+    states.accept(
+        event(id, session, "backlog", "HEARTBEAT", "HEARTBEAT", 1, at, Map.of("bootId", "backlog")),
+        0,
+        1);
+    states.expire(at.plusSeconds(46), 45, 120);
+    states.accept(
+        event(
+            id,
+            session,
+            "backlog",
+            "HEARTBEAT",
+            "HEARTBEAT",
+            2,
+            at.plusSeconds(10),
+            Map.of("bootId", "backlog")),
+        0,
+        2);
+    assertEquals(
+        "OFFLINE",
+        store.db.queryForObject(
+            "SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",
+            String.class,
+            id));
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",
+            Integer.class));
+    states.accept(
+        event(
+            id,
+            session,
+            "backlog",
+            "HEARTBEAT",
+            "HEARTBEAT",
+            3,
+            at.plusSeconds(47),
+            Map.of("bootId", "backlog")),
+        0,
+        3);
+    assertEquals(
+        "ONLINE",
+        store.db.queryForObject(
+            "SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",
+            String.class,
+            id));
+    assertEquals(
+        2,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionRestored'",
+            Integer.class));
   }
 
   @Test

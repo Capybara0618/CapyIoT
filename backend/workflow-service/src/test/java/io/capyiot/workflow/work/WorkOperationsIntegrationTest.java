@@ -624,7 +624,7 @@ class WorkOperationsIntegrationTest {
   void eightStateWorkflowRetainsIndependentRepairAndAcceptanceWithDeviceResults() {
     long id = manual();
     var repairer = actor("repairer", "REPAIR_TECH");
-    var acceptor = actor("acceptor", "ACCEPTANCE_STAFF");
+    var acceptor = actor("acceptor", "OPS_SUPERVISOR");
     orders.assign(supervisor(), key(), id, new Assign("repairer", "acceptor", 0L, null), false);
     assertThrows(
         ApiProblem.class,
@@ -658,6 +658,59 @@ class WorkOperationsIntegrationTest {
     assertEquals("CLOSED", orders.detail(supervisor(), id).get("status"));
     assertEquals(
         2, store.db.queryForObject("SELECT COUNT(*) FROM acceptance_record", Integer.class));
+  }
+
+  @Test
+  void supervisorHandoffKeepsRepairStateAndRecordsOriginalReceipt() {
+    long id = manual();
+    orders.assign(
+        supervisor(), key(), id, new Assign("repairer", "legacy-acceptor", 0L, null), false);
+    orders.accept(actor("repairer", "REPAIR_TECH"), key(), id, new Version(1L));
+    orders.start(actor("repairer", "REPAIR_TECH"), key(), id, new Version(2L));
+    String command = key();
+    var input = new ChangeAcceptor("supervisor", 3L, "旧验收任务交接");
+    orders.changeAcceptor(supervisor(), command, id, input);
+    orders.changeAcceptor(supervisor(), command, id, input);
+    assertEquals("IN_PROGRESS", orders.detail(supervisor(), id).get("status"));
+    assertEquals("supervisor", orders.detail(supervisor(), id).get("designatedAcceptorId"));
+    assertEquals(4L, ((Number) orders.detail(supervisor(), id).get("version")).longValue());
+    assertThrows(
+        ApiProblem.class,
+        () ->
+            orders.changeAcceptor(
+                supervisor(), key(), id, new ChangeAcceptor("repairer", 4L, "不能自验")));
+    assertThrows(
+        ApiProblem.class,
+        () ->
+            orders.changeAcceptor(
+                supervisor(), key(), id, new ChangeAcceptor("other", 3L, "过期版本")));
+    verify(personnel, atLeastOnce())
+        .requireRoleForDevices(eq("supervisor"), eq("OPS_SUPERVISOR"), anyCollection());
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM work_order_history WHERE action='WorkOrderAcceptorChanged'",
+            Integer.class));
+  }
+
+  @Test
+  void dualRoleSupervisorCannotAcceptOwnRepairOrAnUnassignedOrder() {
+    long id = manual();
+    store.db.update(
+        "UPDATE work_order SET"
+            + " status='VERIFYING',assigned_repairer_id='supervisor',designated_acceptor_id='supervisor'"
+            + " WHERE id=?",
+        id);
+    var input =
+        new Acceptance(AcceptanceResult.PASS, "核查", List.of(new Check("已核查", true)), List.of(), 0L);
+    assertThrows(ApiProblem.class, () -> orders.acceptance(supervisor(), key(), id, input));
+    store.db.update(
+        "UPDATE work_order SET assigned_repairer_id='repairer',designated_acceptor_id='other' WHERE"
+            + " id=?",
+        id);
+    assertThrows(ApiProblem.class, () -> orders.acceptance(supervisor(), key(), id, input));
+    assertEquals(
+        0, store.db.queryForObject("SELECT COUNT(*) FROM acceptance_record", Integer.class));
   }
 
   @Test

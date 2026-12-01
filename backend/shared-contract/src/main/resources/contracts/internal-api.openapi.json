@@ -4399,7 +4399,7 @@
         "type": "string",
         "enum": [
           "REPAIR_TECH",
-          "ACCEPTANCE_STAFF"
+          "OPS_SUPERVISOR"
         ]
       },
       "FaultApi.ReservationState": {

@@ -143,14 +143,14 @@ class PlatformIntegrationTest {
 
   @Test
   void realRs256RequestReturnsPersistedIdentity() throws Exception {
-    Jwt token = login("operator");
+    Jwt token = login("supervisor");
     http.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token.getTokenValue()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.userId").value("USER-OPERATOR"))
-        .andExpect(jsonPath("$.data.roleCodes[0]").value("OPS_OPERATOR"));
+        .andExpect(jsonPath("$.data.userId").value("USER-SUPERVISOR"))
+        .andExpect(jsonPath("$.data.roleCodes[0]").value("OPS_SUPERVISOR"));
     assertTrue(
         db.queryForObject(
-                    "SELECT password_hash FROM user_credential WHERE user_id='USER-OPERATOR'",
+                    "SELECT password_hash FROM user_credential WHERE user_id='USER-SUPERVISOR'",
                     String.class)
                 .length()
             > 64);
@@ -159,7 +159,7 @@ class PlatformIntegrationTest {
 
   @Test
   void logoutIsIdempotentAndOldTokenImmediatelyFails() throws Exception {
-    Jwt token = login("operator");
+    Jwt token = login("supervisor");
     for (int i = 0; i < 2; i++)
       http.perform(
               post("/api/v1/auth/logout")
@@ -178,8 +178,8 @@ class PlatformIntegrationTest {
     var admin = platform.current(login("admin"));
     assertThrows(ApiProblem.class, () -> admin.require("device.read"));
     assertThrows(ApiProblem.class, () -> admin.require("workorder.create"));
-    assertEquals(5, platform.users(admin).size());
-    Jwt operator = login("operator");
+    assertEquals(3, platform.users(admin).size());
+    Jwt operator = login("supervisor");
     http.perform(get("/api/v1/users").header("Authorization", "Bearer " + operator.getTokenValue()))
         .andExpect(status().isForbidden());
   }
@@ -187,10 +187,10 @@ class PlatformIntegrationTest {
   @Test
   void grantRevocationRevokesSessionsAndDoesNotReseed() throws Exception {
     var admin = platform.current(login("admin"));
-    Jwt operator = login("operator");
+    Jwt operator = login("supervisor");
     String grant =
         db.queryForObject(
-            "SELECT grant_id FROM user_access_grant WHERE user_id='USER-OPERATOR'", String.class);
+            "SELECT grant_id FROM user_access_grant WHERE user_id='USER-SUPERVISOR'", String.class);
     platform.revokeGrant(admin, grant, "职责调整");
     http.perform(
             get("/api/v1/auth/me").header("Authorization", "Bearer " + operator.getTokenValue()))
@@ -198,21 +198,21 @@ class PlatformIntegrationTest {
     assertEquals(
         2L,
         db.queryForObject(
-            "SELECT authorization_version FROM app_user WHERE user_id='USER-OPERATOR'",
+            "SELECT authorization_version FROM app_user WHERE user_id='USER-SUPERVISOR'",
             Long.class));
     platform.seed(HASH, HASH);
-    assertTrue(platform.current(login("operator")).permissions().isEmpty());
+    assertTrue(platform.current(login("supervisor")).permissions().isEmpty());
   }
 
   @Test
   void disabledUserCannotLoginAndExistingSessionFails() throws Exception {
     var admin = platform.current(login("admin"));
-    Jwt operator = login("operator");
+    Jwt operator = login("supervisor");
     platform.updateUser(
-        admin, "USER-OPERATOR", new PlatformService.UpdateUser(null, null, "DISABLED", 0L));
+        admin, "USER-SUPERVISOR", new PlatformService.UpdateUser(null, null, "DISABLED", 0L));
     assertThrows(
         ApiProblem.class,
-        () -> platform.login(new PlatformService.LoginCommand("operator", PASSWORD)));
+        () -> platform.login(new PlatformService.LoginCommand("supervisor", PASSWORD)));
     http.perform(
             get("/api/v1/auth/me").header("Authorization", "Bearer " + operator.getTokenValue()))
         .andExpect(status().isUnauthorized());
@@ -220,7 +220,9 @@ class PlatformIntegrationTest {
         ApiProblem.class,
         () ->
             platform.updateUser(
-                admin, "USER-OPERATOR", new PlatformService.UpdateUser(null, null, "ACTIVE", 0L)));
+                admin,
+                "USER-SUPERVISOR",
+                new PlatformService.UpdateUser(null, null, "ACTIVE", 0L)));
   }
 
   @Test
@@ -272,14 +274,14 @@ class PlatformIntegrationTest {
     for (int i = 0; i < 5; i++)
       assertThrows(
           ApiProblem.class,
-          () -> platform.login(new PlatformService.LoginCommand("operator", "wrong")));
+          () -> platform.login(new PlatformService.LoginCommand("supervisor", "wrong")));
     assertNotNull(
         db.queryForObject(
-            "SELECT locked_until FROM user_credential WHERE user_id='USER-OPERATOR'",
+            "SELECT locked_until FROM user_credential WHERE user_id='USER-SUPERVISOR'",
             java.sql.Timestamp.class));
     assertThrows(
         ApiProblem.class,
-        () -> platform.login(new PlatformService.LoginCommand("operator", PASSWORD)));
+        () -> platform.login(new PlatformService.LoginCommand("supervisor", PASSWORD)));
     assertEquals(
         6,
         db.queryForObject(
@@ -298,7 +300,7 @@ class PlatformIntegrationTest {
             List.of(
                 new AuthorizationContext.Grant("a", "SYS_ADMIN", "NONE", null, List.of(), null),
                 new AuthorizationContext.Grant(
-                    "b", "OPS_OPERATOR", "PARK", "PARK-B", List.of(), null)));
+                    "b", "OPS_SUPERVISOR", "PARK", "PARK-B", List.of(), null)));
     assertEquals("PARK-B", context.require("device.read").getFirst().parkId());
     assertThrows(ApiProblem.class, () -> context.require("device.manage"));
   }
@@ -364,7 +366,7 @@ class PlatformIntegrationTest {
 
   @Test
   void simultaneousAuthorizationChecksDoNotExhaustTheConnectionPool() throws Exception {
-    Jwt token = login("operator");
+    Jwt token = login("supervisor");
     var start = new java.util.concurrent.CountDownLatch(1);
     try (var workers = java.util.concurrent.Executors.newFixedThreadPool(12)) {
       var requests =
@@ -375,7 +377,7 @@ class PlatformIntegrationTest {
                           () -> {
                             start.await();
                             for (int i = 0; i < 3; i++)
-                              assertEquals("USER-OPERATOR", platform.current(token).userId());
+                              assertEquals("USER-SUPERVISOR", platform.current(token).userId());
                             return true;
                           }))
               .toList();
@@ -412,7 +414,7 @@ class PlatformIntegrationTest {
 
   @Test
   void newInternalContextRequiresSeparateServiceIdentityAndActorBinding() throws Exception {
-    Jwt operator = login("operator"), admin = login("admin");
+    Jwt operator = login("supervisor"), admin = login("admin");
     String auth = "Bearer " + operator.getTokenValue();
     byte[] body = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
     var budget =
@@ -434,7 +436,7 @@ class PlatformIntegrationTest {
                 .contentType("application/json")
                 .content(body))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.userId").value("USER-OPERATOR"));
+        .andExpect(jsonPath("$.data.userId").value("USER-SUPERVISOR"));
     http.perform(
             post(endpoint.path())
                 .header("Authorization", "Bearer " + admin.getTokenValue())
@@ -448,7 +450,7 @@ class PlatformIntegrationTest {
   @Test
   void newInternalLoginStillLetsGatewayOwnTokenIssuance() throws Exception {
     byte[] body =
-        "{\"loginName\":\"operator\",\"password\":\"test-password\"}"
+        "{\"loginName\":\"supervisor\",\"password\":\"test-password\"}"
             .getBytes(java.nio.charset.StandardCharsets.UTF_8);
     var endpoint = io.capyiot.contract.internal.InternalEndpoint.PLATFORM_LOGIN;
     var budget =
