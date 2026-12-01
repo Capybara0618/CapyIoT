@@ -1,7 +1,5 @@
 package io.capyiot.ingestion;
 
-import io.capyiot.contract.DeviceEvent;
-import io.capyiot.contract.TopologyEvent;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,8 +14,4 @@ class DeviceTopics {
                 .flatMap(name->java.util.stream.Stream.of(name,name+".dlq"))
                 .map(name->TopicBuilder.name(name).partitions(8).replicas(1).build()).toArray(NewTopic[]::new));
     }
-    @Bean NewTopic topologyChanges() { return TopicBuilder.name(TopologyEvent.TOPIC).partitions(8).replicas(1).build(); }
-    @Bean NewTopic deviceEvents() { return TopicBuilder.name(DeviceEvent.TOPIC).partitions(8).replicas(1).build(); }
-    @Bean NewTopic deviceStatus() { return TopicBuilder.name(DeviceEvent.STATUS_TOPIC).partitions(8).replicas(1).build(); }
-    @Bean NewTopic rejectedEvents() { return TopicBuilder.name(DeviceEvent.REJECTED_TOPIC).partitions(1).replicas(1).build(); }
 }

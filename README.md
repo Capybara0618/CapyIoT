@@ -97,7 +97,7 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 失败后的定向复验可使用新的报告目录，并显式传入 `--resume-rollout <原 ACTIVE rollout.json>`，只允许恢复该隔离项目的已激活目标，保留原失败证据；这不代表重新验证了空库启动。服务账号隔离、停机与独立重启由 `scripts/microservices_failure_smoke.py` 验证；`scripts/measure_microservices.py` 提供有界 API、设备上报、Kafka 暂停恢复及确认回执采样。两者要求显式的 `CAPYIOT_MS_TARGET`、`CAPYIOT_CREDENTIAL_FILE`、`CAPYIOT_CA_FILE` 和 `CAPYIOT_API_BASE`，目标必须是隔离验证项目，原始结果只保存在忽略目录。
 
-旧 `verify_stage1–5` 只保留历史记录，新的入口不调用其默认启动流程。适用的协议、维修和 Agent 场景由新入口注入 HTTPS、CA、账号文件和精确 Compose 目标。离线模型成功不代表真实模型、硬件兼容或性能验收通过。
+旧阶段验证入口已移除，历史实现可在 Git 中查阅。适用的协议、维修和 Agent 场景由新入口注入 HTTPS、CA、账号文件和精确 Compose 目标。离线模型成功不代表真实模型、硬件兼容或性能验收通过。
 
 入口的所选测试组不是完整 MS-09 的自动替代：服务故障注入、已有库升级、原历史数据连续性、真实模型、体验环境接管和量化指标必须分别保存证据，完成全部必需项后才能声明验收通过。源码边界检查可单独运行 `python scripts/check_microservices_boundaries.py --report var/verification/boundaries.json`，它只核对源码与配置，不启动或测试应用。
 
@@ -137,7 +137,7 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 
 监控按需启用 `monitoring` profile；基础配置默认关闭追踪导出。候选 Prometheus 使用内部 CA 采集六个 Java 应用，Gateway 通过专用容器内管理端口采集；Agent 不伪装 JVM 指标。可在本地配置 `MS_PROMETHEUS_URL=http://prometheus:9090`、`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://jaeger:4318/v1/traces` 后显式启动对应 profile 并重建需更新配置的容器。监控使用候选项目自己的卷，保留原监控数据；应用与可选组件均有资源上限，这些是配置预算，不是实测容量。
 
-保留的 Helm Chart 和旧 Kubernetes 辅助发布脚本属于历史非支持路径。当前七应用及前端的 Kubernetes 部署使用独立的 [Kustomize 清单与发布工具](infra/k8s/README.md)，基础设施保持集群外运行；现有微服务 Compose 部署继续保留。代码交付、隔离运行验收与已有体验环境接管分别记录，所选测试组通过不代表完整云原生验收通过。
+退役 Helm Chart 和旧 Kubernetes 辅助发布脚本已移除，Grafana 共用配置位于 `infra/grafana/`。当前七应用及前端的 Kubernetes 部署使用独立的 [Kustomize 清单与发布工具](infra/k8s/README.md)，基础设施保持集群外运行；现有微服务 Compose 部署继续保留。代码交付、隔离运行验收与已有体验环境接管分别记录，所选测试组通过不代表完整云原生验收通过。
 
 ## 主管体验统一验证与实测
 
@@ -148,3 +148,5 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 `verify_supervisor_redis.py` 仅在命名的离线隔离环境短暂停止Redis，验证读取受控降级、新会话503和既有MQTT持续上报，最后恢复Redis并停止本次模拟器。它不针对体验环境执行，不调用真实模型。
 
 本次迁移为增量索引：设备V17、故障V8、工单V7；不删除业务表，不修改已有迁移checksum。切换前冻结写入、保存五库及原镜像/配置、核对未决操作和位点，再恢复新版。回退应用需保留现有数据并独立核查；已产生新写入时禁止自动把旧数据库备份覆盖回来。Redis缓存可重建，缓存内容不是数据库回退依据。
+
+演示场景维护脚本只支持纯模拟数据。存在真实摄像机绑定、采集记录或非模拟资产时，整体重置会拒绝执行；不得用它清理混合接入环境。

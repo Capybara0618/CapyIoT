@@ -1,7 +1,0 @@
-apiVersion: v2
-name: capyiot
-description: Historical Core deployment retained for reference; unsupported for native microservices
-deprecated: true
-type: application
-version: 0.1.0
-appVersion: "0.1.0"

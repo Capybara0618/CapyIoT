@@ -1,7 +1,6 @@
 """Run selected MS-09 checks against an explicitly selected, fresh isolated project.
 
-Never calls verify_stage1-5 (their old default target is unsuitable). Reuses their
-applicable protocol/workflow/Agent scenarios after injecting this exact target.
+Runs current protocol/workflow/Agent scenarios after injecting this exact target.
 """
 
 import argparse

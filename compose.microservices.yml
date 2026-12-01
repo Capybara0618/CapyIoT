@@ -787,8 +787,8 @@ services:
     ports:
     - 127.0.0.1:${MS_GRAFANA_PORT:?}:3000
     volumes:
-    - ./infra/helm/capyiot/files/datasources.yml:/etc/grafana/provisioning/datasources/default.yml:ro
-    - ./infra/helm/capyiot/files/dashboards.yml:/etc/grafana/provisioning/dashboards/default.yml:ro
+    - ./infra/grafana/datasources.yml:/etc/grafana/provisioning/datasources/default.yml:ro
+    - ./infra/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/default.yml:ro
     - ./infra/grafana/capyiot-microservices.json:/etc/grafana/capyiot/capyiot.json:ro
     - grafana-data:/var/lib/grafana
     networks:
