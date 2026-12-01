@@ -234,27 +234,73 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
             null,
             requestId,
             refs.stream().map(DeviceQueryPort.DeviceRef::deviceId).toList());
-    return executeCreation(actor,c,c,operation,valid);
+    return executeCreation(actor, c, c, operation, valid);
   }
 
-  public JsonNode fromIssue(AuthorizationContext actor,String key,String requestId,FromIssue command){
-    actor.require("incident.review");actor.require("workorder.create");
-    if(actor.sessionId().startsWith("delegation:"))throw ApiProblem.forbidden();
-    var c=command.order();if(c.sourceType()!=Source.MANUAL||c.incidentId()!=null)throw ApiProblem.invalid("来源由服务确认，不接受客户端指定故障");
-    var valid=checked(actor,c); // Validate all user fields and device authority before persisting intent.
-    var operation=operations.prepare(actor,valid.park(),key,"WorkOrderCreated",command,null,null,requestId,valid.refs().stream().map(DeviceQueryPort.DeviceRef::deviceId).toList());
-    var existing=operations.committed(operation);
-    if(existing.isPresent()){require(actor,"workorder.create",Long.parseLong(existing.get().path("workOrderId").asText()));return existing.get();}
-    try{
-      var incident=gate.prepareIssue(new io.capyiot.contract.internal.FaultApi.PrepareIssue(operation.id(),command.issueKey(),command.expectedVersion(),command.reason(),c.deviceItems().stream().map(DeviceItem::deviceId).toList()));
-      operation=operations.bindIssue(operation,incident.incidentId());
-      var formal=new Create(Source.INCIDENT,incident.incidentId(),c.deviceItems(),c.title(),c.description(),c.workCategory(),c.priority(),c.priorityReason(),c.expectedResult(),c.dueAt());
-      return executeCreation(actor,formal,command,operation,checked(actor,formal));
-    }catch(RuntimeException failure){return operations.afterFailure(operation,failure);}
+  public JsonNode fromIssue(
+      AuthorizationContext actor, String key, String requestId, FromIssue command) {
+    actor.require("incident.review");
+    actor.require("workorder.create");
+    if (actor.sessionId().startsWith("delegation:")) throw ApiProblem.forbidden();
+    var c = command.order();
+    if (c.sourceType() != Source.MANUAL || c.incidentId() != null)
+      throw ApiProblem.invalid("来源由服务确认，不接受客户端指定故障");
+    var valid =
+        checked(
+            actor, c); // Validate all user fields and device authority before persisting intent.
+    var operation =
+        operations.prepare(
+            actor,
+            valid.park(),
+            key,
+            "WorkOrderCreated",
+            command,
+            null,
+            null,
+            requestId,
+            valid.refs().stream().map(DeviceQueryPort.DeviceRef::deviceId).toList());
+    var existing = operations.committed(operation);
+    if (existing.isPresent()) {
+      require(
+          actor, "workorder.create", Long.parseLong(existing.get().path("workOrderId").asText()));
+      return existing.get();
+    }
+    try {
+      var incident =
+          gate.prepareIssue(
+              new io.capyiot.contract.internal.FaultApi.PrepareIssue(
+                  operation.id(),
+                  command.issueKey(),
+                  command.expectedVersion(),
+                  command.reason(),
+                  c.deviceItems().stream().map(DeviceItem::deviceId).toList()));
+      operation = operations.bindIssue(operation, incident.incidentId());
+      var formal =
+          new Create(
+              Source.INCIDENT,
+              incident.incidentId(),
+              c.deviceItems(),
+              c.title(),
+              c.description(),
+              c.workCategory(),
+              c.priority(),
+              c.priorityReason(),
+              c.expectedResult(),
+              c.dueAt());
+      return executeCreation(actor, formal, command, operation, checked(actor, formal));
+    } catch (RuntimeException failure) {
+      return operations.afterFailure(operation, failure);
+    }
   }
 
-  private JsonNode executeCreation(AuthorizationContext actor,Create c,Object command,WorkOperations.Intent operation,Checked valid){
-    var refs=valid.refs();String park=valid.park(),priority=valid.priority();
+  private JsonNode executeCreation(
+      AuthorizationContext actor,
+      Create c,
+      Object command,
+      WorkOperations.Intent operation,
+      Checked valid) {
+    var refs = valid.refs();
+    String park = valid.park(), priority = valid.priority();
     try {
       var reserved = operations.reserve(operation);
       var result =
@@ -304,7 +350,15 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
                 }
                 store.db.update(
                     "UPDATE work_order SET priority_reason=? WHERE id=?", c.priorityReason(), id);
-                history(actor, id, 0, "CREATE", null, "OPEN", c.priorityReason(), requestId);
+                history(
+                    actor,
+                    id,
+                    0,
+                    "CREATE",
+                    null,
+                    "OPEN",
+                    c.priorityReason(),
+                    Objects.toString(operations.row(operation.id()).get("request_id"), null));
                 events.append(
                     "WorkOrderCreated",
                     Long.toString(id),
@@ -340,18 +394,73 @@ public class WorkOrderService implements WorkOrderQueryPort, AssignmentQueryPort
     }
   }
 
-  public Map<String,Object> list(AuthorizationContext actor,String deviceId,String incidentId,String status,String priority,String repairer,String acceptor,Instant from,Instant to,int page,int size){
-    return list(actor,deviceId,incidentId,status,priority,repairer,acceptor,from,to,page,size,null);
+  public Map<String, Object> list(
+      AuthorizationContext actor,
+      String deviceId,
+      String incidentId,
+      String status,
+      String priority,
+      String repairer,
+      String acceptor,
+      Instant from,
+      Instant to,
+      int page,
+      int size) {
+    return list(
+        actor,
+        deviceId,
+        incidentId,
+        status,
+        priority,
+        repairer,
+        acceptor,
+        from,
+        to,
+        page,
+        size,
+        null);
   }
-  public Map<String,Object> list(AuthorizationContext actor,String deviceId,String incidentId,String status,String priority,String repairer,String acceptor,Instant from,Instant to,int page,int size,String park){
-    ReadPage.park(actor,"workorder.read",park);
-    Set<String> visible=devices.visibleDeviceIds(actor,"workorder.read");
-    var q=new ReadPage().eq("o.incident_id","incident",incidentId).eq("o.status","status",status).eq("o.priority","priority",priority).eq("o.assigned_repairer_id","repairer",repairer).eq("o.designated_acceptor_id","acceptor",acceptor).eq("o.campus_id","park",park).range("o.created_at",from,to);
-    String items=" FROM work_order_device_item item WHERE item.work_order_id=o.id";
+
+  public Map<String, Object> list(
+      AuthorizationContext actor,
+      String deviceId,
+      String incidentId,
+      String status,
+      String priority,
+      String repairer,
+      String acceptor,
+      Instant from,
+      Instant to,
+      int page,
+      int size,
+      String park) {
+    ReadPage.park(actor, "workorder.read", park);
+    Set<String> visible = devices.visibleDeviceIds(actor, "workorder.read");
+    var q =
+        new ReadPage()
+            .eq("o.incident_id", "incident", incidentId)
+            .eq("o.status", "status", status)
+            .eq("o.priority", "priority", priority)
+            .eq("o.assigned_repairer_id", "repairer", repairer)
+            .eq("o.designated_acceptor_id", "acceptor", acceptor)
+            .eq("o.campus_id", "park", park)
+            .range("o.created_at", from, to);
+    String items = " FROM work_order_device_item item WHERE item.work_order_id=o.id";
     q.where.append(" AND EXISTS(SELECT 1").append(items).append(")");
-    if(visible.isEmpty())q.where.append(" AND 1=0");else{q.where.append(" AND NOT EXISTS(SELECT 1").append(items).append(" AND (item.device_id IS NULL OR item.device_id NOT IN (:visible)))");q.params.addValue("visible",visible);}
-    if(deviceId!=null){q.where.append(" AND EXISTS(SELECT 1").append(items).append(" AND item.device_id=:device)");q.params.addValue("device",deviceId);}
-    return q.fetch(store.db,"work_order o","o.*","o.updated_at DESC,o.id DESC",page,size,this::summary);
+    if (visible.isEmpty()) q.where.append(" AND 1=0");
+    else {
+      q.where
+          .append(" AND NOT EXISTS(SELECT 1")
+          .append(items)
+          .append(" AND (item.device_id IS NULL OR item.device_id NOT IN (:visible)))");
+      q.params.addValue("visible", visible);
+    }
+    if (deviceId != null) {
+      q.where.append(" AND EXISTS(SELECT 1").append(items).append(" AND item.device_id=:device)");
+      q.params.addValue("device", deviceId);
+    }
+    return q.fetch(
+        store.db, "work_order o", "o.*", "o.updated_at DESC,o.id DESC", page, size, this::summary);
   }
 
   private Map<String, Object> summary(Map<String, Object> raw) {

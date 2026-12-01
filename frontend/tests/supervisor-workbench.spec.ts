@@ -1,7 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
 
 function incident(n: number, priority = 'P2') {
- return {issueKey:'incident:incident-'+n,sourceType:'incident',sourceId:'incident-'+n,title:'交换机及下联设备通信异常',priority,nativeStatus:'PENDING_REVIEW',stage:'TODO',openedAt:'2026-11-30T01:00:00Z',version:1,affectedCount:1,currentCondition:'ABNORMAL',devices:[{deviceId:'switch-'+n,name:'门岗交换机 '+n,areaPath:'入口门岗'}],nextAction:'ARRANGE_REPAIR'}
+  return {
+    issueKey: 'incident:incident-' + n,
+    sourceType: 'incident',
+    sourceId: 'incident-' + n,
+    title: '交换机及下联设备通信异常',
+    priority,
+    nativeStatus: 'PENDING_REVIEW',
+    stage: 'TODO',
+    openedAt: '2026-11-30T01:00:00Z',
+    version: 1,
+    affectedCount: 1,
+    currentCondition: 'ABNORMAL',
+    devices: [{ deviceId: 'switch-' + n, name: '门岗交换机 ' + n, areaPath: '入口门岗' }],
+    nextAction: 'ARRANGE_REPAIR',
+  }
 }
 function order(n: number, status = 'OPEN') {
   return {
@@ -86,7 +100,12 @@ async function fixture(page: Page, options: { empty?: boolean; operator?: boolea
         areaName: '入口门岗',
       })
     if (path === '/issues' || path === '/workorders') {
-      const status = url.searchParams.get('stage') === 'WAITING_CONFIRM' ? 'PENDING_CLOSE' : url.searchParams.get('stage') === 'TODO' ? 'PENDING_REVIEW' : url.searchParams.get('status'),
+      const status =
+          url.searchParams.get('stage') === 'WAITING_CONFIRM'
+            ? 'PENDING_CLOSE'
+            : url.searchParams.get('stage') === 'TODO'
+              ? 'PENDING_REVIEW'
+              : url.searchParams.get('status'),
         priority = url.searchParams.get('priority')
       if (path === '/workorders' && status === 'OPEN' && state.dispatchFailure)
         return fail('派工列表暂不可用')
@@ -146,9 +165,9 @@ test('priority filtering queries the server and can find an urgent record outsid
   await page.getByLabel('待办优先级', { exact: true }).selectOption('P1')
   await expect(page.locator('.wb-task-list')).toContainText('门岗交换机 99')
   await expect(page.locator('.wb-task-list > li')).toHaveCount(1)
-  expect(
-    state.requests.some((p) => p.includes('priority=P1') && p.includes('stage=TODO')),
-  ).toBe(true)
+  expect(state.requests.some((p) => p.includes('priority=P1') && p.includes('stage=TODO'))).toBe(
+    true,
+  )
   await expect(page.getByRole('link', { name: '查看全部待处理异常', exact: true })).toHaveAttribute(
     'href',
     /priority=P1/,

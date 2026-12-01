@@ -49,18 +49,16 @@ test('supervisor creates and assigns one order, repairer handles it, independent
   await supervisor.getByRole('button', { name: /VIDEO-IPC1/ }).click()
   const main = supervisor.getByRole('combobox', { name: '主设备', exact: true })
   await main.selectOption({ index: 1 })
-  await supervisor.getByRole('button', { name: '填写维修要求' }).click()
   const title = 'UE完整页面维修验收-' + Date.now()
-  await supervisor.getByLabel('标题', { exact: true }).fill(title)
+  await supervisor.getByLabel('维修任务', { exact: true }).fill(title)
   await supervisor
-    .getByLabel('问题描述', { exact: true })
+    .getByLabel('故障现象与位置', { exact: true })
     .fill('人工核查设备运行情况，记录处置结果')
   await supervisor
-    .getByLabel('预期结果', { exact: true })
+    .getByLabel('维修完成要求', { exact: true })
     .fill('核查连接、业务数据并由独立人员验收')
-  await supervisor.getByRole('button', { name: '核对最终内容' }).click()
   const created = await waitCommand(supervisor, '/workorders', () =>
-    supervisor.getByRole('button', { name: '确认创建正式工单' }).click(),
+    supervisor.getByRole('button', { name: '确认安排维修' }).click(),
   )
   const id = created.workOrderId
   const dialog = supervisor.getByRole('dialog')

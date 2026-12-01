@@ -15,17 +15,36 @@ const checking = ref(false)
 const error = ref('')
 const navigationOpen = ref(false)
 const role = computed(() => session.value?.user.displayName ?? '当前用户')
-const supervisorPaths=['/dashboard','/devices','/alarms','/workorders','/assistant']
-const pagePermissions:Record<string,string>={'/devices':'device.read','/alarms':'incident.read','/workorders':'workorder.read','/assistant':'agent.use','/events':'event.read','/scenarios':'device.read','/operation-records':'platform.audit.read','/administration':'platform.user.read'}
-const supervisor=computed(()=>me.value?.roleCodes.includes('OPS_SUPERVISOR'))
-function canSee(path:string){return path==='/observability'?!!me.value?.roleCodes.includes('SYS_ADMIN'):!pagePermissions[path]||!!me.value?.permissionCodes.includes(pagePermissions[path]!)}
-const auxiliaryPages=computed(()=>pages.filter(p=>['/operation-records','/administration','/observability'].includes(p.path)&&canSee(p.path)))
+const supervisorPaths = ['/dashboard', '/devices', '/alarms', '/workorders', '/assistant']
+const pagePermissions: Record<string, string> = {
+  '/devices': 'device.read',
+  '/alarms': 'incident.read',
+  '/workorders': 'workorder.read',
+  '/assistant': 'agent.use',
+  '/events': 'event.read',
+  '/scenarios': 'device.read',
+  '/operation-records': 'platform.audit.read',
+  '/administration': 'platform.user.read',
+}
+const supervisor = computed(() => me.value?.roleCodes.includes('OPS_SUPERVISOR'))
+function canSee(path: string) {
+  return path === '/observability'
+    ? !!me.value?.roleCodes.includes('SYS_ADMIN')
+    : !pagePermissions[path] || !!me.value?.permissionCodes.includes(pagePermissions[path]!)
+}
+const auxiliaryPages = computed(() =>
+  pages.filter(
+    (p) =>
+      ['/operation-records', '/administration', '/observability'].includes(p.path) &&
+      canSee(p.path),
+  ),
+)
 const visiblePages = computed(() =>
   pages
     .filter((page) => {
       if (page.path === '/topology') return false
-      if(!canSee(page.path))return false
-      if(supervisor.value)return supervisorPaths.includes(page.path)
+      if (!canSee(page.path)) return false
+      if (supervisor.value) return supervisorPaths.includes(page.path)
       if (page.path === '/operation-records')
         return me.value?.permissionCodes.includes('platform.audit.read') ?? false
       const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')
@@ -182,9 +201,12 @@ onMounted(() => {
               ><ChevronDown :size="14" />
             </summary>
             <div class="user-popover">
-              <span>{{ session?.user.loginName }}</span><RouterLink v-for="page in auxiliaryPages" :key="page.path" :to="page.path">{{page.title}}</RouterLink><button @click="signOut">
-                <LogOut :size="16" />退出登录
-              </button>
+              <span>{{ session?.user.loginName }}</span><RouterLink
+                v-for="page in auxiliaryPages"
+                :key="page.path"
+                :to="page.path"
+                >{{ page.title }}</RouterLink
+              ><button @click="signOut"><LogOut :size="16" />退出登录</button>
             </div>
           </details>
         </div>

@@ -46,6 +46,7 @@ test('a pending create can be queried and retried with its original payload and 
         permissionCodes: ['workorder.create', 'workorder.read', 'device.read'],
         roleCodes: ['OPS_SUPERVISOR'],
       })
+    if (path === '/api/v1/workorder-operations') return ok([])
     if (path === '/api/v1/workorders/validate') return ok({ valid: true })
     if (path === '/api/v1/devices/device-1')
       return ok({
@@ -104,12 +105,10 @@ test('a pending create can be queried and retried with its original payload and 
   await page.getByRole('button', { name: '维修设备 · 搜索设备' }).click()
   await page.getByRole('button', { name: /摄像机 · IPC-1/ }).click()
   await page.getByRole('combobox', { name: '主设备', exact: true }).selectOption('device-1')
-  await page.getByRole('button', { name: '填写维修要求' }).click()
-  await page.getByLabel('标题', { exact: true }).fill('核查摄像机')
-  await page.getByLabel('问题描述', { exact: true }).fill('视频数据中断，需人工检查')
-  await page.getByLabel('预期结果', { exact: true }).fill('恢复视频数据')
-  await page.getByRole('button', { name: '核对最终内容' }).click()
-  await page.getByRole('button', { name: '确认创建正式工单' }).click()
+  await page.getByLabel('维修任务', { exact: true }).fill('核查摄像机')
+  await page.getByLabel('故障现象与位置', { exact: true }).fill('视频数据中断，需人工检查')
+  await page.getByLabel('维修完成要求', { exact: true }).fill('恢复视频数据')
+  await page.getByRole('button', { name: '确认安排维修' }).click()
   await expect(page.getByLabel('待核对的工单操作')).toContainText('operation-1')
   await expect(page.getByRole('button', { name: '创建维修工单', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: '查询操作状态' }).click()

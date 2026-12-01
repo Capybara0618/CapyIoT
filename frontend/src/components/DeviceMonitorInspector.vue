@@ -128,7 +128,7 @@ watch(
           :to="'/alarms?issueKey=' + encodeURIComponent(incident.issueKey)"
           class="monitor-fault-link"
           ><span>{{ incident.title }}</span
-          ><span>{{issueStages[incident.stage]}}</span></RouterLink
+          ><span>{{ issueStages[incident.stage] }}</span></RouterLink
         ><RouterLink
           v-if="(faults.data.value?.total ?? 0) > 3"
           :to="'/alarms?deviceId=' + encodeURIComponent(deviceId)"
@@ -136,7 +136,11 @@ watch(
         >
       </section>
       <div class="monitor-inspector-actions">
-        <RouterLink v-if="allowed('agent.use').value" :to="{path:'/assistant',query:{deviceId}}">AI 辅助分析</RouterLink>
+        <RouterLink
+          v-if="allowed('agent.use').value"
+          :to="{ path: '/assistant', query: { deviceId } }"
+          >AI 辅助分析</RouterLink
+        >
         <button @click="$emit('manage', deviceId)">设备资料<ArrowUpRight :size="14" /></button
         ><RouterLink :to="'/devices/manage?id=' + encodeURIComponent(deviceId) + '&tab=history'"
           ><Clock3 :size="14" />状态历史</RouterLink

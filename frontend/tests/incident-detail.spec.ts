@@ -1,59 +1,283 @@
-import { expect,test,type Page } from '@playwright/test'
-async function fixture(page:Page,readonly=false){
- const deviceId='switch-1'
- const state={writes:[] as {path:string;body:Record<string,unknown>}[],requests:[] as string[],progressDown:false,hold:false,release:undefined as (()=>void)|undefined,blocked:false,
- issue:{issueKey:'incident:i-1',sourceType:'incident',sourceId:'i-1',title:'入口设备通信异常',priority:'P2',nativeStatus:'OPEN',stage:'TODO',version:1,openedAt:'2026-11-30T01:00:00Z',affectedCount:1,currentCondition:'ABNORMAL',conditionAvailability:'AVAILABLE',workOrdersAvailability:'AVAILABLE',workOrderProgress:{total:0,active:0,verifying:0,pending:0},nextAction:'ARRANGE_REPAIR',devices:[{deviceId,name:'入口交换机',assetCode:'SW-01',areaId:'a-1',areaPath:'园区入口 / 地面层 / 门岗',connectivityStatus:'ONLINE',healthStatus:'FAULT'}],handlingHistory:[],detail:{incidentId:'i-1',status:'OPEN',version:1,anomalyLinks:[{anomalyId:'a-1',deviceId}],evidenceReferences:Array.from({length:13},(_,i)=>({evidenceId:'e-'+i,anomalyId:'a-1',evidenceType:'OBSERVATION',occurredAt:'2026-11-30T01:00:00Z',receivedAt:'2026-11-30T01:00:01Z',summaryJson:{deviceId,anomalyType:'DEVICE_CONNECTION_LOST',token:'hidden-secret',note:'<img src=x onerror=alert(1)>'}})),workOrders:[]}}}
- const user={userId:'fixture',loginName:'supervisor',displayName:'主管',roleCodes:[readonly?'OPS_OPERATOR':'OPS_SUPERVISOR'],authorizationVersion:1,permissionCodes:['device.read','incident.read','anomaly.read','workorder.read','agent.use',...(readonly?[]:['incident.review','incident.close','incident.priority.change','workorder.create'])],scopeSummaries:[{grantId:'g',roleCode:'OPS_SUPERVISOR',scopeType:'PARK',parkId:'CAMPUS-A',rootAreaIds:[],assignmentRelation:null}]}
- await page.route('**/api/v1/**',async route=>{
-  const req=route.request(),url=new URL(req.url()),path=decodeURIComponent(url.pathname.replace('/api/v1',''))
-  const ok=(data:unknown)=>route.fulfill({json:{code:'OK',data}})
-  if(path==='/auth/login')return ok({accessToken:'fixture',expiresAt:new Date(Date.now()+3600000).toISOString(),user})
-  if(path==='/auth/me')return ok(user)
-  if(req.method()!=='GET'){
-   state.writes.push({path,body:req.postDataJSON()})
-   if(state.hold)await new Promise<void>(resolve=>state.release=resolve)
-   if(path.endsWith('/close')){state.blocked=true;return route.fulfill({status:409,json:{code:'VERSION_CONFLICT',message:'出现新观测，需重新核查'}})}
-   if(path.endsWith('/no-dispatch')){state.issue.stage='ENDED';state.issue.nativeStatus='NO_DISPATCH';state.issue.version++}
-   return ok({issueKey:state.issue.issueKey})
+import { expect, test, type Page } from '@playwright/test'
+async function fixture(page: Page, readonly = false) {
+  const deviceId = 'switch-1'
+  const state = {
+    writes: [] as { path: string; body: Record<string, unknown> }[],
+    requests: [] as string[],
+    progressDown: false,
+    hold: false,
+    release: undefined as (() => void) | undefined,
+    blocked: false,
+    issue: {
+      issueKey: 'incident:i-1',
+      sourceType: 'incident',
+      sourceId: 'i-1',
+      title: '入口设备通信异常',
+      priority: 'P2',
+      nativeStatus: 'OPEN',
+      stage: 'TODO',
+      version: 1,
+      openedAt: '2026-11-30T01:00:00Z',
+      affectedCount: 1,
+      currentCondition: 'ABNORMAL',
+      conditionAvailability: 'AVAILABLE',
+      workOrdersAvailability: 'AVAILABLE',
+      workOrderProgress: { total: 0, active: 0, verifying: 0, pending: 0 },
+      nextAction: 'ARRANGE_REPAIR',
+      devices: [
+        {
+          deviceId,
+          name: '入口交换机',
+          assetCode: 'SW-01',
+          areaId: 'a-1',
+          areaPath: '园区入口 / 地面层 / 门岗',
+          connectivityStatus: 'ONLINE',
+          healthStatus: 'FAULT',
+        },
+      ],
+      handlingHistory: [],
+      detail: {
+        incidentId: 'i-1',
+        status: 'OPEN',
+        version: 1,
+        anomalyLinks: [{ anomalyId: 'a-1', deviceId }],
+        evidenceReferences: Array.from({ length: 13 }, (_, i) => ({
+          evidenceId: 'e-' + i,
+          anomalyId: 'a-1',
+          evidenceType: 'OBSERVATION',
+          occurredAt: '2026-11-30T01:00:00Z',
+          receivedAt: '2026-11-30T01:00:01Z',
+          summaryJson: {
+            deviceId,
+            anomalyType: 'DEVICE_CONNECTION_LOST',
+            token: 'hidden-secret',
+            note: '<img src=x onerror=alert(1)>',
+          },
+        })),
+        workOrders: [],
+      },
+    },
   }
-  state.requests.push(path+url.search)
-  if(path==='/health')return ok({status:'UP'})
-  if(path==='/devices/summary')return ok({total:1,online:1,offline:0,unknown:0,stale:0,abnormal:1})
-  if(path==='/issues')return ok({items:url.searchParams.get('stage')==='WAITING_CONFIRM'?[]:[state.issue],total:1,page:1,size:20})
-  if(path.startsWith('/issues/'))return ok({...state.issue,workOrdersAvailability:state.progressDown?'UNAVAILABLE':'AVAILABLE'})
-  if(path.endsWith('/closure-check'))return ok({incidentId:'i-1',incidentVersion:1,checkedAt:new Date().toISOString(),eligible:!state.blocked,checks:[{code:'ANOMALIES',status:state.blocked?'BLOCKED':'PASS',reason:'核查异常状态',sourceCheckedAt:new Date().toISOString()}]})
-  if(path.startsWith('/devices/'))return ok({deviceId,name:'入口交换机',areaName:'门岗'})
-  if(path==='/workorders')return ok({items:[],total:0,page:1,size:20})
-  if(path==='/workorder-operations')return ok([])
-  if(path==='/agent/conversations')return ok({items:[],total:0,page:1,size:20})
-  return ok([])
- })
- await page.goto('/login');await page.getByLabel('账号',{exact:true}).fill('supervisor');await page.getByLabel('密码',{exact:true}).fill('fixture');await page.getByRole('button',{name:'进入工作台'}).click();await expect(page).toHaveURL(/dashboard$/)
- await page.goto('/alarms?priority=P2&page=3');await expect(page.locator('.issue-table tbody tr')).toHaveCount(1)
- return state
+  const user = {
+    userId: 'fixture',
+    loginName: 'supervisor',
+    displayName: '主管',
+    roleCodes: [readonly ? 'OPS_OPERATOR' : 'OPS_SUPERVISOR'],
+    authorizationVersion: 1,
+    permissionCodes: [
+      'device.read',
+      'incident.read',
+      'anomaly.read',
+      'workorder.read',
+      'agent.use',
+      ...(readonly
+        ? []
+        : ['incident.review', 'incident.close', 'incident.priority.change', 'workorder.create']),
+    ],
+    scopeSummaries: [
+      {
+        grantId: 'g',
+        roleCode: 'OPS_SUPERVISOR',
+        scopeType: 'PARK',
+        parkId: 'CAMPUS-A',
+        rootAreaIds: [],
+        assignmentRelation: null,
+      },
+    ],
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = decodeURIComponent(url.pathname.replace('/api/v1', ''))
+    const ok = (data: unknown) => route.fulfill({ json: { code: 'OK', data } })
+    if (path === '/auth/login')
+      return ok({
+        accessToken: 'fixture',
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+        user,
+      })
+    if (path === '/auth/me') return ok(user)
+    if (req.method() !== 'GET') {
+      state.writes.push({ path, body: req.postDataJSON() })
+      if (state.hold) await new Promise<void>((resolve) => (state.release = resolve))
+      if (path.endsWith('/close')) {
+        state.blocked = true
+        return route.fulfill({
+          status: 409,
+          json: { code: 'VERSION_CONFLICT', message: '出现新观测，需重新核查' },
+        })
+      }
+      if (path.endsWith('/no-dispatch')) {
+        state.issue.stage = 'ENDED'
+        state.issue.nativeStatus = 'NO_DISPATCH'
+        state.issue.version++
+      }
+      return ok({ issueKey: state.issue.issueKey })
+    }
+    state.requests.push(path + url.search)
+    if (path === '/health') return ok({ status: 'UP' })
+    if (path === '/devices/summary')
+      return ok({ total: 1, online: 1, offline: 0, unknown: 0, stale: 0, abnormal: 1 })
+    if (path === '/issues')
+      return ok({
+        items: url.searchParams.get('stage') === 'WAITING_CONFIRM' ? [] : [state.issue],
+        total: 1,
+        page: 1,
+        size: 20,
+      })
+    if (path.startsWith('/issues/'))
+      return ok({
+        ...state.issue,
+        workOrdersAvailability: state.progressDown ? 'UNAVAILABLE' : 'AVAILABLE',
+      })
+    if (path.endsWith('/closure-check'))
+      return ok({
+        incidentId: 'i-1',
+        incidentVersion: 1,
+        checkedAt: new Date().toISOString(),
+        eligible: !state.blocked,
+        checks: [
+          {
+            code: 'ANOMALIES',
+            status: state.blocked ? 'BLOCKED' : 'PASS',
+            reason: '核查异常状态',
+            sourceCheckedAt: new Date().toISOString(),
+          },
+        ],
+      })
+    if (path.startsWith('/devices/')) return ok({ deviceId, name: '入口交换机', areaName: '门岗' })
+    if (path === '/workorders') return ok({ items: [], total: 0, page: 1, size: 20 })
+    if (path === '/workorder-operations') return ok([])
+    if (path === '/agent/conversations') return ok({ items: [], total: 0, page: 1, size: 20 })
+    return ok([])
+  })
+  await page.goto('/login')
+  await page.getByLabel('账号', { exact: true }).fill('supervisor')
+  await page.getByLabel('密码', { exact: true }).fill('fixture')
+  await page.getByRole('button', { name: '进入工作台' }).click()
+  await expect(page).toHaveURL(/dashboard$/)
+  await page.goto('/alarms?priority=P2&page=3')
+  await expect(page.locator('.issue-table tbody tr')).toHaveCount(1)
+  return state
 }
-async function open(page:Page){await page.getByRole('button',{name:'查看并处理',exact:true}).click();const d=page.getByRole('dialog');await expect(d.getByText('入口交换机',{exact:true})).toBeVisible();return d}
-test('unified queue uses five supervisor entries and readable location, state and actions',async({page})=>{
- const state=await fixture(page);await expect(page.locator('.sidebar nav a')).toHaveText(['运维工作台','设备监控','异常处理','维修工单','AI 运维助手']);const d=await open(page);await expect(d).toContainText('园区入口 / 地面层 / 门岗');await expect(d).toContainText('异常持续');await expect(d.getByRole('link',{name:'安排维修',exact:true})).toBeVisible();expect(await d.innerText()).not.toContain('switch-1');await expect(d.locator('.incident-evidence-record')).toHaveCount(0);expect(state.writes).toEqual([])
+async function open(page: Page) {
+  await page.getByRole('button', { name: '查看并处理', exact: true }).click()
+  const d = page.getByRole('dialog')
+  await expect(d.getByRole('link', { name: '入口交换机', exact: true }).first()).toBeVisible()
+  return d
+}
+test('unified queue uses five supervisor entries and readable location, state and actions', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  await expect(page.locator('.sidebar nav a')).toHaveText([
+    '运维工作台',
+    '设备监控',
+    '异常处理',
+    '维修工单',
+    'AI 运维助手',
+  ])
+  const d = await open(page)
+  await expect(d).toContainText('园区入口 / 地面层 / 门岗')
+  await expect(d).toContainText('异常持续')
+  await expect(d.getByRole('link', { name: '安排维修', exact: true })).toBeVisible()
+  expect(await d.innerText()).not.toContain('switch-1')
+  await expect(d.locator('.incident-evidence-record:visible')).toHaveCount(0)
+  expect(state.writes).toEqual([])
 })
-test('backdrop and Escape close a clean drawer and preserve filters and focus',async({page})=>{
- await fixture(page);const trigger=page.getByRole('button',{name:'查看并处理',exact:true});await open(page);await page.mouse.click(20,300);await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page).toHaveURL(/priority=P2.*page=3/);await expect(trigger).toBeFocused();await open(page);await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0)
+test('backdrop and Escape close a clean drawer and preserve filters and focus', async ({
+  page,
+}) => {
+  await fixture(page)
+  const trigger = page.getByRole('button', { name: '查看并处理', exact: true })
+  await open(page)
+  await page.mouse.click(20, 300)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/priority=P2.*page=3/)
+  await expect(trigger).toBeFocused()
+  await open(page)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
-test('dirty disposition survives mask and Escape, pending submit cannot be dismissed',async({page})=>{
- const state=await fixture(page);const d=await open(page);await d.getByRole('button',{name:'无需派修',exact:true}).click();await d.getByLabel('处理说明',{exact:true}).fill('现场核查本次无需维修');await page.mouse.click(20,300);await expect(d.getByRole('alert')).toContainText('还有未保存');await d.getByRole('button',{name:'继续编辑'}).click();await page.keyboard.press('Escape');await d.getByRole('button',{name:'继续编辑'}).click();await d.getByRole('checkbox').check();state.hold=true;await d.getByRole('button',{name:'确认提交',exact:true}).click();await expect.poll(()=>typeof state.release).toBe('function');await expect(d.getByRole('button',{name:'关闭详情'})).toBeDisabled();await page.mouse.click(20,300);await expect(d).toBeVisible();state.release!();await expect(d.getByRole('button',{name:'重新处理',exact:true})).toBeVisible();expect(state.writes[0]!.body).toMatchObject({expectedVersion:1,acknowledgeActive:true});expect(state.issue.currentCondition).toBe('ABNORMAL')
+test('dirty disposition survives mask and Escape, pending submit cannot be dismissed', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  const d = await open(page)
+  await d.getByRole('button', { name: '无需派修', exact: true }).click()
+  await d.getByLabel('处理说明', { exact: true }).fill('现场核查本次无需维修')
+  await page.mouse.click(20, 300)
+  await expect(d.getByRole('alert')).toContainText('还有未保存')
+  await d.getByRole('button', { name: '继续编辑' }).click()
+  await page.keyboard.press('Escape')
+  await d.getByRole('button', { name: '继续编辑' }).click()
+  await d.getByRole('checkbox').check()
+  state.hold = true
+  await d.getByRole('button', { name: '确认提交', exact: true }).click()
+  await expect.poll(() => typeof state.release).toBe('function')
+  await expect(d.getByRole('button', { name: '关闭详情' })).toBeDisabled()
+  await page.mouse.click(20, 300)
+  await expect(d).toBeVisible()
+  state.release!()
+  await expect(d.getByRole('button', { name: '重新处理', exact: true })).toBeVisible()
+  expect(state.writes[0]!.body).toMatchObject({ expectedVersion: 1, acknowledgeActive: true })
+  expect(state.issue.currentCondition).toBe('ABNORMAL')
 })
-test('evidence is grouped, paged, escaped and secrets are redacted',async({page})=>{
- await fixture(page);const d=await open(page);await d.getByText('观测证据 · 13',{exact:true}).click();const group=d.locator('.incident-evidence-group');await expect(group).toHaveCount(1);await group.locator(':scope > summary').click();await expect(group.locator('.incident-evidence-record:visible')).toHaveCount(5);await group.getByRole('button',{name:'再显示 5 条记录'}).click();await group.getByRole('button',{name:'再显示 5 条记录'}).click();await expect(group.locator('.incident-evidence-record:visible')).toHaveCount(13);await group.locator('.incident-evidence-record').first().getByText('原始证据与定位信息',{exact:true}).click();await expect(group.locator('pre').first()).not.toContainText('hidden-secret');await expect(group.locator('pre').first()).toContainText('<img src=x onerror=alert(1)>');await expect(d.locator('img')).toHaveCount(0)
+test('evidence is grouped, paged, escaped and secrets are redacted', async ({ page }) => {
+  await fixture(page)
+  const d = await open(page)
+  await d.getByText('观测证据 · 13', { exact: true }).click()
+  const group = d.locator('.incident-evidence-group')
+  await expect(group).toHaveCount(1)
+  await group.locator(':scope > summary').click()
+  await expect(group.locator('.incident-evidence-record:visible')).toHaveCount(5)
+  await group.getByRole('button', { name: '再显示 5 条记录' }).click()
+  await group.getByRole('button', { name: '再显示 5 条记录' }).click()
+  await expect(group.locator('.incident-evidence-record:visible')).toHaveCount(13)
+  await group
+    .locator('.incident-evidence-record')
+    .first()
+    .getByText('原始证据与定位信息', { exact: true })
+    .click()
+  await expect(group.locator('pre').first()).not.toContainText('hidden-secret')
+  await expect(group.locator('pre').first()).toContainText('<img src=x onerror=alert(1)>')
+  await expect(d.locator('img')).toHaveCount(0)
 })
-test('unavailable repair authority is not empty progress and blocks disposition actions',async({page})=>{
- const state=await fixture(page);state.progressDown=true;const d=await open(page);await expect(d).toContainText('维修进度暂时无法核实');await expect(d.getByRole('button',{name:'无需派修',exact:true})).toHaveCount(0);await expect(d.getByRole('link',{name:'安排维修',exact:true})).toHaveCount(0)
+test('unavailable repair authority is not empty progress and blocks disposition actions', async ({
+  page,
+}) => {
+  const state = await fixture(page)
+  state.progressDown = true
+  const d = await open(page)
+  await expect(d).toContainText('维修进度暂时无法核实')
+  await expect(d.getByRole('button', { name: '无需派修', exact: true })).toHaveCount(0)
+  await expect(d.getByRole('link', { name: '安排维修', exact: true })).toHaveCount(0)
 })
-test('closure keeps human inputs on a new blocking observation',async({page})=>{
- const state=await fixture(page);const d=await open(page);await d.getByRole('button',{name:'确认处理结果',exact:true}).click();await d.getByLabel('确认依据',{exact:true}).fill('现场已核查');const b=d.getByRole('button',{name:'确认结束处理',exact:true});await b.click();await expect(d.getByRole('alert')).toContainText('出现新观测');await expect(d.getByLabel('确认依据',{exact:true})).toHaveValue('现场已核查');await expect(b).toBeDisabled();expect(state.writes).toHaveLength(1)
+test('closure keeps human inputs on a new blocking observation', async ({ page }) => {
+  const state = await fixture(page)
+  const d = await open(page)
+  await d.getByRole('button', { name: '确认处理结果', exact: true }).click()
+  await d.getByLabel('确认依据', { exact: true }).fill('现场已核查')
+  const b = d.getByRole('button', { name: '确认结束处理', exact: true })
+  await b.click()
+  await expect(d.getByRole('alert')).toContainText('出现新观测')
+  await expect(d.getByLabel('确认依据', { exact: true })).toHaveValue('现场已核查')
+  await expect(b).toBeDisabled()
+  expect(state.writes).toHaveLength(1)
 })
-test('read-only role has evidence and progress without write actions',async({page})=>{
- const state=await fixture(page,true);const d=await open(page);await expect(d.getByRole('button',{name:'无需派修',exact:true})).toHaveCount(0);await expect(d.getByRole('link',{name:'安排维修',exact:true})).toHaveCount(0);await expect(d.getByText('更多操作',{exact:true})).toHaveCount(0);expect(state.writes).toEqual([])
+test('read-only role has evidence and progress without write actions', async ({ page }) => {
+  const state = await fixture(page, true)
+  const d = await open(page)
+  await expect(d.getByRole('button', { name: '无需派修', exact: true })).toHaveCount(0)
+  await expect(d.getByRole('link', { name: '安排维修', exact: true })).toHaveCount(0)
+  await expect(d.getByText('更多操作', { exact: true })).toHaveCount(0)
+  expect(state.writes).toEqual([])
 })
-test('AI context is verified without starting a model run on navigation',async({page})=>{
- const state=await fixture(page);const d=await open(page);await d.getByRole('link',{name:'AI 辅助分析'}).click();await expect(page).toHaveURL(/assistant\?issueKey=/);await expect(page.getByText('当前异常：入口设备通信异常')).toBeVisible();expect(state.writes).toEqual([])
+test('AI context is verified without starting a model run on navigation', async ({ page }) => {
+  const state = await fixture(page)
+  const d = await open(page)
+  await d.getByRole('link', { name: 'AI 辅助分析' }).click()
+  await expect(page).toHaveURL(/assistant\?issueKey=/)
+  await expect(page.getByText('当前异常：入口设备通信异常')).toBeVisible()
+  expect(state.writes).toEqual([])
 })

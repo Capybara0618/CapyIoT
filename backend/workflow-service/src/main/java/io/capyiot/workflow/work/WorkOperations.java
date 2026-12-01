@@ -150,7 +150,20 @@ final class WorkOperations {
                 "INSERT INTO work_order_operation_device(operation_id,device_id) VALUES(?,?)",
                 id,
                 device);
-          try{store.db.update("UPDATE work_order_operation SET command_path=?,command_json=? WHERE operation_id=?",command instanceof WorkOrderModels.FromIssue?"/workorder-requests/from-issue":type.equals("WorkOrderCreated")?"/workorders":"/workorders/"+target+"/reopen",json.writeValueAsString(command),id);}catch(com.fasterxml.jackson.core.JsonProcessingException invalid){throw new IllegalStateException("Invalid command",invalid);}
+          try {
+            store.db.update(
+                "UPDATE work_order_operation SET command_path=?,command_json=? WHERE"
+                    + " operation_id=?",
+                command instanceof WorkOrderModels.FromIssue
+                    ? "/workorder-requests/from-issue"
+                    : type.equals("WorkOrderCreated")
+                        ? "/workorders"
+                        : "/workorders/" + target + "/reopen",
+                json.writeValueAsString(command),
+                id);
+          } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new IllegalStateException("Invalid command", invalid);
+          }
           var prepared = row(id);
           operationEvent(prepared, "WorkOrderOperationPrepared", "INTENT_PERSISTED");
           return intent(prepared);
@@ -237,10 +250,21 @@ final class WorkOperations {
         });
   }
 
-  Intent bindIssue(Intent i,String incident){
-    return store.tx.execute(s->{var current=lock(i);if(Set.of("COMMITTED","ABORTED").contains(current.get("state")))throw ApiProblem.conflict("原操作已终结，请查询结果");
-      if(current.get("incident_id")!=null&&!incident.equals(current.get("incident_id")))throw ApiProblem.conflict("来源绑定冲突");
-      store.db.update("UPDATE work_order_operation SET incident_id=?,updated_at=CURRENT_TIMESTAMP(3) WHERE operation_id=?",incident,i.id());return intent(row(i.id()));});
+  Intent bindIssue(Intent i, String incident) {
+    return store.tx.execute(
+        s -> {
+          var current = lock(i);
+          if (Set.of("COMMITTED", "ABORTED").contains(current.get("state")))
+            throw ApiProblem.conflict("原操作已终结，请查询结果");
+          if (current.get("incident_id") != null && !incident.equals(current.get("incident_id")))
+            throw ApiProblem.conflict("来源绑定冲突");
+          store.db.update(
+              "UPDATE work_order_operation SET incident_id=?,updated_at=CURRENT_TIMESTAMP(3) WHERE"
+                  + " operation_id=?",
+              incident,
+              i.id());
+          return intent(row(i.id()));
+        });
   }
 
   JsonNode execute(Intent i, AuthorizationContext actor, Object command, Supplier<?> mutation) {

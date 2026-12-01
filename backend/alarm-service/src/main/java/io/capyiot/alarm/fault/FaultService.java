@@ -137,15 +137,53 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return result;
   }
 
-  public Map<String,Object> anomalies(AuthorizationContext actor,String deviceId,String type,String severity,String status,Instant from,Instant to,int page,int size){
-    return anomalies(actor,deviceId,type,severity,status,from,to,page,size,null);
+  public Map<String, Object> anomalies(
+      AuthorizationContext actor,
+      String deviceId,
+      String type,
+      String severity,
+      String status,
+      Instant from,
+      Instant to,
+      int page,
+      int size) {
+    return anomalies(actor, deviceId, type, severity, status, from, to, page, size, null);
   }
-  public Map<String,Object> anomalies(AuthorizationContext actor,String deviceId,String type,String severity,String status,Instant from,Instant to,int page,int size,String park){
-    ReadPage.park(actor,"anomaly.read",park);
-    Set<String> visible=devices.visibleDeviceIds(actor,"anomaly.read");
-    var q=new ReadPage().eq("device_id","device",deviceId).eq("anomaly_type","type",type).eq("severity","severity",severity).eq("status","status",status).eq("park_id","park",park).range("last_observed_at",from,to);
-    if(visible.isEmpty())q.where.append(" AND 1=0");else {q.where.append(" AND device_id IN (:visible)");q.params.addValue("visible",visible);}
-    return q.fetch(store.db,"anomaly","*","last_observed_at DESC,anomaly_id",page,size,this::anomalySummary);
+
+  public Map<String, Object> anomalies(
+      AuthorizationContext actor,
+      String deviceId,
+      String type,
+      String severity,
+      String status,
+      Instant from,
+      Instant to,
+      int page,
+      int size,
+      String park) {
+    ReadPage.park(actor, "anomaly.read", park);
+    Set<String> visible = devices.visibleDeviceIds(actor, "anomaly.read");
+    var q =
+        new ReadPage()
+            .eq("device_id", "device", deviceId)
+            .eq("anomaly_type", "type", type)
+            .eq("severity", "severity", severity)
+            .eq("status", "status", status)
+            .eq("park_id", "park", park)
+            .range("last_observed_at", from, to);
+    if (visible.isEmpty()) q.where.append(" AND 1=0");
+    else {
+      q.where.append(" AND device_id IN (:visible)");
+      q.params.addValue("visible", visible);
+    }
+    return q.fetch(
+        store.db,
+        "anomaly",
+        "*",
+        "last_observed_at DESC,anomaly_id",
+        page,
+        size,
+        this::anomalySummary);
   }
 
   public Map<String, Object> anomalyDetail(AuthorizationContext actor, String id) {
@@ -208,23 +246,79 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return result;
   }
 
-  public Map<String,Object> incidents(AuthorizationContext actor,String status,String priority,String deviceId,String areaId,Instant from,Instant to,int page,int size){
-    return incidents(actor,status,priority,deviceId,areaId,from,to,page,size,null);
+  public Map<String, Object> incidents(
+      AuthorizationContext actor,
+      String status,
+      String priority,
+      String deviceId,
+      String areaId,
+      Instant from,
+      Instant to,
+      int page,
+      int size) {
+    return incidents(actor, status, priority, deviceId, areaId, from, to, page, size, null);
   }
-  public Map<String,Object> incidents(AuthorizationContext actor,String status,String priority,String deviceId,String areaId,Instant from,Instant to,int page,int size,String park){
-    ReadPage.park(actor,"incident.read",park);
-    Set<String> visible=devices.visibleDeviceIds(actor,"incident.read");
-    var q=new ReadPage().eq("i.status","status",status).eq("i.priority","priority",priority).eq("i.park_id","park",park).range("i.opened_at",from,to);
-    String links=" FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE l.incident_id=i.incident_id";
+
+  public Map<String, Object> incidents(
+      AuthorizationContext actor,
+      String status,
+      String priority,
+      String deviceId,
+      String areaId,
+      Instant from,
+      Instant to,
+      int page,
+      int size,
+      String park) {
+    ReadPage.park(actor, "incident.read", park);
+    Set<String> visible = devices.visibleDeviceIds(actor, "incident.read");
+    var q =
+        new ReadPage()
+            .eq("i.status", "status", status)
+            .eq("i.priority", "priority", priority)
+            .eq("i.park_id", "park", park)
+            .range("i.opened_at", from, to);
+    String links =
+        " FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE"
+            + " l.incident_id=i.incident_id";
     q.where.append(" AND EXISTS(SELECT 1").append(links).append(")");
-    if(visible.isEmpty())q.where.append(" AND 1=0");else {q.where.append(" AND NOT EXISTS(SELECT 1").append(links).append(" AND (a.device_id IS NULL OR a.device_id NOT IN (:visible)))");q.params.addValue("visible",visible);}
-    if(deviceId!=null){q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id=:device)");q.params.addValue("device",deviceId);}
-    if(areaId!=null){
-      Set<String> areaDevices=new HashSet<>();var ids=new ArrayList<>(visible);
-      for(int start=0;start<ids.size();start+=100)for(var ref:devices.requireVisibleDevices(actor,"incident.read",ids.subList(start,Math.min(start+100,ids.size()))))if(areaId.equals(ref.areaId()))areaDevices.add(ref.deviceId());
-      if(areaDevices.isEmpty())q.where.append(" AND 1=0");else{q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id IN (:areaDevices))");q.params.addValue("areaDevices",areaDevices);}
+    if (visible.isEmpty()) q.where.append(" AND 1=0");
+    else {
+      q.where
+          .append(" AND NOT EXISTS(SELECT 1")
+          .append(links)
+          .append(" AND (a.device_id IS NULL OR a.device_id NOT IN (:visible)))");
+      q.params.addValue("visible", visible);
     }
-    return q.fetch(store.db,"incident i","i.*","i.opened_at DESC,i.incident_id",page,size,this::incidentSummary);
+    if (deviceId != null) {
+      q.where.append(" AND EXISTS(SELECT 1").append(links).append(" AND a.device_id=:device)");
+      q.params.addValue("device", deviceId);
+    }
+    if (areaId != null) {
+      Set<String> areaDevices = new HashSet<>();
+      var ids = new ArrayList<>(visible);
+      for (int start = 0; start < ids.size(); start += 100)
+        for (var ref :
+            devices.requireVisibleDevices(
+                actor, "incident.read", ids.subList(start, Math.min(start + 100, ids.size()))))
+          if (areaId.equals(ref.areaId())) areaDevices.add(ref.deviceId());
+      if (areaDevices.isEmpty()) q.where.append(" AND 1=0");
+      else {
+        q.where
+            .append(" AND EXISTS(SELECT 1")
+            .append(links)
+            .append(" AND a.device_id IN (:areaDevices))");
+        q.params.addValue("areaDevices", areaDevices);
+      }
+    }
+    return q.fetch(
+        store.db,
+        "incident i",
+        "i.*",
+        "i.opened_at DESC,i.incident_id",
+        page,
+        size,
+        this::incidentSummary);
   }
 
   private Map<String, Object> incidentSummary(Map<String, Object> raw) {
@@ -480,8 +574,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return gate.close(actor, key, id, c);
   }
 
-  public Map<String,Object> closureCheck(AuthorizationContext actor,String id) {
-    return gate.closureCheck(actor,id);
+  public Map<String, Object> closureCheck(AuthorizationContext actor, String id) {
+    return gate.closureCheck(actor, id);
   }
 
   public void workOrderEvent(JsonNode event) {
@@ -602,82 +696,276 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     return rows.getFirst();
   }
 
-  private record SourceIssue(String kind,String id,String park,Map<String,Object> row,Set<String> deviceIds) {}
-  private SourceIssue sourceIssue(AuthorizationContext actor,String key,String permission){
-    var parts=key.split(":",2);if(parts.length!=2||!Set.of("anomaly","incident").contains(parts[0]))throw ApiProblem.invalid("异常来源无效");
-    var row=parts[0].equals("anomaly")?anomaly(parts[1]):incident(parts[1]);
-    var ids=parts[0].equals("anomaly")?Set.of(row.get("device_id").toString()):incidentDevices(parts[1]);
-    devices.requireVisibleDevices(actor,permission,ids);return new SourceIssue(parts[0],parts[1],row.get("park_id").toString(),row,ids);
+  private record SourceIssue(
+      String kind, String id, String park, Map<String, Object> row, Set<String> deviceIds) {}
+
+  private SourceIssue sourceIssue(AuthorizationContext actor, String key, String permission) {
+    var parts = key.split(":", 2);
+    if (parts.length != 2 || !Set.of("anomaly", "incident").contains(parts[0]))
+      throw ApiProblem.invalid("异常来源无效");
+    var row = parts[0].equals("anomaly") ? anomaly(parts[1]) : incident(parts[1]);
+    var ids =
+        parts[0].equals("anomaly")
+            ? Set.of(row.get("device_id").toString())
+            : incidentDevices(parts[1]);
+    devices.requireVisibleDevices(actor, permission, ids);
+    return new SourceIssue(parts[0], parts[1], row.get("park_id").toString(), row, ids);
   }
-  private String confirmedSource(SourceIssue source,long expected,String reason,AuthorizationContext actor){
-    if(source.kind().equals("anomaly")){
-      var current=anomaly(source.id());Views.version(current,expected);
-      if(!Set.of("ACTIVE","RECOVERED").contains(current.get("status")))throw ApiProblem.conflict("设备异常状态已变更，请重新确认");
-      if(Boolean.TRUE.equals(store.db.queryForObject("SELECT COUNT(*)>0 FROM incident_anomaly_link WHERE anomaly_id=? AND unlinked_at IS NULL",Boolean.class,source.id())))throw ApiProblem.conflict("该异常已有处理记录，请打开原记录");
-      String id=createIncident(source.park(),IssueQueries.phenomenon(current.get("anomaly_type").toString()),current.get("severity").equals("FAULT")?"P1":"P2",reason,List.of(current),null,actor.userId(),null,actor);
-      store.db.update("UPDATE incident SET status='OPEN',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP(3),version=version+1 WHERE incident_id=?",actor.userId(),id);return id;
+
+  private String confirmedSource(
+      SourceIssue source, long expected, String reason, AuthorizationContext actor) {
+    if (source.kind().equals("anomaly")) {
+      var current = anomaly(source.id());
+      Views.version(current, expected);
+      if (!Set.of("ACTIVE", "RECOVERED").contains(current.get("status")))
+        throw ApiProblem.conflict("设备异常状态已变更，请重新确认");
+      if (Boolean.TRUE.equals(
+          store.db.queryForObject(
+              "SELECT COUNT(*)>0 FROM incident_anomaly_link WHERE anomaly_id=? AND unlinked_at IS"
+                  + " NULL",
+              Boolean.class,
+              source.id()))) throw ApiProblem.conflict("该异常已有处理记录，请打开原记录");
+      String id =
+          createIncident(
+              source.park(),
+              IssueQueries.phenomenon(current.get("anomaly_type").toString()),
+              current.get("severity").equals("FAULT") ? "P1" : "P2",
+              reason,
+              List.of(current),
+              null,
+              actor.userId(),
+              null,
+              actor);
+      store.db.update(
+          "UPDATE incident SET"
+              + " status='OPEN',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP(3),version=version+1"
+              + " WHERE incident_id=?",
+          actor.userId(),
+          id);
+      return id;
     }
-    var current=lockIncident(source.id());Views.version(current,expected);nonterminal(current);
-    if("PENDING_REVIEW".equals(current.get("status"))){
-      store.db.update("UPDATE incident SET status='OPEN',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP(3),version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE incident_id=?",actor.userId(),source.id());
-      events.append("IncidentReviewed",source.id(),source.park(),actor,Map.of("status","OPEN","reason",reason));
+    var current = lockIncident(source.id());
+    Views.version(current, expected);
+    nonterminal(current);
+    var currentGate =
+        store.db.queryForMap(
+            "SELECT gate_status FROM incident_work_order_gate WHERE incident_id=? FOR UPDATE",
+            source.id());
+    if (!"OPEN".equals(currentGate.get("gate_status")))
+      throw ApiProblem.conflict("处理结果正在确认，请刷新后重新操作");
+    if ("PENDING_REVIEW".equals(current.get("status"))) {
+      store.db.update(
+          "UPDATE incident SET"
+              + " status='OPEN',confirmed_by=?,confirmed_at=CURRENT_TIMESTAMP(3),version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
+              + " WHERE incident_id=?",
+          actor.userId(),
+          source.id());
+      events.append(
+          "IncidentReviewed",
+          source.id(),
+          source.park(),
+          actor,
+          Map.of("status", "OPEN", "reason", reason));
     }
     return source.id();
   }
 
-  io.capyiot.contract.internal.FaultApi.IncidentRef prepareIssue(AuthorizationContext actor,io.capyiot.contract.internal.FaultApi.PrepareIssue c){
-    if(actor.sessionId().startsWith("delegation:"))throw ApiProblem.forbidden();
-    actor.require("incident.review");var source=sourceIssue(actor,c.issueKey(),"workorder.create");
-    devices.requireVisibleDevices(actor,"incident.review",source.deviceIds());
-    if(!source.deviceIds().containsAll(c.deviceIds()))throw ApiProblem.invalid("维修设备必须来自本次异常");
-    var operation=authority.operation(c.operationId());
-    if(operation.binding()==null||!operation.binding().actorUserId().equals(actor.userId())||operation.binding().operation()!=io.capyiot.contract.internal.WorkOrderApi.Operation.CREATE||!Set.of(io.capyiot.contract.internal.WorkOrderApi.OperationState.PREPARED,io.capyiot.contract.internal.WorkOrderApi.OperationState.RESERVED,io.capyiot.contract.internal.WorkOrderApi.OperationState.RECONCILIATION_REQUIRED).contains(operation.state()))throw ApiProblem.conflict("原工单操作不可继续");
-    var result=write(actor,"issue-prepare:"+c.operationId(),source.park(),"IssueWorkOrderPrepared",c,()->{
-      String id=confirmedSource(source,c.expectedVersion(),c.reason(),actor);
-      store.db.update("INSERT INTO issue_work_order_preparation(operation_id,incident_id,issue_key,source_version,actor_user_id) VALUES(?,?,?,?,?)",c.operationId(),id,c.issueKey(),c.expectedVersion(),actor.userId());
-      store.db.update("UPDATE incident_work_order_gate SET version=version+1 WHERE incident_id=?",id);
-      var row=incident(id);return Map.of("incidentId",id,"parkId",source.park(),"status",row.get("status"),"priority",row.get("priority"),"version",Views.version(row));
-    });
-    return new io.capyiot.contract.internal.FaultApi.IncidentRef(result.path("incidentId").asText(),result.path("parkId").asText(),result.path("status").asText(),result.path("priority").asText(),result.path("version").asLong());
+  io.capyiot.contract.internal.FaultApi.IncidentRef prepareIssue(
+      AuthorizationContext actor, io.capyiot.contract.internal.FaultApi.PrepareIssue c) {
+    if (actor.sessionId().startsWith("delegation:")) throw ApiProblem.forbidden();
+    actor.require("incident.review");
+    var source = sourceIssue(actor, c.issueKey(), "workorder.create");
+    devices.requireVisibleDevices(actor, "incident.review", source.deviceIds());
+    if (!source.deviceIds().containsAll(c.deviceIds())) throw ApiProblem.invalid("维修设备必须来自本次异常");
+    var prior =
+        commands.replay(
+            source.park(),
+            "issue-prepare:" + c.operationId(),
+            actor.userId(),
+            "IssueWorkOrderPrepared",
+            c);
+    if (prior.isPresent()) {
+      var r = prior.get();
+      return new io.capyiot.contract.internal.FaultApi.IncidentRef(
+          r.path("incidentId").asText(),
+          r.path("parkId").asText(),
+          r.path("status").asText(),
+          r.path("priority").asText(),
+          r.path("version").asLong());
+    }
+    var operation = authority.operation(c.operationId());
+    if (operation.binding() == null
+        || !operation.binding().actorUserId().equals(actor.userId())
+        || operation.binding().operation()
+            != io.capyiot.contract.internal.WorkOrderApi.Operation.CREATE
+        || !Set.of(
+                io.capyiot.contract.internal.WorkOrderApi.OperationState.PREPARED,
+                io.capyiot.contract.internal.WorkOrderApi.OperationState.RESERVED,
+                io.capyiot.contract.internal.WorkOrderApi.OperationState.RECONCILIATION_REQUIRED)
+            .contains(operation.state())) throw ApiProblem.conflict("原工单操作不可继续");
+    var result =
+        write(
+            actor,
+            "issue-prepare:" + c.operationId(),
+            source.park(),
+            "IssueWorkOrderPrepared",
+            c,
+            () -> {
+              String id = confirmedSource(source, c.expectedVersion(), c.reason(), actor);
+              store.db.update(
+                  "INSERT INTO"
+                      + " issue_work_order_preparation(operation_id,incident_id,issue_key,source_version,actor_user_id)"
+                      + " VALUES(?,?,?,?,?)",
+                  c.operationId(),
+                  id,
+                  c.issueKey(),
+                  c.expectedVersion(),
+                  actor.userId());
+              store.db.update(
+                  "UPDATE incident_work_order_gate SET version=version+1 WHERE incident_id=?", id);
+              var row = incident(id);
+              return Map.of(
+                  "incidentId",
+                  id,
+                  "parkId",
+                  source.park(),
+                  "status",
+                  row.get("status"),
+                  "priority",
+                  row.get("priority"),
+                  "version",
+                  Views.version(row));
+            });
+    return new io.capyiot.contract.internal.FaultApi.IncidentRef(
+        result.path("incidentId").asText(),
+        result.path("parkId").asText(),
+        result.path("status").asText(),
+        result.path("priority").asText(),
+        result.path("version").asLong());
   }
 
-  public JsonNode noDispatch(AuthorizationContext actor,String key,String issue,Reason c,boolean acknowledgeActive){
-    var source=sourceIssue(actor,issue,"incident.review");var body=Map.of("issueKey",issue,"body",c,"acknowledgeActive",acknowledgeActive);
-    var replay=commands.replay(source.park(),key,actor.userId(),"IssueNoDispatch",body);if(replay.isPresent())return replay.get();
-    long gateVersion=-1;
-    if(source.kind().equals("incident")){
-      gateVersion=store.db.queryForObject("SELECT version FROM incident_work_order_gate WHERE incident_id=?",Long.class,source.id());
-      var state=authority.state(source.id());if(!state.complete()||!state.orders().isEmpty()||!state.pendingOperationIds().isEmpty())throw ApiProblem.conflict("已有维修工单或待核查操作，请先在维修工单中处理");
-      for(var operation:store.db.queryForList("SELECT operation_id FROM issue_work_order_preparation WHERE incident_id=?",String.class,source.id()))if(authority.operation(operation).state()!=io.capyiot.contract.internal.WorkOrderApi.OperationState.ABORTED)throw ApiProblem.conflict("派修操作尚未结束，请查询原操作结果");
+  public JsonNode noDispatch(
+      AuthorizationContext actor, String key, String issue, Reason c, boolean acknowledgeActive) {
+    var source = sourceIssue(actor, issue, "incident.review");
+    var body = Map.of("issueKey", issue, "body", c, "acknowledgeActive", acknowledgeActive);
+    var replay = commands.replay(source.park(), key, actor.userId(), "IssueNoDispatch", body);
+    if (replay.isPresent()) return replay.get();
+    long gateVersion = -1;
+    if (source.kind().equals("incident")) {
+      gateVersion =
+          store.db.queryForObject(
+              "SELECT version FROM incident_work_order_gate WHERE incident_id=?",
+              Long.class,
+              source.id());
+      var state = authority.state(source.id());
+      if (!state.complete() || !state.orders().isEmpty() || !state.pendingOperationIds().isEmpty())
+        throw ApiProblem.conflict("已有维修工单或待核查操作，请先在维修工单中处理");
+      for (var operation :
+          store.db.queryForList(
+              "SELECT operation_id FROM issue_work_order_preparation WHERE incident_id=?",
+              String.class,
+              source.id()))
+        if (authority.operation(operation).state()
+            != io.capyiot.contract.internal.WorkOrderApi.OperationState.ABORTED)
+          throw ApiProblem.conflict("派修操作尚未结束，请查询原操作结果");
     }
-    final long checkedGate=gateVersion;
-    return write(actor,key,source.park(),"IssueNoDispatch",body,()->{
-      if(source.kind().equals("incident")){
-        var gate=store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=? FOR UPDATE",source.id());
-        if(((Number)gate.get("version")).longValue()!=checkedGate||!"OPEN".equals(gate.get("gate_status")))throw ApiProblem.conflict("派修进度已变更，请刷新后重新决定");
-        if(Boolean.TRUE.equals(store.db.queryForObject("SELECT COUNT(*)>0 FROM incident_work_order_reservation WHERE incident_id=? AND status<>'RELEASED'",Boolean.class,source.id())))throw ApiProblem.conflict("已有维修预约，不能无需派修结束");
-      }
-      String id=confirmedSource(source,c.expectedVersion(),c.reason(),actor);
-      boolean active=Boolean.TRUE.equals(store.db.queryForObject("SELECT COUNT(*)>0 FROM anomaly a JOIN incident_anomaly_link l ON l.anomaly_id=a.anomaly_id WHERE l.incident_id=? AND l.unlinked_at IS NULL AND a.status='ACTIVE'",Boolean.class,id));
-      if(active&&!acknowledgeActive)throw ApiProblem.invalid("设备异常仍在持续，请明确确认本次无需派修");
-      store.db.update("UPDATE incident SET status='NO_DISPATCH',no_dispatch_reason=?,no_dispatch_by=?,no_dispatch_at=CURRENT_TIMESTAMP(3),closed_at=CURRENT_TIMESTAMP(3),closed_by=?,resolved_disposition='NO_DISPATCH',version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE incident_id=?",c.reason(),actor.userId(),actor.userId(),id);
-      store.db.update("UPDATE incident_work_order_gate SET gate_status='CLOSED',terminal_reason=?,version=version+1 WHERE incident_id=?",c.reason(),id);
-      events.append("IssueNoDispatch",id,source.park(),actor,Map.of("reason",c.reason(),"activeAnomalyAcknowledged",active));
-      return Map.of("issueKey","incident:"+id,"incidentId",id,"status","NO_DISPATCH","version",Views.version(incident(id)));
-    });
+    final long checkedGate = gateVersion;
+    return write(
+        actor,
+        key,
+        source.park(),
+        "IssueNoDispatch",
+        body,
+        () -> {
+          if (source.kind().equals("incident")) {
+            var gate =
+                store.db.queryForMap(
+                    "SELECT * FROM incident_work_order_gate WHERE incident_id=? FOR UPDATE",
+                    source.id());
+            if (((Number) gate.get("version")).longValue() != checkedGate
+                || !"OPEN".equals(gate.get("gate_status")))
+              throw ApiProblem.conflict("派修进度已变更，请刷新后重新决定");
+            if (Boolean.TRUE.equals(
+                store.db.queryForObject(
+                    "SELECT COUNT(*)>0 FROM incident_work_order_reservation WHERE incident_id=? AND"
+                        + " status<>'RELEASED'",
+                    Boolean.class,
+                    source.id()))) throw ApiProblem.conflict("已有维修预约，不能无需派修结束");
+          }
+          String id = confirmedSource(source, c.expectedVersion(), c.reason(), actor);
+          boolean active =
+              Boolean.TRUE.equals(
+                  store.db.queryForObject(
+                      "SELECT COUNT(*)>0 FROM anomaly a JOIN incident_anomaly_link l ON"
+                          + " l.anomaly_id=a.anomaly_id WHERE l.incident_id=? AND l.unlinked_at IS"
+                          + " NULL AND a.status='ACTIVE'",
+                      Boolean.class,
+                      id));
+          if (active && !acknowledgeActive) throw ApiProblem.invalid("设备异常仍在持续，请明确确认本次无需派修");
+          store.db.update(
+              "UPDATE incident SET"
+                  + " status='NO_DISPATCH',no_dispatch_reason=?,no_dispatch_by=?,no_dispatch_at=CURRENT_TIMESTAMP(3),closed_at=CURRENT_TIMESTAMP(3),closed_by=?,resolved_disposition='NO_DISPATCH',version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
+                  + " WHERE incident_id=?",
+              c.reason(),
+              actor.userId(),
+              actor.userId(),
+              id);
+          store.db.update(
+              "UPDATE incident_work_order_gate SET"
+                  + " gate_status='CLOSED',terminal_reason=?,version=version+1 WHERE incident_id=?",
+              c.reason(),
+              id);
+          events.append(
+              "IssueNoDispatch",
+              id,
+              source.park(),
+              actor,
+              Map.of("reason", c.reason(), "activeAnomalyAcknowledged", active));
+          return Map.of(
+              "issueKey",
+              "incident:" + id,
+              "incidentId",
+              id,
+              "status",
+              "NO_DISPATCH",
+              "version",
+              Views.version(incident(id)));
+        });
   }
-  public JsonNode reopenIssue(AuthorizationContext actor,String key,String issue,Reason c){
-    var source=sourceIssue(actor,issue,"incident.review");if(!source.kind().equals("incident"))throw ApiProblem.invalid("仅无需派修记录可重新处理");
-    return write(actor,key,source.park(),"IssueReopened",Map.of("issueKey",issue,"body",c),()->{
-      var current=lockIncident(source.id());Views.version(current,c.expectedVersion());if(!"NO_DISPATCH".equals(current.get("status")))throw ApiProblem.conflict("记录已变更或不允许重新处理");
-      store.db.update("UPDATE incident SET status='OPEN',closed_at=NULL,closed_by=NULL,resolved_disposition=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP(3) WHERE incident_id=?",source.id());
-      store.db.update("UPDATE incident_work_order_gate SET gate_status='OPEN',terminal_reason=NULL,version=version+1 WHERE incident_id=?",source.id());
-      events.append("IssueReopened",source.id(),source.park(),actor,Map.of("reason",c.reason()));return Map.of("issueKey",issue,"status","OPEN","version",c.expectedVersion()+1);
-    });
+
+  public JsonNode reopenIssue(AuthorizationContext actor, String key, String issue, Reason c) {
+    var source = sourceIssue(actor, issue, "incident.review");
+    if (!source.kind().equals("incident")) throw ApiProblem.invalid("仅无需派修记录可重新处理");
+    return write(
+        actor,
+        key,
+        source.park(),
+        "IssueReopened",
+        Map.of("issueKey", issue, "body", c),
+        () -> {
+          var current = lockIncident(source.id());
+          Views.version(current, c.expectedVersion());
+          if (!"NO_DISPATCH".equals(current.get("status")))
+            throw ApiProblem.conflict("记录已变更或不允许重新处理");
+          store.db.update(
+              "UPDATE incident SET"
+                  + " status='OPEN',closed_at=NULL,closed_by=NULL,resolved_disposition=NULL,version=version+1,updated_at=CURRENT_TIMESTAMP(3)"
+                  + " WHERE incident_id=?",
+              source.id());
+          store.db.update(
+              "UPDATE incident_work_order_gate SET"
+                  + " gate_status='OPEN',terminal_reason=NULL,version=version+1 WHERE"
+                  + " incident_id=?",
+              source.id());
+          events.append(
+              "IssueReopened", source.id(), source.park(), actor, Map.of("reason", c.reason()));
+          return Map.of("issueKey", issue, "status", "OPEN", "version", c.expectedVersion() + 1);
+        });
   }
 
   private static void nonterminal(Map<String, Object> i) {
-    if (Set.of("CLOSED", "REJECTED", "NO_DISPATCH").contains(i.get("status"))) throw ApiProblem.conflict("故障已终结");
+    if (Set.of("CLOSED", "REJECTED", "NO_DISPATCH").contains(i.get("status")))
+      throw ApiProblem.conflict("故障已终结");
   }
 
   private JsonNode write(
@@ -805,7 +1093,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                   : Instant.parse(event.path("occurredAt").asText());
           Instant occurred =
               body.has("occurredAt") ? Instant.parse(body.path("occurredAt").asText()) : received;
-          boolean connectivityFact = Set.of("DeviceConnectionLost", "DeviceConnectionRestored").contains(type);
+          boolean connectivityFact =
+              Set.of("DeviceConnectionLost", "DeviceConnectionRestored").contains(type);
           if (connectivityFact) {
             stream = "CONNECTIVITY";
             epoch = 0;
@@ -928,8 +1217,9 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             // Connectivity is a single authoritative state-version stream. Receipt timestamps
             // can go backwards when a pre-timeout heartbeat was processed after the sweep.
             // Cross-stream resource recoveries retain both time/evidence guards below.
-            if (recovering && !connectivityFact && received.isBefore(DbTime.instant(old.get("last_observed_at"))))
-              return false;
+            if (recovering
+                && !connectivityFact
+                && received.isBefore(DbTime.instant(old.get("last_observed_at")))) return false;
             if (recovering && !connectivityFact) {
               var evidenceTimes =
                   store.db.queryForList(
@@ -947,7 +1237,13 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                 recovering ? "RECOVERED" : "ACTIVE",
                 recovering ? null : dedupe,
                 DbTime.sql(received),
-                recovering ? DbTime.sql(connectivityFact && received.isBefore(DbTime.instant(old.get("last_observed_at"))) ? DbTime.instant(old.get("last_observed_at")) : received) : null,
+                recovering
+                    ? DbTime.sql(
+                        connectivityFact
+                                && received.isBefore(DbTime.instant(old.get("last_observed_at")))
+                            ? DbTime.instant(old.get("last_observed_at"))
+                            : received)
+                    : null,
                 anomalyId);
           }
           String evidence = UUID.randomUUID().toString();

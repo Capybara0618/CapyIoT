@@ -225,21 +225,55 @@ class WorkOperationsIntegrationTest {
         null);
   }
 
-  @Test void sourcePreparationStartsWithDurableIntentAndRetriesOneFormalOrder(){
-    var command=new FromIssue("anomaly:a-1",2L,"确认安排维修",create(Source.MANUAL));var requestKey=key();
-    when(faults.prepareIssue(any())).thenAnswer(i->{outside();FaultApi.PrepareIssue c=i.getArgument(0);assertEquals(WorkOrderApi.OperationState.PREPARED,operations.result(c.operationId()).state());assertEquals("anomaly:a-1",c.issueKey());return new FaultApi.IncidentRef("incident-1","PARK-A","OPEN","P2",1);});
-    var first=orders.fromIssue(supervisor(),requestKey,key(),command);
-    var replay=orders.fromIssue(supervisor(),requestKey,key(),command);
-    assertEquals(first.path("workOrderId"),replay.path("workOrderId"));assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM work_order",Integer.class));verify(faults,times(1)).prepareIssue(any());
+  @Test
+  void sourcePreparationStartsWithDurableIntentAndRetriesOneFormalOrder() {
+    var command = new FromIssue("anomaly:a-1", 2L, "确认安排维修", create(Source.MANUAL));
+    var requestKey = key();
+    when(faults.prepareIssue(any()))
+        .thenAnswer(
+            i -> {
+              outside();
+              FaultApi.PrepareIssue c = i.getArgument(0);
+              assertEquals(
+                  WorkOrderApi.OperationState.PREPARED, operations.result(c.operationId()).state());
+              assertEquals("anomaly:a-1", c.issueKey());
+              return new FaultApi.IncidentRef("incident-1", "PARK-A", "OPEN", "P2", 1);
+            });
+    var first = orders.fromIssue(supervisor(), requestKey, key(), command);
+    var replay = orders.fromIssue(supervisor(), requestKey, key(), command);
+    assertEquals(first.path("workOrderId"), replay.path("workOrderId"));
+    assertEquals(1, store.db.queryForObject("SELECT COUNT(*) FROM work_order", Integer.class));
+    verify(faults, times(1)).prepareIssue(any());
   }
-  @Test void unknownSourcePreparationReturnsOriginalOperationHandleAndCanResume(){
-    var command=new FromIssue("anomaly:a-1",2L,"确认安排维修",create(Source.MANUAL));var requestKey=key();
-    when(faults.prepareIssue(any())).thenThrow(ServiceFailure.unavailable("FAULT_UNAVAILABLE",ServiceId.FAULT,true));
-    var failure=assertThrows(ApiProblem.class,()->orders.fromIssue(supervisor(),requestKey,key(),command));assertEquals("WORKORDER_OPERATION_PENDING",failure.code());
-    assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM work_order",Integer.class));
-    when(faults.prepareIssue(any())).thenReturn(new FaultApi.IncidentRef("incident-1","PARK-A","OPEN","P2",1));
-    when(faults.reserve(any())).thenAnswer(i->{WorkOrderApi.CommandBinding b=i.getArgument(0);return new FaultApi.Reservation("r-"+b.operationId(),FaultApi.ReservationState.RESERVED,b,null,Instant.now());});
-    var result=orders.fromIssue(supervisor(),requestKey,key(),command);assertTrue(result.has("workOrderId"));assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM work_order_operation",Integer.class));
+
+  @Test
+  void unknownSourcePreparationReturnsOriginalOperationHandleAndCanResume() {
+    var command = new FromIssue("anomaly:a-1", 2L, "确认安排维修", create(Source.MANUAL));
+    var requestKey = key();
+    when(faults.prepareIssue(any()))
+        .thenThrow(ServiceFailure.unavailable("FAULT_UNAVAILABLE", ServiceId.FAULT, true));
+    var failure =
+        assertThrows(
+            ApiProblem.class, () -> orders.fromIssue(supervisor(), requestKey, key(), command));
+    assertEquals("WORKORDER_OPERATION_PENDING", failure.code());
+    assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM work_order", Integer.class));
+    doReturn(new FaultApi.IncidentRef("incident-1", "PARK-A", "OPEN", "P2", 1))
+        .when(faults).prepareIssue(any());
+    when(faults.reserve(any()))
+        .thenAnswer(
+            i -> {
+              WorkOrderApi.CommandBinding b = i.getArgument(0);
+              return new FaultApi.Reservation(
+                  "r-" + b.operationId(),
+                  FaultApi.ReservationState.RESERVED,
+                  b,
+                  null,
+                  Instant.now());
+            });
+    var result = orders.fromIssue(supervisor(), requestKey, key(), command);
+    assertTrue(result.has("workOrderId"));
+    assertEquals(
+        1, store.db.queryForObject("SELECT COUNT(*) FROM work_order_operation", Integer.class));
   }
 
   long manual() {

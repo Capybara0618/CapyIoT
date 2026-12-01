@@ -79,7 +79,7 @@ const priority = ref('')
 const filtered = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Issue | Order>>(
-      `${active.value!.api}?${active.value!.api==='/issues'?'stage='+ (active.value!.status==='PENDING_CLOSE'?'WAITING_CONFIRM':'TODO'):'status='+active.value!.status}&priority=${priority.value}&size=4`,
+      `${active.value!.api}?${active.value!.api === '/issues' ? 'stage=' + (active.value!.status === 'PENDING_CLOSE' ? 'WAITING_CONFIRM' : 'TODO') : 'status=' + active.value!.status}&priority=${priority.value}&size=4`,
       { signal },
     ),
   (r) => r.items.length === 0,
@@ -89,12 +89,9 @@ const tasks = computed(() => activeRead.value?.data.value?.items.slice(0, 4) ?? 
 const refreshing = ref(false),
   refreshError = ref('')
 let userSelected = false
-const recordId = (item: Issue | Order) =>
-  'workOrderId' in item ? item.workOrderId : item.issueKey
-const recordNo = (item: Issue | Order) =>
-  'workOrderId' in item ? item.workOrderNo : ''
-const recordTime = (item: Issue | Order) =>
-  'workOrderId' in item ? item.createdAt : item.openedAt
+const recordId = (item: Issue | Order) => ('workOrderId' in item ? item.workOrderId : item.issueKey)
+const recordNo = (item: Issue | Order) => ('workOrderId' in item ? item.workOrderNo : '')
+const recordTime = (item: Issue | Order) => ('workOrderId' in item ? item.createdAt : item.openedAt)
 function shortTime(value: string) {
   const date = new Date(value)
   return Number.isFinite(date.getTime())
@@ -109,7 +106,13 @@ function shortTime(value: string) {
 }
 function taskPath(item?: Issue | Order) {
   const group = active.value!
-  if(group.api==='/issues')return '/alarms?stage='+(group.status==='PENDING_CLOSE'?'WAITING_CONFIRM':'TODO')+(priority.value?'&priority='+priority.value:'')+(item?'&issueKey='+encodeURIComponent(recordId(item)):'')
+  if (group.api === '/issues')
+    return (
+      '/alarms?stage=' +
+      (group.status === 'PENDING_CLOSE' ? 'WAITING_CONFIRM' : 'TODO') +
+      (priority.value ? '&priority=' + priority.value : '') +
+      (item ? '&issueKey=' + encodeURIComponent(recordId(item)) : '')
+    )
   return `${group.path}?status=${group.status}${priority.value ? '&priority=' + priority.value : ''}${item ? '&id=' + encodeURIComponent(recordId(item)) : ''}`
 }
 function selectGroup(status: string) {
@@ -163,11 +166,23 @@ async function refresh(initial = false) {
 function retryActive() {
   void activeRead.value?.refresh()
 }
-let refreshTimer: ReturnType<typeof setTimeout>|undefined
-function schedule(){clearTimeout(refreshTimer);if(!document.hidden)refreshTimer=setTimeout(()=>void refresh(),15000)}
-function visibility(){if(document.hidden)clearTimeout(refreshTimer);else void refresh()}
-onMounted(()=>{document.addEventListener('visibilitychange',visibility);void refresh(true)})
-onBeforeUnmount(()=>{clearTimeout(refreshTimer);document.removeEventListener('visibilitychange',visibility)})
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+function schedule() {
+  clearTimeout(refreshTimer)
+  if (!document.hidden) refreshTimer = setTimeout(() => void refresh(), 15000)
+}
+function visibility() {
+  if (document.hidden) clearTimeout(refreshTimer)
+  else void refresh()
+}
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibility)
+  void refresh(true)
+})
+onBeforeUnmount(() => {
+  clearTimeout(refreshTimer)
+  document.removeEventListener('visibilitychange', visibility)
+})
 </script>
 
 <template>

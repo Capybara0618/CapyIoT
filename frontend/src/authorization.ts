@@ -98,7 +98,7 @@ export function parkPath(path: string) {
   const url = new URL(path, 'http://local')
   if (
     currentParkId.value &&
-    /^\/(devices(?:\/summary)?|topology\/monitor|events|incidents|anomalies|workorders|audit-records|areas|monitoring-points)$/.test(
+    /^\/(devices(?:\/summary)?|topology\/monitor|events|incidents|anomalies|issues|workorders|workorder-operations|audit-records|areas|monitoring-points)$/.test(
       url.pathname,
     ) &&
     !url.searchParams.has('parkId')

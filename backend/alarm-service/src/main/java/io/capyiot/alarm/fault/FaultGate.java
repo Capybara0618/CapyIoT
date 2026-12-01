@@ -478,6 +478,7 @@ final class FaultGate {
     try {
       reconcile(id);
       unresolved(id);
+      preparedOperationsTerminal(id);
       var authority = orders.state(id);
       if (!authority.allTerminal()) throw ApiProblem.conflict("工单或未决操作尚未终结");
       var ids = deviceIds(id);
@@ -559,36 +560,96 @@ final class FaultGate {
   }
 
   /** Read-only explanation, not a reservation or an authorization token for a later close. */
-  Map<String,Object> closureCheck(AuthorizationContext actor,String id) {
-    var ref=reference(actor,id,"incident.close");
-    var checks=new ArrayList<Map<String,Object>>();
-    var current=incident(id);
-    var gate=store.db.queryForMap("SELECT gate_status FROM incident_work_order_gate WHERE incident_id=?",id);
-    boolean state=Set.of("OPEN","PROCESSING","PENDING_CLOSE").contains(current.get("status"))&&"OPEN".equals(gate.get("gate_status"));
-    checks.add(check("STATE",state?"PASS":"BLOCKED",state?"故障处于可核查状态":"当前状态或关闭门禁不允许关闭",Instant.now()));
-    int active=store.db.queryForObject("SELECT COUNT(*) FROM anomaly a JOIN incident_anomaly_link l ON l.anomaly_id=a.anomaly_id WHERE l.incident_id=? AND l.unlinked_at IS NULL AND a.status='ACTIVE'",Integer.class,id);
-    checks.add(check("ANOMALIES",active==0?"PASS":"BLOCKED",active==0?"没有活动异常":"仍有 "+active+" 条活动异常",Instant.now()));
-    int unresolved=store.db.queryForObject("SELECT COUNT(*) FROM incident_work_order_reservation WHERE incident_id=? AND status IN ('RESERVED','RECONCILIATION_REQUIRED')",Integer.class,id);
-    checks.add(check("RESERVATIONS",unresolved==0?"PASS":"BLOCKED",unresolved==0?"无待核对建单预约":"仍有未决建单或重开预约",Instant.now()));
+  Map<String, Object> closureCheck(AuthorizationContext actor, String id) {
+    var ref = reference(actor, id, "incident.close");
+    var checks = new ArrayList<Map<String, Object>>();
+    var current = incident(id);
+    var gate =
+        store.db.queryForMap(
+            "SELECT gate_status FROM incident_work_order_gate WHERE incident_id=?", id);
+    boolean state =
+        Set.of("OPEN", "PROCESSING", "PENDING_CLOSE").contains(current.get("status"))
+            && "OPEN".equals(gate.get("gate_status"));
+    checks.add(
+        check(
+            "STATE",
+            state ? "PASS" : "BLOCKED",
+            state ? "故障处于可核查状态" : "当前状态或关闭门禁不允许关闭",
+            Instant.now()));
+    int active =
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM anomaly a JOIN incident_anomaly_link l ON"
+                + " l.anomaly_id=a.anomaly_id WHERE l.incident_id=? AND l.unlinked_at IS NULL AND"
+                + " a.status='ACTIVE'",
+            Integer.class,
+            id);
+    checks.add(
+        check(
+            "ANOMALIES",
+            active == 0 ? "PASS" : "BLOCKED",
+            active == 0 ? "没有活动异常" : "仍有 " + active + " 条活动异常",
+            Instant.now()));
+    int unresolved =
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM incident_work_order_reservation WHERE incident_id=? AND status IN"
+                + " ('RESERVED','RECONCILIATION_REQUIRED')",
+            Integer.class,
+            id);
+    checks.add(
+        check(
+            "RESERVATIONS",
+            unresolved == 0 ? "PASS" : "BLOCKED",
+            unresolved == 0 ? "无待核对建单预约" : "仍有未决建单或重开预约",
+            Instant.now()));
     try {
-      var authority=orders.state(id);
-      checks.add(check("WORKORDERS",!authority.complete()?"UNKNOWN":authority.allTerminal()?"PASS":"BLOCKED",!authority.complete()?"维修工单事实不完整":authority.allTerminal()?"关联工单与操作已终结":"仍有未完成工单或未决操作",authority.checkedAt()));
-    } catch(ServiceFailure unavailable){checks.add(check("WORKORDERS","UNKNOWN","工单服务暂不可核实",Instant.now()));}
+      var authority = orders.state(id);
+      preparedOperationsTerminal(id);
+      checks.add(
+          check(
+              "WORKORDERS",
+              !authority.complete() ? "UNKNOWN" : authority.allTerminal() ? "PASS" : "BLOCKED",
+              !authority.complete()
+                  ? "维修工单事实不完整"
+                  : authority.allTerminal() ? "关联工单与操作已终结" : "仍有未完成工单或未决操作",
+              authority.checkedAt()));
+    } catch (ApiProblem pending) {
+      checks.add(check("WORKORDERS", "BLOCKED", "派修操作尚未核对完成", Instant.now()));
+    } catch (ServiceFailure unavailable) {
+      checks.add(check("WORKORDERS", "UNKNOWN", "工单服务暂不可核实", Instant.now()));
+    }
     try {
-      var ids=deviceIds(id);var snapshots=new ArrayList<DeviceApi.RuntimeResult>();
-      for(int i=0;i<ids.size();i+=100)snapshots.add(devices.runtime(ids.subList(i,Math.min(i+100,ids.size()))));
-      if(ids.isEmpty())checks.add(check("OBSERVATIONS","BLOCKED","故障缺少设备证据",Instant.now()));
+      var ids = deviceIds(id);
+      var snapshots = new ArrayList<DeviceApi.RuntimeResult>();
+      for (int i = 0; i < ids.size(); i += 100)
+        snapshots.add(devices.runtime(ids.subList(i, Math.min(i + 100, ids.size()))));
+      if (ids.isEmpty()) checks.add(check("OBSERVATIONS", "BLOCKED", "故障缺少设备证据", Instant.now()));
       else {
         // ready() only SELECTs progress/blockers; reuse exactly the command's coverage rule.
-        try {progress.ready(ref.parkId(),snapshots);checks.add(check("OBSERVATIONS","PASS","当前观测已覆盖，无待处理事实阻塞",Instant.now()));}
-        catch(ApiProblem incomplete){checks.add(check("OBSERVATIONS","BLOCKED",incomplete.getMessage(),Instant.now()));}
+        try {
+          progress.ready(ref.parkId(), snapshots);
+          checks.add(check("OBSERVATIONS", "PASS", "当前观测已覆盖，无待处理事实阻塞", Instant.now()));
+        } catch (ApiProblem incomplete) {
+          checks.add(check("OBSERVATIONS", "BLOCKED", incomplete.getMessage(), Instant.now()));
+        }
       }
-    } catch(ServiceFailure unavailable){checks.add(check("OBSERVATIONS","UNKNOWN","设备观测暂不可核实",Instant.now()));}
-    return Map.of("incidentId",id,"incidentVersion",Views.version(current),"checkedAt",Instant.now(),"eligible",checks.stream().allMatch(c->"PASS".equals(c.get("status"))),"checks",checks);
+    } catch (ServiceFailure unavailable) {
+      checks.add(check("OBSERVATIONS", "UNKNOWN", "设备观测暂不可核实", Instant.now()));
+    }
+    return Map.of(
+        "incidentId",
+        id,
+        "incidentVersion",
+        Views.version(current),
+        "checkedAt",
+        Instant.now(),
+        "eligible",
+        checks.stream().allMatch(c -> "PASS".equals(c.get("status"))),
+        "checks",
+        checks);
   }
 
-  private static Map<String,Object> check(String code,String status,String reason,Instant at){
-    return Map.of("code",code,"status",status,"reason",reason,"sourceCheckedAt",at);
+  private static Map<String, Object> check(String code, String status, String reason, Instant at) {
+    return Map.of("code", code, "status", status, "reason", reason, "sourceCheckedAt", at);
   }
 
   private void unresolved(String id) {
@@ -598,6 +659,18 @@ final class FaultGate {
                 + " IN('RESERVED','RECONCILIATION_REQUIRED')",
             Boolean.class,
             id))) throw ApiProblem.conflict("仍有未决预约");
+  }
+
+  private void preparedOperationsTerminal(String id) {
+    for (var operation :
+        store.db.queryForList(
+            "SELECT operation_id FROM issue_work_order_preparation WHERE incident_id=?",
+            String.class,
+            id)) {
+      var actual = orders.operation(operation);
+      if (!Set.of(WorkOrderApi.OperationState.COMMITTED, WorkOrderApi.OperationState.ABORTED)
+          .contains(actual.state())) throw ApiProblem.conflict("仍有派修操作等待核对");
+    }
   }
 
   void recoverClosingGates() {

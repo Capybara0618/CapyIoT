@@ -35,7 +35,8 @@ const route = useRoute(),
 const rows = ref<Page<Order>>({ items: [], total: 0, page: 1, size: 20 }),
   selected = ref<Order | null>(null)
 const creating = ref(false)
-const createDirty=ref(false),createBusy=ref(false)
+const createDirty = ref(false),
+  createBusy = ref(false)
 const people = ref<{ userId: string; displayName: string; roleCode: string }[]>([])
 const url = usePageQuery(),
   assignOpen = ref(false),
@@ -60,8 +61,12 @@ const checks = reactive([
   { name: '确认处置结果符合工单预期', passed: false },
 ])
 const operation = ref<Awaited<ReturnType<typeof checkWorkOperation>>>(null)
-const recoverable=ref<{operationId:string;state:string}[]>([])
-async function restoreOperation(id:string){await run(async()=>{operation.value=await restoreWorkOperation(id)})}
+const recoverable = ref<{ operationId: string; state: string }[]>([])
+async function restoreOperation(id: string) {
+  await run(async () => {
+    operation.value = await restoreWorkOperation(id)
+  })
+}
 async function checkOperation() {
   await run(async () => {
     operation.value = await checkWorkOperation()
@@ -75,7 +80,8 @@ async function retryOriginal() {
   await run(async () => {
     const result = await retryWorkOrderCommand()
     await reload()
-    recoverable.value=await core<{operationId:string;state:string}[]>('/workorder-operations')
+    recoverable.value =
+      await core<{ operationId: string; state: string }[]>('/workorder-operations')
     if (result?.workOrderId) await open(result.workOrderId)
     else if (selected.value) await open(selected.value.workOrderId)
   })
@@ -132,7 +138,11 @@ const listing = useScopedRead(
           from: filters.from ? new Date(filters.from).toISOString() : undefined,
           to: filters.to ? new Date(filters.to).toISOString() : undefined,
           deviceId: route.query.deviceId ? String(route.query.deviceId) : undefined,
-          incidentId: route.query.incidentId?String(route.query.incidentId):String(route.query.issueKey??'').startsWith('incident:')?String(route.query.issueKey).slice(9):undefined,
+          incidentId: route.query.incidentId
+            ? String(route.query.incidentId)
+            : String(route.query.issueKey ?? '').startsWith('incident:')
+              ? String(route.query.issueKey).slice(9)
+              : undefined,
         }),
       { signal },
     ),
@@ -226,7 +236,8 @@ onMounted(() =>
     await loadMe()
     rows.value.page = url.page.value
     await reload()
-    recoverable.value=await core<{operationId:string;state:string}[]>('/workorder-operations')
+    recoverable.value =
+      await core<{ operationId: string; state: string }[]>('/workorder-operations')
     if (
       canCreate.value &&
       !uncertainWorkOrder.value &&
@@ -237,7 +248,16 @@ onMounted(() =>
     if (route.query.id) await open(String(route.query.id))
   }),
 )
-watch(()=>route.query.id,id=>{if(typeof id==='string'&&id!==selected.value?.workOrderId){creating.value=false;createDirty.value=false;void run(()=>open(id))}})
+watch(
+  () => route.query.id,
+  (id) => {
+    if (typeof id === 'string' && id !== selected.value?.workOrderId) {
+      creating.value = false
+      createDirty.value = false
+      void run(() => open(id))
+    }
+  },
+)
 </script>
 <template>
   <div class="video-page workorder-page">
@@ -255,7 +275,18 @@ watch(()=>route.query.id,id=>{if(typeof id==='string'&&id!==selected.value?.work
       </button></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-    <section v-if="recoverable.length&&!uncertainWorkOrder" class="video-panel"><h2>待核对的派修操作</h2><p>有已受理的操作尚未核对，请先恢复原操作。</p><button v-for="item in recoverable" :key="item.operationId" :disabled="busy" @click="restoreOperation(item.operationId)">恢复并核对 · {{label(item.state)}}</button></section>
+    <section v-if="recoverable.length && !uncertainWorkOrder" class="video-panel">
+      <h2>待核对的派修操作</h2>
+      <p>有已受理的操作尚未核对，请先恢复原操作。</p>
+      <button
+        v-for="item in recoverable"
+        :key="item.operationId"
+        :disabled="busy"
+        @click="restoreOperation(item.operationId)"
+      >
+        恢复并核对 · {{ label(item.state) }}
+      </button>
+    </section>
     <section v-if="uncertainWorkOrder" class="video-panel" aria-label="待核对的工单操作">
       <p class="video-notice">
         上一笔工单操作结果尚未确认。请先核对结果，避免重复提交；重试会使用原请求和原幂等键。
@@ -428,8 +459,14 @@ watch(()=>route.query.id,id=>{if(typeof id==='string'&&id!==selected.value?.work
         </div>
         <h3>{{ selected.title }}</h3>
         <p><CircleDot :size="15" />{{ nextStep }}</p>
-        <RouterLink v-if="allowed('agent.use').value" :to="{path:'/assistant',query:{workOrderId:selected.workOrderId}}">AI 辅助分析</RouterLink>
-        <RouterLink v-if="selected.incidentId" :to="'/alarms?issueKey=incident:' + selected.incidentId"
+        <RouterLink
+          v-if="allowed('agent.use').value"
+          :to="{ path: '/assistant', query: { workOrderId: selected.workOrderId } }"
+          >AI 辅助分析</RouterLink
+        >
+        <RouterLink
+          v-if="selected.incidentId"
+          :to="'/alarms?issueKey=incident:' + selected.incidentId"
           >查看来源故障</RouterLink
         >
       </section>
@@ -657,12 +694,18 @@ watch(()=>route.query.id,id=>{if(typeof id==='string'&&id!==selected.value?.work
         <button :disabled="busy || !!uncertainWorkOrder">确认操作</button>
       </form></DetailDrawer
     >
-    <DetailDrawer v-if="creating" title="安排维修" wide :dirty="createDirty" :busy="createBusy" @close="creating = false"
+    <DetailDrawer
+      v-if="creating"
+      title="安排维修"
+      wide
+      :dirty="createDirty"
+      :busy="createBusy"
+      @close="creating = false"
       ><WorkOrderCreate
         :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined"
         :issue-key="route.query.issueKey ? String(route.query.issueKey) : undefined"
-        @dirty-change="createDirty=$event"
-        @busy-change="createBusy=$event"
+        @dirty-change="createDirty = $event"
+        @busy-change="createBusy = $event"
         @pending="creating = false"
         @created="
           async (id) => {

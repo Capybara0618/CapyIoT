@@ -114,16 +114,47 @@ export interface Incident {
   noDispatchReason?: string
   noDispatchAt?: string
 }
-export interface IssueDevice { deviceId: string; name: string; assetCode: string; areaId: string | null; areaPath: string | null; connectivityStatus: string; healthStatus: string }
-export interface Issue {
-  issueKey: string; sourceType: 'anomaly' | 'incident'; sourceId: string; title: string; priority: string; nativeStatus: string;
-  stage: 'TODO' | 'IN_PROGRESS' | 'WAITING_CONFIRM' | 'ENDED'; version: number; openedAt: string;
-  devices: IssueDevice[]; affectedCount: number; currentCondition: 'HEALTHY' | 'ABNORMAL' | 'UNKNOWN'; conditionAvailability: string;
-  workOrdersAvailability: string; workOrderProgress: { total: number; active: number; verifying: number; pending: number } | null; nextAction: string;
-  detail?: Incident & Anomaly; handlingHistory?: { type: string; at: string; reason: string; by: string }[]
+export interface IssueDevice {
+  deviceId: string
+  name: string
+  assetCode: string
+  areaId: string | null
+  areaPath: string | null
+  connectivityStatus: string
+  healthStatus: string
 }
-export const issueStages: Record<string,string> = { ACTIVE: '全部待办', TODO: '待处理', IN_PROGRESS: '处理中', WAITING_CONFIRM: '待确认', ENDED: '已结束' }
-export const issueConditions: Record<string,string> = { HEALTHY: '设备已恢复', ABNORMAL: '异常持续', UNKNOWN: '状态待核实' }
+export interface Issue {
+  issueKey: string
+  sourceType: 'anomaly' | 'incident'
+  sourceId: string
+  title: string
+  priority: string
+  nativeStatus: string
+  stage: 'TODO' | 'IN_PROGRESS' | 'WAITING_CONFIRM' | 'ENDED'
+  version: number
+  openedAt: string
+  devices: IssueDevice[]
+  affectedCount: number
+  currentCondition: 'HEALTHY' | 'ABNORMAL' | 'UNKNOWN'
+  conditionAvailability: string
+  workOrdersAvailability: string
+  workOrderProgress: { total: number; active: number; verifying: number; pending: number } | null
+  nextAction: string
+  detail?: Incident & Anomaly
+  handlingHistory?: { type: string; at: string; reason: string; by: string }[]
+}
+export const issueStages: Record<string, string> = {
+  ACTIVE: '全部待办',
+  TODO: '待处理',
+  IN_PROGRESS: '处理中',
+  WAITING_CONFIRM: '待确认',
+  ENDED: '已结束',
+}
+export const issueConditions: Record<string, string> = {
+  HEALTHY: '设备已恢复',
+  ABNORMAL: '异常持续',
+  UNKNOWN: '状态待核实',
+}
 export interface DeviceItem {
   deviceId: string
   deviceRole: string
@@ -214,14 +245,26 @@ export interface WorkOperation {
   workOrderId: string | null
   checkedAt: string
 }
-export async function restoreWorkOperation(id:string){
-  const generation=sessionGeneration
-  const result=await core<WorkOperation & {retryPath?:string;retryBody?:string;idempotencyKey?:string}>('/workorder-operations/'+encodeURIComponent(id))
-  if(generation!==sessionGeneration)throw new ApiError('会话已变化，请重新加载',401)
-  if(result.retryPath&&result.retryBody&&result.idempotencyKey&&!['COMMITTED','ABORTED'].includes(result.state)){
-    const content=typeof result.retryBody==='string'?JSON.stringify(JSON.parse(result.retryBody)):JSON.stringify(result.retryBody)
-    uncertainWorkOrder.value={path:result.retryPath,content,method:'POST',operationId:id};pending.set('POST'+result.retryPath+content,result.idempotencyKey)
-  }return result
+export async function restoreWorkOperation(id: string) {
+  const generation = sessionGeneration
+  const result = await core<
+    WorkOperation & { retryPath?: string; retryBody?: string; idempotencyKey?: string }
+  >('/workorder-operations/' + encodeURIComponent(id))
+  if (generation !== sessionGeneration) throw new ApiError('会话已变化，请重新加载', 401)
+  if (
+    result.retryPath &&
+    result.retryBody &&
+    result.idempotencyKey &&
+    !['COMMITTED', 'ABORTED'].includes(result.state)
+  ) {
+    const content =
+      typeof result.retryBody === 'string'
+        ? JSON.stringify(JSON.parse(result.retryBody))
+        : JSON.stringify(result.retryBody)
+    uncertainWorkOrder.value = { path: result.retryPath, content, method: 'POST', operationId: id }
+    pending.set('POST' + result.retryPath + content, result.idempotencyKey)
+  }
+  return result
 }
 export async function checkWorkOperation() {
   const command = uncertainWorkOrder.value

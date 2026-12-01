@@ -286,53 +286,123 @@ class FaultProtocolIntegrationTest {
     return id;
   }
 
-  @Test void noDispatchRetainsActiveFactsAndLinksThenReopensWithAudit(){
-    var id=open();var command=key();var c=new FaultModels.Reason("现场确认本次无需派修",version(id));
-    assertThrows(ApiProblem.class,()->faults.noDispatch(actor(),key(),"incident:"+id,c,false));
-    var result=faults.noDispatch(actor(),command,"incident:"+id,c,true);
-    assertEquals("NO_DISPATCH",result.path("status").asText());
-    assertEquals(result,faults.noDispatch(actor(),command,"incident:"+id,c,true));
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE'",Integer.class));
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM incident_anomaly_link WHERE unlinked_at IS NULL",Integer.class));
-    assertThrows(ApiProblem.class,()->gate.reserve(actor(),id,binding(id)));
-    faults.reopenIssue(actor(),key(),"incident:"+id,new FaultModels.Reason("重新安排核查",version(id)));
-    assertEquals("OPEN",faults.detail(actor(),id).get("status"));
-    assertEquals("现场确认本次无需派修",faults.detail(actor(),id).get("noDispatchReason"));
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='IssueReopened'",Integer.class));
+  @Test
+  void noDispatchRetainsActiveFactsAndLinksThenReopensWithAudit() {
+    var id = open();
+    var command = key();
+    var c = new FaultModels.Reason("现场确认本次无需派修", version(id));
+    assertThrows(
+        ApiProblem.class, () -> faults.noDispatch(actor(), key(), "incident:" + id, c, false));
+    var result = faults.noDispatch(actor(), command, "incident:" + id, c, true);
+    assertEquals("NO_DISPATCH", result.path("status").asText());
+    var replay = faults.noDispatch(actor(), command, "incident:" + id, c, true);
+    assertEquals(result.path("incidentId").asText(), replay.path("incidentId").asText());
+    assertEquals(result.path("version").asLong(), replay.path("version").asLong());
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE'", Integer.class));
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM incident_anomaly_link WHERE unlinked_at IS NULL", Integer.class));
+    assertThrows(ApiProblem.class, () -> gate.reserve(actor(), id, binding(id)));
+    faults.reopenIssue(
+        actor(), key(), "incident:" + id, new FaultModels.Reason("重新安排核查", version(id)));
+    assertEquals("OPEN", faults.detail(actor(), id).get("status"));
+    assertEquals("现场确认本次无需派修", faults.detail(actor(), id).get("noDispatchReason"));
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM outbox_event WHERE event_type='IssueReopened'", Integer.class));
   }
-  @Test void standaloneDispositionIsAtomicAndRecoveryDoesNotEraseTheDecision(){
-    faults.observation(connection("ipc-1","DeviceConnectionLost",1));
-    String id=store.db.queryForObject("SELECT anomaly_id FROM anomaly",String.class);var c=new FaultModels.Reason("已现场核查无需维修",0L);
-    var result=faults.noDispatch(actor(),key(),"anomaly:"+id,c,true);
-    assertEquals("NO_DISPATCH",result.path("status").asText());
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM incident",Integer.class));
-    faults.observation(connection("ipc-1","DeviceConnectionRestored",2));faults.processReviews();
-    assertEquals("NO_DISPATCH",faults.detail(actor(),result.path("incidentId").asText()).get("status"));
-    faults.observation(connection("ipc-1","DeviceConnectionLost",3));
-    assertEquals(2,store.db.queryForObject("SELECT COUNT(*) FROM anomaly",Integer.class));
+
+  @Test
+  void standaloneDispositionIsAtomicAndRecoveryDoesNotEraseTheDecision() {
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 1));
+    String id = store.db.queryForObject("SELECT anomaly_id FROM anomaly", String.class);
+    var c = new FaultModels.Reason("已现场核查无需维修", 0L);
+    var result = faults.noDispatch(actor(), key(), "anomaly:" + id, c, true);
+    assertEquals("NO_DISPATCH", result.path("status").asText());
+    assertEquals(1, store.db.queryForObject("SELECT COUNT(*) FROM incident", Integer.class));
+    faults.observation(connection("ipc-1", "DeviceConnectionRestored", 2));
+    faults.processReviews();
+    assertEquals(
+        "NO_DISPATCH", faults.detail(actor(), result.path("incidentId").asText()).get("status"));
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 3));
+    assertEquals(2, store.db.queryForObject("SELECT COUNT(*) FROM anomaly", Integer.class));
   }
-  @Test void noDispatchFailsClosedForUnavailableAuthorityOrConcurrentReservation(){
-    var id=open();var c=new FaultModels.Reason("无需维修",version(id));orders.unavailable=true;
-    assertThrows(ServiceFailure.class,()->faults.noDispatch(actor(),key(),"incident:"+id,c,true));orders.unavailable=false;
-    var b=binding(id);orders.hook=ignored->{orders.hook=null;gate.reserve(actor(),id,b);return new FaultOrders.State(id,List.of(),List.of(),true,Instant.now());};
-    assertThrows(ApiProblem.class,()->faults.noDispatch(actor(),key(),"incident:"+id,c,true));
-    assertEquals("OPEN",faults.detail(actor(),id).get("status"));
+
+  @Test
+  void noDispatchFailsClosedForUnavailableAuthorityOrConcurrentReservation() {
+    var id = open();
+    var c = new FaultModels.Reason("无需维修", version(id));
+    orders.unavailable = true;
+    assertThrows(
+        ServiceFailure.class, () -> faults.noDispatch(actor(), key(), "incident:" + id, c, true));
+    orders.unavailable = false;
+    var b = binding(id);
+    orders.hook =
+        ignored -> {
+          orders.hook = null;
+          gate.reserve(actor(), id, b);
+          return new FaultOrders.State(id, List.of(), List.of(), true, Instant.now());
+        };
+    assertThrows(
+        ApiProblem.class, () -> faults.noDispatch(actor(), key(), "incident:" + id, c, true));
+    assertEquals("OPEN", faults.detail(actor(), id).get("status"));
   }
-  @Test void historicalRejectedCaseRetainsAuthorizedLinksAndEvidence(){
-    var id=open();store.db.update("UPDATE incident SET status='PENDING_REVIEW' WHERE incident_id=?",id);
-    faults.review(actor(),key(),id,new FaultModels.Review(FaultModels.Decision.REJECT,"关联不成立",version(id)));
-    var page=faults.incidents(actor(),"REJECTED",null,null,null,null,null,1,20);
-    assertEquals(1L,((Number)page.get("total")).longValue());
-    assertFalse(((List<?>)faults.detail(actor(),id).get("anomalyLinks")).isEmpty());
-    assertFalse(((List<?>)faults.detail(actor(),id).get("evidenceReferences")).isEmpty());
+
+  @Test
+  void historicalRejectedCaseRetainsAuthorizedLinksAndEvidence() {
+    var id = open();
+    store.db.update("UPDATE incident SET status='PENDING_REVIEW' WHERE incident_id=?", id);
+    faults.review(
+        actor(),
+        key(),
+        id,
+        new FaultModels.Review(FaultModels.Decision.REJECT, "关联不成立", version(id)));
+    var page = faults.incidents(actor(), "REJECTED", null, null, null, null, null, 1, 20);
+    assertEquals(1L, ((Number) page.get("total")).longValue());
+    assertFalse(((List<?>) faults.detail(actor(), id).get("anomalyLinks")).isEmpty());
+    assertFalse(((List<?>) faults.detail(actor(), id).get("evidenceReferences")).isEmpty());
   }
-  @Test void unifiedQueueIncludesStandaloneAndDeduplicatesLinkedSourcesBeforePagination(){
-    var id=open();faults.observation(connection("ipc-2","DeviceConnectionLost",1));
-    when(devices.resources(any(),anyString(),anyCollection())).thenAnswer(inv->{outside();Collection<String> ids=inv.getArgument(2);return ids.stream().map(d->new DeviceApi.Resource(d,"PARK-A","AREA-A",d,"IPC",d,"IN_SERVICE",List.of("ROOT","AREA-A"),0,"入口 / 门岗")).toList();});
-    var remote=mock(RemoteFaultOrders.class);when(remote.summaries(anyList())).thenReturn(Map.of(id,new WorkOrderApi.Summary(id,0,0,0,0,Instant.now())));
-    var queries=new IssueQueries(store,faults,devices,remote);
-    var page=queries.page(actor(),"ACTIVE","ROOT",null,null,null,null,1,1,"PARK-A");assertEquals(2L,((Number)page.get("total")).longValue());assertEquals(1,((List<?>)page.get("items")).size());
-    assertThrows(ApiProblem.class,()->queries.page(actor(),"ACTIVE",null,null,null,null,null,1,101,"PARK-A"));
+
+  @Test
+  void unifiedQueueIncludesStandaloneAndDeduplicatesLinkedSourcesBeforePagination() {
+    var id = open();
+    faults.observation(connection("ipc-2", "DeviceConnectionLost", 1));
+    when(devices.resources(any(), anyString(), anyCollection()))
+        .thenAnswer(
+            inv -> {
+              outside();
+              Collection<String> ids = inv.getArgument(2);
+              return ids.stream()
+                  .map(
+                      d ->
+                          new DeviceApi.Resource(
+                              d,
+                              "PARK-A",
+                              "AREA-A",
+                              d,
+                              "IPC",
+                              d,
+                              "IN_SERVICE",
+                              List.of("ROOT", "AREA-A"),
+                              0,
+                              "入口 / 门岗"))
+                  .toList();
+            });
+    var remote = mock(RemoteFaultOrders.class);
+    when(remote.summaries(anyList()))
+        .thenReturn(Map.of(id, new WorkOrderApi.Summary(id, 0, 0, 0, 0, Instant.now())));
+    var queries = new IssueQueries(store, faults, devices, remote);
+    var page = queries.page(actor(), "ACTIVE", "ROOT", null, null, null, null, 1, 1, "PARK-A");
+    assertEquals(2L, ((Number) page.get("total")).longValue());
+    assertEquals(1, ((List<?>) page.get("items")).size());
+    assertThrows(
+        ApiProblem.class,
+        () -> queries.page(actor(), "ACTIVE", null, null, null, null, null, 1, 101, "PARK-A"));
   }
 
   long version(String id) {
@@ -472,18 +542,26 @@ class FaultProtocolIntegrationTest {
   void closurePreviewIsReadOnlyAndNeverTreatsUnknownAuthorityAsReady() {
     String id = open();
     var beforeIncident = store.db.queryForMap("SELECT * FROM incident WHERE incident_id=?", id);
-    var beforeGate = store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?", id);
+    var beforeGate =
+        store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?", id);
     var beforeOutbox = store.db.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class);
-    var beforeJournal = store.db.queryForObject("SELECT COUNT(*) FROM command_request", Integer.class);
-    for (int i=0;i<3;i++) assertEquals(false, gate.closureCheck(actor(),id).get("eligible"));
-    assertEquals(beforeIncident,store.db.queryForMap("SELECT * FROM incident WHERE incident_id=?",id));
-    assertEquals(beforeGate,store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?",id));
-    assertEquals(beforeOutbox,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event",Integer.class));
-    assertEquals(beforeJournal,store.db.queryForObject("SELECT COUNT(*) FROM command_request",Integer.class));
+    var beforeJournal =
+        store.db.queryForObject("SELECT COUNT(*) FROM command_request", Integer.class);
+    for (int i = 0; i < 3; i++) assertEquals(false, gate.closureCheck(actor(), id).get("eligible"));
+    assertEquals(
+        beforeIncident, store.db.queryForMap("SELECT * FROM incident WHERE incident_id=?", id));
+    assertEquals(
+        beforeGate,
+        store.db.queryForMap("SELECT * FROM incident_work_order_gate WHERE incident_id=?", id));
+    assertEquals(
+        beforeOutbox, store.db.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class));
+    assertEquals(
+        beforeJournal,
+        store.db.queryForObject("SELECT COUNT(*) FROM command_request", Integer.class));
     recovered(id);
-    orders.states.put(id,new FaultOrders.State(id,List.of(),List.of(),false,Instant.now()));
-    var preview=gate.closureCheck(actor(),id);
-    assertEquals(false,preview.get("eligible"));
+    orders.states.put(id, new FaultOrders.State(id, List.of(), List.of(), false, Instant.now()));
+    var preview = gate.closureCheck(actor(), id);
+    assertEquals(false, preview.get("eligible"));
     assertTrue(preview.get("checks").toString().contains("UNKNOWN"));
   }
 
@@ -789,17 +867,25 @@ class FaultProtocolIntegrationTest {
   void newerConnectivityVersionRecoversDespiteOlderReceiptTimeAndRejectsReorderedLoss() {
     Instant timeout = Instant.now();
     var lost = connection("ipc-1", "DeviceConnectionLost", 10);
-    ((com.fasterxml.jackson.databind.node.ObjectNode)lost.path("body")).put("receivedAt",timeout.toString());
+    ((com.fasterxml.jackson.databind.node.ObjectNode) lost.path("body"))
+        .put("receivedAt", timeout.toString());
     faults.observation(lost);
     var restored = connection("ipc-1", "DeviceConnectionRestored", 11);
-    ((com.fasterxml.jackson.databind.node.ObjectNode)restored.path("body")).put("receivedAt",timeout.minusSeconds(30).toString());
+    ((com.fasterxml.jackson.databind.node.ObjectNode) restored.path("body"))
+        .put("receivedAt", timeout.minusSeconds(30).toString());
     faults.observation(restored);
-    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
-    assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM anomaly WHERE recovered_at<last_observed_at",Integer.class));
-    faults.observation(connection("ipc-1","DeviceConnectionLost",9));
-    assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
-    faults.observation(connection("ipc-1","DeviceConnectionLost",12));
-    assertEquals(1,store.db.queryForObject("SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE'",Integer.class));
+    assertEquals("RECOVERED", store.db.queryForObject("SELECT status FROM anomaly", String.class));
+    assertEquals(
+        0,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM anomaly WHERE recovered_at<last_observed_at", Integer.class));
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 9));
+    assertEquals("RECOVERED", store.db.queryForObject("SELECT status FROM anomaly", String.class));
+    faults.observation(connection("ipc-1", "DeviceConnectionLost", 12));
+    assertEquals(
+        1,
+        store.db.queryForObject(
+            "SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE'", Integer.class));
   }
 
   @Test
