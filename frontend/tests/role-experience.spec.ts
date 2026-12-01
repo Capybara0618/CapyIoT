@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
+import type { DeviceItem } from '../src/video'
 const definitions = {
   supervisor: {
     roles: ['OPS_SUPERVISOR'],
@@ -117,6 +118,8 @@ async function fixture(page: Page, role: Role, mixed = false) {
     failedReads: false,
     logoutFails: false,
     orderStatus: 'VERIFYING',
+    orderDevices: [] as DeviceItem[],
+    deviceFailure: false,
     assignedRepairerId: 'other',
     designatedAcceptorId: role,
   }
@@ -199,10 +202,28 @@ async function fixture(page: Page, role: Role, mixed = false) {
         assignedRepairerId: state.assignedRepairerId,
         designatedAcceptorId: state.designatedAcceptorId,
         workCycleNo: 1,
-        deviceItems: [],
+        deviceItems: state.orderDevices,
         repairRecords: [],
         acceptanceRecords: [],
         statusHistory: [],
+      })
+    if (path.startsWith('/devices/') && path !== '/devices/summary')
+      return state.deviceFailure
+        ? route.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '设备状态暂不可用' } })
+        : ok({
+            deviceId: path.split('/').at(-1),
+            name: '入口交换机',
+            areaName: '办公楼一层机房',
+            connectivityStatus: 'OFFLINE',
+            healthAvailability: 'AVAILABLE',
+            healthStatus: 'FAULT',
+          })
+    if (path === '/issues' && url.searchParams.has('deviceId'))
+      return ok({
+        items: [{ issueKey: 'anomaly:a1', title: '设备通信中断' }],
+        total: 1,
+        page: 1,
+        size: 2,
       })
     if (path === '/devices/summary')
       return ok({
@@ -224,7 +245,7 @@ async function fixture(page: Page, role: Role, mixed = false) {
 }
 const nav: Record<Role, string[]> = {
   supervisor: ['运维工作台', '设备监控', '异常处理', '维修工单', 'AI 运维助手'],
-  repairer: ['运维工作台', '我的维修', '设备监控', 'AI 运维助手'],
+  repairer: ['运维工作台', '我的维修', '任务设备', 'AI 运维助手'],
   admin: ['平台工作台', '账号与授权', '系统可观测中心'],
 }
 for (const role of Object.keys(definitions) as Role[]) {
@@ -436,4 +457,36 @@ test('派修默认当前合格主管，维修中可单独交接验收主管', as
     reason: '主管轮班交接',
     expectedVersion: 1,
   })
+})
+
+test('维修工单直接显示设备位置状态和异常，读取失败保留明确提示', async ({ page }) => {
+  const { state, requests, writes } = await fixture(page, 'repairer')
+  state.orderDevices = [
+    {
+      deviceId: 'd1',
+      deviceRole: 'MAIN',
+      deviceNameSnapshot: '入口交换机',
+      assetCodeSnapshot: 'SW-001',
+      issueDescription: '设备通信中断',
+    },
+  ]
+  await page.goto('/workorders?id=1')
+  const device = page.getByRole('region', { name: '维修设备现状' })
+  await expect(device).toContainText('办公楼一层机房')
+  await expect(device).toContainText('离线')
+  await expect(device.getByRole('link', { name: /设备通信中断/ })).toHaveAttribute(
+    'href',
+    '/alarms?issueKey=anomaly%3Aa1',
+  )
+  await expect(device.getByRole('link', { name: /查看设备详情/ })).toHaveAttribute(
+    'href',
+    '/devices?id=d1',
+  )
+  expect(
+    requests.some((u) => u.pathname.endsWith('/issues') && u.searchParams.get('deviceId') === 'd1'),
+  ).toBe(true)
+  state.deviceFailure = true
+  await device.getByRole('button', { name: '刷新设备状态', exact: true }).click()
+  await expect(device.locator('.read-state.warning')).toContainText('设备状态暂不可用')
+  expect(writes).toEqual([])
 })

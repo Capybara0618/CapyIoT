@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkOrderCreate from '../components/WorkOrderCreate.vue'
+import WorkOrderDeviceStatus from '../components/WorkOrderDeviceStatus.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
 import TimeRangeFilter from '../components/TimeRangeFilter.vue'
 import ReadState from '../components/ReadState.vue'
@@ -577,6 +578,11 @@ watch(
         <dt>验收主管</dt>
         <dd>{{ selected.designatedAcceptorId ?? '待分派' }}</dd>
       </dl>
+      <WorkOrderDeviceStatus
+        v-if="assignmentRole && selected.deviceItems.length"
+        :key="selected.workOrderId"
+        :devices="selected.deviceItems"
+      />
       <table class="video-table">
         <thead>
           <tr>
