@@ -163,6 +163,7 @@ class Device(Projection):
     assetCode: Text = ""
     name: Text = ""
     deviceType: str = "UNKNOWN"
+    managedSource: Literal["SIMULATOR", "HIKVISION"] | None = None
     areaId: str | None = None
     areaName: Text | None = None
     assetStatus: str = "UNKNOWN"
@@ -210,7 +211,34 @@ class Relation(Projection):
         }[self.relationType]
 
 
+class CameraObservation(Projection):
+    deviceAccess: Literal["AVAILABLE", "UNREACHABLE", "AUTH_FAILED", "ERROR", "VERIFYING", "UNKNOWN"]
+    streamStatus: Literal[
+        "AVAILABLE", "UNAVAILABLE", "AUTH_FAILED", "ERROR", "NOT_CHECKED", "VERIFYING", "UNKNOWN"
+    ]
+    checkedAt: datetime
+    monitoringStatus: Literal["RUNNING", "INTERRUPTED"]
+    model: Text | None = None
+    firmware: Text | None = None
+    evidenceScope: Literal["VIDEO_RTP_ONLY"] = "VIDEO_RTP_ONLY"
+
+    @model_validator(mode="after")
+    def expire_evidence(self):
+        now = datetime.now(UTC)
+        if (
+            self.checkedAt.tzinfo is None
+            or self.checkedAt < now - timedelta(seconds=60)
+            or self.checkedAt > now + timedelta(seconds=5)
+            or self.monitoringStatus != "RUNNING"
+        ):
+            self.monitoringStatus = "INTERRUPTED"
+            self.deviceAccess = "UNKNOWN"
+            self.streamStatus = "UNKNOWN"
+        return self
+
+
 class DeviceDetail(Device):
+    cameraObservation: CameraObservation | None = None
     monitoringPointBindings: list[Binding] = Field(default_factory=list)
     networkDependencies: list[Relation] = Field(default_factory=list)
     powerDependencies: list[Relation] = Field(default_factory=list)
