@@ -91,11 +91,11 @@ class DeviceAssetIntegrationTest {
               List.of(
                   new AuthorizationContext.Grant(
                       "g",
-                      "OPS_SUPERVISOR",
-                      "AREA_SUBTREE",
+                      "REPAIR_TECH",
+                      "ASSIGNED_TO_ME",
                       "CAMPUS-A",
-                      List.of("AREA-1-1"),
-                      null)));
+                      List.of(),
+                      "REPAIRER")));
     }
 
     @Bean
@@ -625,7 +625,7 @@ class DeviceAssetIntegrationTest {
     Jwt token =
         Jwt.withTokenValue("authentication-fixture")
             .header("alg", "RS256")
-            .subject("operator")
+            .subject("repairer")
             .issuedAt(Instant.now())
             .expiresAt(Instant.now().plusSeconds(600))
             .build();
