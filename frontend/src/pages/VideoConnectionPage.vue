@@ -50,7 +50,8 @@ watch(
         </li>
       </ol>
       <p class="video-notice">
-        登记不等于已经接入。当前使用虚拟IPC、NVR和交换机上报，平台不接收视频画面，也不远程控制设备。
+        登记不等于已经接入。支持真实摄像机采集与模拟设备上报。真实摄像机需绑定采集器和序列号，再由本地采集器读取
+        ISAPI、检查 RTSP 视频流。平台不存储视频。
       </p>
       <DevicePicker v-model="deviceId" label="接入核查设备" :active-only="false" /><ReadState
         :status="read.status.value"
@@ -74,7 +75,9 @@ watch(
               <td><ValueBadge :value="read.data.value.connectivityStatus" /></td>
             </tr>
             <tr>
-              <th>最近心跳</th>
+              <th>
+                {{ read.data.value.managedSource === 'HIKVISION' ? '最近采集上报' : '最近心跳' }}
+              </th>
               <td>{{ formatTime(read.data.value.lastHeartbeatReceivedAt) }}</td>
             </tr>
             <tr>
@@ -117,9 +120,10 @@ watch(
     </section>
     <div class="video-grid">
       <section class="video-panel">
-        <h2>没有实体设备时</h2>
+        <h2>选择上报来源</h2>
         <p>
-          由运行环境启动设备模拟器，模拟器按设备身份取得会话，通过MQTTS上报。此页面不会启动进程或伪造心跳。
+          真实设备：配置本地采集器的
+          IP、端口与独立凭据文件。采集器在线不代表摄像机健康。模拟设备：由运行环境启动设备模拟器，模拟器按设备身份取得会话，通过MQTTS上报。此页面不会启动进程或伪造心跳。
         </p>
         <p>
           接入凭据仅在登记或轮换时显示一次，遗失请显式更换设备密钥。不要将密钥粘贴给AI或写入日志。

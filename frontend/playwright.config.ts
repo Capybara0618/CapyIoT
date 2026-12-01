@@ -12,9 +12,7 @@ if (
 export default defineConfig({
   testDir: './tests',
   testMatch:
-    process.env.CAPYIOT_LEGACY_TESTS === 'true'
-      ? /.*\.spec\.ts/
-      : /(role-experience|supervisor-workflow|supervisor-experience|supervisor-workbench|supervisor-filters|incident-detail|device-monitor|video-platform|microservices-feedback|observability|agent-workspace|agent-draft|agent-chat(?:-live)?)\.spec\.ts/,
+    /(role-experience|supervisor-workflow|supervisor-experience|supervisor-workbench|supervisor-filters|incident-detail|device-monitor|video-platform|microservices-feedback|observability|agent-workspace|agent-draft|agent-chat(?:-live)?)\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
