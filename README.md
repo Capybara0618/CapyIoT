@@ -44,7 +44,7 @@ python scripts/microservices_control.py activate --project capyiot-ms-verify-loc
 
 入口为 `http://localhost:28088` 和 `https://localhost:28443`；HTTPS/MQTTS 客户端信任 bundle 中的 `pki/edge/ca.pem`，不要关闭证书验证。内部服务端口不直接发布到宿主机，Gateway 的独立 HTTP 管理端口只在容器网络使用。所有数据卷保留，工具不执行 `down -v`。
 
-初始账号：`admin` 管理平台账号与授权；`supervisor` 管理园区设备、故障与工单；`operator` 查询并建单；`repairer` 处理分派任务；`acceptor` 独立验收。前两个账号使用本地 `secrets/demo-admin-password`，其余使用 `secrets/demo-operator-password`；服务端只读取哈希。全新环境生成随机密码，升级不会重置原密码或 Session。
+初始账号：`admin` 管理账号与授权；`supervisor` 负责设备监控、异常处理、派修及独立验收；`repairer` 处理分派维修任务。前两个使用本地 `secrets/demo-admin-password`，维修账号使用 `secrets/demo-operator-password`；服务端只读取哈希，全新环境生成随机密码。升级保留密码和历史身份，将原运维人员按原区域范围迁为主管，撤销旧验收角色并交接未完工单；所有旧 Session 失效，需要重新登录。旧验收账号无其他有效授权时，完成交接后停用。维修与验收必须由不同用户执行，包括兼任角色的账号。
 
 真实模型模式使用 `--model-mode real`，从本地显式提供的环境读取 `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL` 和可选 `DEEPSEEK_BASE_URL`；升级时也可从指定的原配置文件导入。密钥写入本地 Secret 文件，不能发到聊天或提交 Git。真实模式不添加离线覆盖文件，也不会自动调用模型生成验收答案。
 

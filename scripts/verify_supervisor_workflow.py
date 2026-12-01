@@ -24,7 +24,7 @@ class Session:
         self.tls = ssl.create_default_context(cafile=target.bundle / "pki/edge/ca.pem")
         self.token = None
 
-    def call(self, path, body=None, *, expected=(200,), key=None):
+    def call(self, path, body=None, *, expected=(200,), key=None, method=None):
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
@@ -32,7 +32,7 @@ class Session:
             headers["Idempotency-Key"] = key or str(uuid.uuid4())
         request = Request(
             self.base + path,
-            headers=headers,
+            headers=headers, method=method,
             data=None if body is None else json.dumps(body).encode(),
         )
         try:
@@ -50,7 +50,7 @@ class Session:
 
     def login(self, name):
         self.token = None
-        secret = "demo-admin-password" if name == "supervisor" else "demo-operator-password"
+        secret = "demo-admin-password" if name in {"admin", "supervisor"} else "demo-operator-password"
         password = (self.target.bundle / "secrets" / secret).read_text(encoding="utf-8")
         self.token = self.call("/auth/login", {"loginName": name, "password": password})[
             "accessToken"
@@ -82,7 +82,7 @@ def verify(target, folder):
     api, operator = Session(target), Session(target)
     try:
         api.login("supervisor")
-        operator.login("operator")
+        operator.login("repairer")
 
         def active_sources():
             rows = api.call("/issues?stage=ACTIVE&size=100&parkId=CAMPUS-A")["items"]
@@ -198,7 +198,7 @@ def verify(target, folder):
         acceptor = next(
             p
             for p in people
-            if p["roleCode"] == "ACCEPTANCE_STAFF" and p["userId"] != repairer["userId"]
+            if p["roleCode"] == "OPS_SUPERVISOR" and p["userId"] != repairer["userId"]
         )
         api.call(
             prefix + "/assign",
@@ -240,7 +240,7 @@ def verify(target, folder):
         }
         api.call(prefix + "/acceptance", acceptance, expected=(403, 404))
         api.logout()
-        api.login("acceptor")
+        api.login("supervisor")
         api.call(prefix + "/acceptance", acceptance)
         api.logout()
         api.login("supervisor")

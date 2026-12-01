@@ -285,7 +285,7 @@ def main():
         acceptor = next(
             p
             for p in people
-            if p["roleCode"] == "ACCEPTANCE_STAFF" and p["userId"] != repairer["userId"]
+            if p["roleCode"] == "OPS_SUPERVISOR" and p["userId"] != repairer["userId"]
         )
         prefix = "/workorders/" + order_id
         call(
@@ -333,7 +333,7 @@ def main():
             },
             expected=(403, 404),
         )
-        actor = login("acceptor")
+        actor = login("supervisor")
         if actor["userId"] != acceptor["userId"]:
             raise AssertionError(
                 "The isolated fixture must use the seeded acceptance account"
