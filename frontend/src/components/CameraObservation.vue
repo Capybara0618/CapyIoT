@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import type { Device } from '../video'
+import { formatTime } from '../domain'
+const props = defineProps<{ device: Device }>()
+const observation = computed(() => props.device.cameraObservation)
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
+})
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+})
+const active = computed(
+  () =>
+    observation.value?.monitoringStatus === 'RUNNING' &&
+    props.device.cameraConnection?.enabled &&
+    Date.parse(observation.value.checkedAt) + 60000 > now.value,
+)
+function access(value?: string) {
+  return (
+    (
+      {
+        AVAILABLE: '可访问',
+        UNREACHABLE: '无法访问',
+        AUTH_FAILED: '认证失败',
+        ERROR: '接口或身份待核查',
+        VERIFYING: '正在复核',
+      } as Record<string, string>
+    )[value ?? ''] ?? '等待检测'
+  )
+}
+function stream(value?: string) {
+  return (
+    (
+      {
+        AVAILABLE: '已收到视频数据',
+        UNAVAILABLE: '取流失败',
+        AUTH_FAILED: '取流认证失败',
+        ERROR: '取流接口待核查',
+        NOT_CHECKED: '尚未检测',
+        VERIFYING: '正在复核',
+      } as Record<string, string>
+    )[value ?? ''] ?? '等待检测'
+  )
+}
+</script>
+<template>
+  <section
+    v-if="device.managedSource === 'HIKVISION'"
+    class="camera-observation"
+    aria-label="真实摄像头采集"
+  >
+    <h3>
+      真实设备检测<span>{{
+        !device.cameraConnection?.enabled
+          ? '未启用'
+          : active
+            ? '持续检测中'
+            : observation
+              ? '监测中断'
+              : '等待首次上报'
+      }}</span>
+    </h3>
+    <dl>
+      <div>
+        <dt>设备访问</dt>
+        <dd :class="{ good: active && observation?.deviceAccess === 'AVAILABLE' }">
+          {{ active ? access(observation?.deviceAccess) : '状态待核实' }}
+        </dd>
+      </div>
+      <div>
+        <dt>视频取流</dt>
+        <dd :class="{ good: active && observation?.streamStatus === 'AVAILABLE' }">
+          {{ active ? stream(observation?.streamStatus) : '状态待核实' }}
+        </dd>
+      </div>
+      <div>
+        <dt>最近检测</dt>
+        <dd>{{ observation ? formatTime(observation.checkedAt) : '暂无结果' }}</dd>
+      </div>
+      <div v-if="observation?.model">
+        <dt>实机型号</dt>
+        <dd>{{ observation.model }}</dd>
+      </div>
+      <div v-if="observation?.firmware">
+        <dt>固件版本</dt>
+        <dd>{{ observation.firmware }}</dd>
+      </div>
+    </dl>
+  </section>
+</template>
+<style scoped>
+.camera-observation {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border, #dce3ee);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+h3 span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted, #687b96);
+}
+dl {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+dt {
+  color: var(--muted, #687b96);
+}
+dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.good {
+  color: #307b56;
+}
+</style>

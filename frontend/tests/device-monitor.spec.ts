@@ -233,6 +233,72 @@ async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assign
   else await expect(page.locator('.monitor-node')).toHaveCount(4)
   return state
 }
+test('physical camera shows access and video evidence separately and hides expired success', async ({
+  page,
+}) => {
+  await fixture(page)
+  let old = false
+  await page.route('**/api/v1/devices/ipc', async (route) =>
+    route.fulfill({
+      json: {
+        code: 'OK',
+        data: {
+          ...device('ipc', '入口摄像机'),
+          managedSource: 'HIKVISION',
+          cameraConnection: { collectorId: 'camera-local', enabled: true, version: 1 },
+          cameraObservation: {
+            collectorId: 'camera-local',
+            deviceAccess: 'AVAILABLE',
+            streamStatus: 'AUTH_FAILED',
+            monitoringStatus: 'RUNNING',
+            checkedAt: new Date(Date.now() - (old ? 61000 : 0)).toISOString(),
+            receivedAt: new Date().toISOString(),
+            model: 'fixture-camera',
+            firmware: 'fixture-1',
+          },
+        },
+      },
+    }),
+  )
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  const panel = page.getByRole('region', { name: '真实摄像头采集' })
+  await expect(panel).toContainText('可访问')
+  await expect(panel).toContainText('取流认证失败')
+  await expect(panel).not.toContainText('已收到视频数据')
+  await expect(panel).toContainText('fixture-camera')
+  await page.getByRole('button', { name: '关闭设备详情' }).click()
+  old = true
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  await expect(panel).toContainText('监测中断')
+  await expect(panel).not.toContainText('取流认证失败')
+  await expect(panel.getByText('状态待核实', { exact: true })).toHaveCount(2)
+})
+
+test('physical camera binding form keeps camera passwords out of web configuration', async ({
+  page,
+}) => {
+  await fixture(page)
+  let requestBody: Record<string, unknown> | undefined
+  await page.route('**/api/v1/devices/ipc/camera-connection', async (route) => {
+    requestBody = route.request().postDataJSON() as Record<string, unknown>
+    await route.fulfill({ json: { code: 'OK', data: { deviceId: 'ipc', version: 2 } } })
+  })
+  await page.goto('/devices/manage?id=ipc')
+  await page.getByRole('button', { name: '真实摄像头接入', exact: true }).click()
+  await page.getByLabel('采集器编号', { exact: true }).fill('camera-local')
+  await page.getByLabel('实机序列号', { exact: true }).fill('SERIAL-FIXTURE')
+  await page.getByLabel('启用真实采集', { exact: true }).check()
+  await page.getByRole('button', { name: '保存接入配置', exact: true }).click()
+  await expect.poll(() => requestBody).toBeDefined()
+  expect(requestBody).toEqual({
+    collectorId: 'camera-local',
+    expectedSerial: 'SERIAL-FIXTURE',
+    enabled: true,
+    expectedVersion: 1,
+  })
+  await expect(page.locator('input[type="password"]')).toHaveCount(0)
+})
+
 test('merged monitor renders region hierarchy, isolated devices, status nodes and a nonmodal inspector', async ({
   page,
 }) => {

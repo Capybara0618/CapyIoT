@@ -278,6 +278,7 @@ final class IssueQueries {
       case "SWITCH_DEVICE_ERROR" -> "交换机运行异常";
       case "SWITCH_OVERHEAT" -> "交换机温度过高";
       case "CAMERA_NO_VIDEO", "VIDEO_LOSS", "VIDEO_SIGNAL_LOSS" -> "视频信号中断";
+      case "CAMERA_STREAM_UNAVAILABLE" -> "摄像头视频取流失败";
       case "NVR_RECORDING_STOPPED" -> "录像停止";
       case "SWITCH_PORT_LINK_DOWN" -> "交换机端口断链";
       case "SWITCH_POE_FAULT" -> "交换机供电异常";

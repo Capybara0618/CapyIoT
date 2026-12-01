@@ -6,6 +6,7 @@ import ValueBadge from '../components/ValueBadge.vue'
 import ReadState from '../components/ReadState.vue'
 import ReadPager from '../components/ReadPager.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
+import CameraObservation from '../components/CameraObservation.vue'
 import {
   allowed,
   command,
@@ -52,7 +53,13 @@ const create = reactive({
   areaId: '',
   poeInput: true,
   poeOutput: false,
+  manufacturer: '',
+  model: '',
+  serialNumber: '',
+  managementIp: '',
 })
+const connectionEditing = ref(false)
+const connection = reactive({ collectorId: 'camera-local', expectedSerial: '', enabled: false })
 const edit = reactive({ name: '', assetStatus: '' }),
   rotationReason = ref(''),
   rotation = ref(false)
@@ -138,6 +145,12 @@ async function open(id: string) {
     const d = await core<Device>('/devices/' + encodeURIComponent(id))
     if (generation !== opening) return
     selected.value = d
+    connectionEditing.value = false
+    Object.assign(connection, {
+      collectorId: d.cameraConnection?.collectorId ?? 'camera-local',
+      expectedSerial: d.cameraConnection?.expectedSerial ?? d.serialNumber ?? '',
+      enabled: d.cameraConnection?.enabled ?? false,
+    })
     Object.assign(tabPages, { history: 1, faults: 1, maintenance: 1 })
     Object.assign(edit, { name: d.name, assetStatus: d.assetStatus })
     editing.value = false
@@ -175,6 +188,10 @@ async function register() {
       name: create.name,
       deviceType: create.deviceType,
       areaId: create.areaId,
+      manufacturer: create.manufacturer || null,
+      model: create.model || null,
+      serialNumber: create.serialNumber || null,
+      managementIp: create.managementIp || null,
       capabilities: {
         poeInput: create.deviceType === 'IPC' && create.poeInput,
         poeOutput: create.deviceType === 'SWITCH' && create.poeOutput,
@@ -197,6 +214,19 @@ async function save() {
   const d = selected.value
   await run(async () => {
     await command('/devices/' + d.deviceId, { ...edit, expectedVersion: d.version }, 'PATCH')
+    await open(d.deviceId)
+    await list.refresh()
+  })
+}
+async function saveConnection() {
+  if (!selected.value) return
+  const d = selected.value
+  await run(async () => {
+    await command(
+      '/devices/' + encodeURIComponent(d.deviceId) + '/camera-connection',
+      { ...connection, expectedVersion: d.version },
+      'PUT',
+    )
     await open(d.deviceId)
     await list.refresh()
   })
@@ -407,6 +437,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <section v-if="tab === 'overview'">
+        <CameraObservation :device="selected" />
         <div class="video-actions">
           <RouterLink :to="'/topology?deviceId=' + selected.deviceId">查看拓扑</RouterLink
           ><RouterLink :to="'/events?deviceId=' + selected.deviceId">查看事件</RouterLink
@@ -415,7 +446,31 @@ onBeforeUnmount(() => {
         <div v-if="canManage && selected.assetStatus !== 'RETIRED'" class="video-actions">
           <button @click="editing = !editing">编辑资产与投用状态</button
           ><button @click="rotation = !rotation">更换设备密钥</button>
+          <button
+            v-if="selected.deviceType === 'IPC'"
+            @click="connectionEditing = !connectionEditing"
+          >
+            真实摄像头接入
+          </button>
         </div>
+        <form v-if="connectionEditing" class="video-form" @submit.prevent="saveConnection">
+          <label
+            >采集器编号<input
+              v-model="connection.collectorId"
+              required
+              pattern="[A-Za-z0-9_-]{1,64}"
+              maxlength="64"
+          /></label>
+          <label
+            >实机序列号<input
+              v-model="connection.expectedSerial"
+              :required="connection.enabled"
+              maxlength="128"
+          /></label>
+          <label><input v-model="connection.enabled" type="checkbox" />启用真实采集</label>
+          <p class="video-notice">摄像头地址和密码在采集器本地配置；启用前核对实机序列号。</p>
+          <button class="primary" :disabled="busy">保存接入配置</button>
+        </form>
         <form v-if="editing" class="video-form" @submit.prevent="save">
           <label>设备名称<input v-model="edit.name" required maxlength="100" /></label
           ><label
@@ -521,7 +576,15 @@ onBeforeUnmount(() => {
             <option value="">请选择</option>
             <option v-for="a in areas" :key="a.areaId" :value="a.areaId">{{ a.name }}</option>
           </select></label
-        ><label v-if="create.deviceType === 'IPC'"
+        >
+        <details>
+          <summary>设备资料（可稍后填写）</summary>
+          <label>厂家<input v-model="create.manufacturer" maxlength="100" /></label>
+          <label>型号<input v-model="create.model" maxlength="100" /></label>
+          <label>序列号<input v-model="create.serialNumber" maxlength="128" /></label>
+          <label>管理地址<input v-model="create.managementIp" maxlength="64" /></label>
+        </details>
+        <label v-if="create.deviceType === 'IPC'"
           ><input v-model="create.poeInput" type="checkbox" />支持PoE输入</label
         ><label v-if="create.deviceType === 'SWITCH'"
           ><input v-model="create.poeOutput" type="checkbox" />支持PoE输出</label

@@ -8,6 +8,7 @@ import { formatTime } from '../domain'
 import ReadState from './ReadState.vue'
 import DeviceReference from './DeviceReference.vue'
 import ValueBadge from './ValueBadge.vue'
+import CameraObservation from './CameraObservation.vue'
 const props = defineProps<{ deviceId: string; revision: number }>()
 defineEmits<{ close: []; context: [id: string]; manage: [id: string] }>()
 const tab = ref('overview'),
@@ -96,7 +97,7 @@ watch(
             <dd>{{ device.areaName }}</dd>
           </div>
           <div>
-            <dt>最近心跳</dt>
+            <dt>{{ device.managedSource === 'HIKVISION' ? '最近可访问' : '最近心跳' }}</dt>
             <dd>{{ formatTime(device.lastHeartbeatReceivedAt) }}</dd>
           </div>
           <div>
@@ -112,6 +113,7 @@ watch(
             <dd><DeviceReference :device-id="upstream.sourceDeviceId" :link="false" /></dd>
           </div>
         </dl>
+        <CameraObservation :device="device" />
         <button class="monitor-context-link" @click="$emit('context', deviceId)">
           查看关联路径<ArrowUpRight :size="14" />
         </button>

@@ -24,6 +24,28 @@ export interface Device {
   name: string
   areaId: string
   areaName: string
+  managedSource?: 'SIMULATOR' | 'HIKVISION'
+  manufacturer?: string | null
+  model?: string | null
+  managementIp?: string | null
+  serialNumber?: string | null
+  cameraConnection?: {
+    collectorId: string
+    expectedSerial?: string
+    enabled: boolean
+    version: number
+  }
+  cameraObservation?: {
+    collectorId: string
+    deviceAccess: string
+    streamStatus: string
+    checkedAt: string
+    receivedAt: string
+    monitoringStatus: 'RUNNING' | 'INTERRUPTED'
+    model?: string | null
+    firmware?: string | null
+    serialNumber?: string | null
+  }
   assetStatus: string
   connectivityStatus: string
   operatingMode: string
@@ -418,6 +440,7 @@ export const labels: Record<string, string> = {
   POWER: 'PoE 供电',
   VIDEO: '录像通道',
   STATUS_OBSERVATION: '状态观察',
+  CAMERA_REPORT: '摄像头检测',
   DEVICE_FAULT: '设备故障',
   DEVICE_RECOVERED: '设备恢复',
   APPLIED: '已应用',

@@ -84,7 +84,7 @@ onMounted(async () => {
         <select v-model="filters.eventType" aria-label="事件类型">
           <option value="">全部业务事件</option>
           <option
-            v-for="t in ['STATUS_OBSERVATION', 'DEVICE_FAULT', 'DEVICE_RECOVERED']"
+            v-for="t in ['STATUS_OBSERVATION', 'CAMERA_REPORT', 'DEVICE_FAULT', 'DEVICE_RECOVERED']"
             :key="t"
             :value="t"
           >
