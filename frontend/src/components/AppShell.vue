@@ -51,11 +51,13 @@ const visiblePages = computed(() =>
       {
         ...page,
         title:
-          assignmentRole.value && path === '/workorders'
-            ? assignmentRole.value === 'REPAIR_TECH'
-              ? '我的维修'
-              : '我的验收'
-            : page.title,
+          platformOnly.value && path === '/dashboard'
+            ? '平台工作台'
+            : assignmentRole.value && path === '/workorders'
+              ? assignmentRole.value === 'REPAIR_TECH'
+                ? '我的维修'
+                : '我的验收'
+              : page.title,
       },
     ]
   }),

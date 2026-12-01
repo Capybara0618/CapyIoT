@@ -248,7 +248,7 @@ const nav: Record<Role, string[]> = {
   operator: ['运维工作台', '设备监控', '异常处理', '维修工单', 'AI 运维助手'],
   repairer: ['运维工作台', '我的维修', '设备监控', 'AI 运维助手'],
   acceptor: ['运维工作台', '我的验收', '设备监控', 'AI 运维助手'],
-  admin: ['运维工作台', '账号与授权', '系统可观测中心'],
+  admin: ['平台工作台', '账号与授权', '系统可观测中心'],
 }
 for (const role of Object.keys(definitions) as Role[]) {
   test(`${role} 的导航和账号菜单符合角色，四种桌面宽度布局正常`, async ({ page }) => {
@@ -333,6 +333,13 @@ for (const role of ['repairer', 'acceptor'] as const) {
     await expect(
       page.getByRole('button', { name: role === 'repairer' ? '待派修' : '维修中', exact: true }),
     ).toHaveCount(0)
+    await page.getByRole('button', { name: /^全部任务/ }).click()
+    await expect(page).toHaveURL(/view=all/)
+    await page.reload()
+    await expect(page.getByRole('button', { name: /^全部任务/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
   })
 }
 test('本人待办读取失败显示未知，不伪造零任务', async ({ page }) => {

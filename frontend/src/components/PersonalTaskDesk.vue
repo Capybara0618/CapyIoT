@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
             repairer ? '分派给我的维修' : '需要我独立验收'
           }}
         </h2>
-        <RouterLink to="/workorders">查看全部<ArrowUpRight :size="14" /></RouterLink>
+        <RouterLink to="/workorders?view=all">查看全部<ArrowUpRight :size="14" /></RouterLink>
       </div>
       <div class="queue-tabs" role="group" aria-label="我的任务阶段">
         <button
@@ -122,15 +122,14 @@ onBeforeUnmount(() => {
       <ul v-if="read.data.value?.items.length" class="personal-desk-tasks">
         <li v-for="order in read.data.value.items" :key="order.workOrderId">
           <div>
-            <strong>{{ order.title }}</strong
-            ><span>{{
+            <strong>{{ order.title }}</strong><span>{{
               order.deviceItems.find((item) => item.deviceRole === 'MAIN')?.deviceNameSnapshot ??
               order.deviceItems[0]?.deviceNameSnapshot
             }}</span
             ><small>{{ order.workOrderNo }} · {{ formatTime(order.createdAt) }}</small>
           </div>
-          <span class="priority">{{ order.priority }}</span
-          ><RouterLink :to="link(active.status, order.workOrderId)"
+          <span class="priority">{{ order.priority }}</span><RouterLink
+            :to="link(active.status, order.workOrderId)"
             >{{ active.action }}<ArrowUpRight :size="14"
           /></RouterLink>
         </li>

@@ -206,7 +206,14 @@ async function clearSource() {
   filterOrders()
 }
 async function reload(reset = false) {
-  void url.update({ status: status.value, ...filters, page: rows.value.page }).catch(() => {})
+  void url
+    .update({
+      status: status.value,
+      view: assignmentRole.value && !status.value ? 'all' : null,
+      ...filters,
+      page: rows.value.page,
+    })
+    .catch(() => {})
   await listing.refresh(reset)
   if (listing.data.value) rows.value = listing.data.value
   else if (reset) rows.value = { items: [], total: 0, page: rows.value.page, size: 20 }
@@ -292,7 +299,7 @@ async function submit() {
 onMounted(() =>
   run(async () => {
     await loadMe()
-    if (!route.query.status && assignmentRole.value)
+    if (!route.query.status && route.query.view !== 'all' && assignmentRole.value)
       status.value = assignmentRole.value === 'REPAIR_TECH' ? 'ASSIGNED' : 'VERIFYING'
     rows.value.page = url.page.value
     await reload()

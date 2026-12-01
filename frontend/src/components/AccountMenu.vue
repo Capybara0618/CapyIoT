@@ -121,8 +121,9 @@ onBeforeUnmount(() => {
       :aria-controls="id"
       @click="toggle"
     >
-      <span class="avatar">{{ login.slice(0, 1).toUpperCase() }}</span
-      ><span class="account-trigger-name">{{ name }}</span
+      <span class="avatar">{{ login.slice(0, 1).toUpperCase() }}</span><span
+        class="account-trigger-name"
+        >{{ name }}</span
       ><ChevronDown :size="14" :class="{ rotated: open }" />
     </button>
     <div
@@ -136,8 +137,7 @@ onBeforeUnmount(() => {
       <div class="account-identity">
         <span class="avatar">{{ login.slice(0, 1).toUpperCase() }}</span>
         <div>
-          <strong>{{ name }}</strong
-          ><span>{{ login }}</span>
+          <strong>{{ name }}</strong><span>{{ login }}</span>
         </div>
       </div>
       <div class="account-menu-group">
