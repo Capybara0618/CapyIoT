@@ -431,6 +431,27 @@ class FaultProtocolIntegrationTest {
     assertThrows(
         ApiProblem.class,
         () -> queries.page(actor(), "ACTIVE", null, null, null, null, null, 1, 101, "PARK-A"));
+
+    faults.noDispatch(
+        actor(), key(), "incident:" + id, new FaultModels.Reason("无需派修", version(id)), true);
+    var standalone =
+        store.db.queryForObject(
+            "SELECT anomaly_id FROM anomaly WHERE device_id='ipc-2'", String.class);
+    var newer =
+        faults.noDispatch(
+            actor(), key(), "anomaly:" + standalone, new FaultModels.Reason("已核查", 0L), true);
+    var newerId = newer.path("incidentId").asText();
+    assertFalse(newerId.isBlank());
+    store.db.update(
+        "UPDATE incident SET priority='P1',closed_at='2026-11-01 10:00:00' WHERE incident_id=?",
+        id);
+    store.db.update(
+        "UPDATE incident SET priority='P4',closed_at='2026-11-02 10:00:00' WHERE incident_id=?",
+        newerId);
+    var history = queries.page(actor(), "ENDED", null, null, null, null, null, 1, 1, "PARK-A");
+    assertEquals(2L, ((Number) history.get("total")).longValue());
+    assertEquals(
+        newerId, ((Map<?, ?>) ((List<?>) history.get("items")).getFirst()).get("sourceId"));
   }
 
   long version(String id) {

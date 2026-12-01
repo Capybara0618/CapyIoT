@@ -69,15 +69,16 @@ final class IssueQueries {
             + " source_id,a.park_id,a.anomaly_type title,CASE WHEN a.severity='FAULT' THEN 'P1'"
             + " WHEN a.severity='WARNING' THEN 'P2' ELSE 'P3' END priority,a.status"
             + " native_status,CASE WHEN a.status='ACTIVE' THEN 'TODO' ELSE 'ENDED' END"
-            + " stage,a.first_observed_at opened_at,a.decision_version version FROM anomaly a WHERE"
-            + " a.device_id IN (:av) AND (a.status IN ('ACTIVE','DISMISSED')) AND NOT EXISTS(SELECT"
-            + " 1 FROM incident_anomaly_link l WHERE l.anomaly_id=a.anomaly_id AND l.unlinked_at IS"
-            + " NULL) UNION ALL SELECT"
+            + " stage,a.first_observed_at opened_at,a.decision_version version,a.updated_at"
+            + " handled_at FROM anomaly a WHERE a.device_id IN (:av) AND (a.status IN"
+            + " ('ACTIVE','DISMISSED')) AND NOT EXISTS(SELECT 1 FROM incident_anomaly_link l WHERE"
+            + " l.anomaly_id=a.anomaly_id AND l.unlinked_at IS NULL) UNION ALL SELECT"
             + " CONCAT('incident:',i.incident_id),'incident',i.incident_id,i.park_id,i.title,i.priority,i.status,CASE"
             + " WHEN i.status IN ('CLOSED','REJECTED','NO_DISPATCH') THEN 'ENDED' WHEN"
             + " i.status='PENDING_CLOSE' THEN 'WAITING_CONFIRM' WHEN i.status='PROCESSING' THEN"
-            + " 'IN_PROGRESS' ELSE 'TODO' END,i.opened_at,i.version FROM incident i WHERE"
-            + " EXISTS(SELECT 1"
+            + " 'IN_PROGRESS' ELSE 'TODO'"
+            + " END,i.opened_at,i.version,COALESCE(i.closed_at,i.confirmed_at,i.updated_at) FROM"
+            + " incident i WHERE EXISTS(SELECT 1"
             + links
             + ") AND NOT EXISTS(SELECT 1"
             + links
@@ -114,7 +115,9 @@ final class IssueQueries {
                     store.db,
                     table,
                     "u.*",
-                    "u.priority,u.opened_at,u.issue_key",
+                    "ENDED".equals(stage)
+                        ? "u.handled_at DESC,u.issue_key"
+                        : "u.priority,u.opened_at,u.issue_key",
                     page,
                     size,
                     Views::row));
