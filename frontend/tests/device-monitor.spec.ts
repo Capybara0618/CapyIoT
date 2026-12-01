@@ -55,6 +55,7 @@ async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assign
       'incident.read',
       'workorder.read',
       'event.read',
+      ...(taskMode ? ['agent.use'] : []),
       ...(readonly || taskMode ? [] : ['device.manage', 'topology.manage']),
     ],
     scopeSummaries: [
@@ -212,7 +213,12 @@ async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assign
         asOf: new Date().toISOString(),
         completeness: 'COMPLETE',
       })
-    if (path === '/incidents' || path === '/workorders' || path.includes('/status-history'))
+    if (
+      path === '/issues' ||
+      path === '/incidents' ||
+      path === '/workorders' ||
+      path.includes('/status-history')
+    )
       return ok({ items: [], total: 0, page: 1, size: 20 })
     return ok([])
   })
