@@ -259,8 +259,7 @@ class WorkOperationsIntegrationTest {
     assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM work_order", Integer.class));
     doReturn(new FaultApi.IncidentRef("incident-1", "PARK-A", "OPEN", "P2", 1))
         .when(faults).prepareIssue(any());
-    when(faults.reserve(any()))
-        .thenAnswer(
+    doAnswer(
             i -> {
               WorkOrderApi.CommandBinding b = i.getArgument(0);
               return new FaultApi.Reservation(
@@ -269,7 +268,7 @@ class WorkOperationsIntegrationTest {
                   b,
                   null,
                   Instant.now());
-            });
+            }).when(faults).reserve(any());
     var result = orders.fromIssue(supervisor(), requestKey, key(), command);
     assertTrue(result.has("workOrderId"));
     assertEquals(
