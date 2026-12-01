@@ -298,7 +298,7 @@
   padding: 3px 8px;
   font-size: 12px;
 }
-.queue-empty {
+.queue-table .queue-empty {
   text-align: center;
   padding: 44px 12px !important;
   color: var(--text-muted);
