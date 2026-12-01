@@ -1,0 +1,391 @@
+import { expect, test, type Page } from '@playwright/test'
+import { resolve } from 'node:path'
+const definitions = {
+  supervisor: {
+    roles: ['OPS_SUPERVISOR'],
+    name: '运维主管',
+    permissions: [
+      'device.read',
+      'topology.read',
+      'event.read',
+      'anomaly.read',
+      'incident.read',
+      'workorder.read',
+      'workorder.create',
+      'workorder.assign',
+      'incident.review',
+      'incident.close',
+      'agent.use',
+      'agent.draft.confirm',
+      'platform.audit.read',
+    ],
+  },
+  operator: {
+    roles: ['OPS_OPERATOR'],
+    name: '运维人员',
+    permissions: [
+      'device.read',
+      'topology.read',
+      'event.read',
+      'anomaly.read',
+      'incident.read',
+      'workorder.read',
+      'workorder.create',
+      'agent.use',
+      'agent.draft.confirm',
+    ],
+  },
+  repairer: {
+    roles: ['REPAIR_TECH'],
+    name: '维修人员',
+    permissions: [
+      'device.read',
+      'topology.read',
+      'event.read',
+      'anomaly.read',
+      'incident.read',
+      'workorder.read',
+      'agent.use',
+      'workorder.repair.accept',
+      'workorder.repair.start',
+      'workorder.repair.record',
+      'workorder.repair.submit',
+    ],
+  },
+  acceptor: {
+    roles: ['ACCEPTANCE_STAFF'],
+    name: '验收人员',
+    permissions: [
+      'device.read',
+      'topology.read',
+      'event.read',
+      'anomaly.read',
+      'incident.read',
+      'workorder.read',
+      'agent.use',
+      'workorder.acceptance.pass',
+      'workorder.acceptance.reject',
+    ],
+  },
+  admin: {
+    roles: ['SYS_ADMIN'],
+    name: '平台管理员',
+    permissions: [
+      'platform.user.read',
+      'platform.user.manage',
+      'platform.grant.assign',
+      'platform.grant.revoke',
+      'platform.audit.read',
+    ],
+  },
+}
+type Role = keyof typeof definitions
+async function fixture(page: Page, role: Role, mixed = false) {
+  const def = definitions[role]
+  const user = {
+    userId: role,
+    loginName: role,
+    displayName: def.name,
+    authorizationVersion: 1,
+    roleCodes: [...def.roles, ...(mixed ? ['SYS_ADMIN'] : [])],
+    permissionCodes: [
+      ...new Set([...def.permissions, ...(mixed ? definitions.admin.permissions : [])]),
+    ],
+    scopeSummaries: [
+      {
+        grantId: 'g-' + role,
+        roleCode: def.roles[0],
+        scopeType:
+          role === 'admin'
+            ? 'NONE'
+            : ['repairer', 'acceptor'].includes(role)
+              ? 'ASSIGNED_TO_ME'
+              : 'PARK',
+        parkId: role === 'admin' ? null : 'CAMPUS-A',
+        rootAreaIds: [],
+        assignmentRelation:
+          role === 'repairer' ? 'REPAIRER' : role === 'acceptor' ? 'ACCEPTOR' : null,
+      },
+    ],
+  }
+  await page.addInitScript((user) => {
+    const saved = {
+      accessToken: 'fixture',
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+      user,
+    }
+    sessionStorage.setItem('capyiot.token', saved.accessToken)
+    sessionStorage.setItem('capyiot.session', JSON.stringify(saved))
+  }, user)
+  const requests: URL[] = [],
+    writes: { path: string; body: unknown }[] = []
+  const users = [
+    {
+      userId: 'u1',
+      loginName: 'zhang',
+      displayName: '张明',
+      status: 'ACTIVE',
+      version: 1,
+      grants: [
+        {
+          grantId: 'g1',
+          roleCode: 'REPAIR_TECH',
+          scopeType: 'ASSIGNED_TO_ME',
+          parkId: 'CAMPUS-A',
+          rootAreaIds: [],
+          assignmentRelation: 'REPAIRER',
+        },
+      ],
+    },
+    {
+      userId: 'u2',
+      loginName: 'li',
+      displayName: '李工',
+      status: 'DISABLED',
+      version: 2,
+      grants: [],
+    },
+  ]
+  const state = { failedReads: false, logoutFails: false }
+  await page.route('**/api/v1/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname.replace('/api/v1', '')
+    const ok = (data: unknown) => route.fulfill({ json: { code: 'OK', data } })
+    if (req.method() === 'GET') requests.push(url)
+    if (path === '/auth/me') return ok(user)
+    if (path === '/health') return ok({ status: 'UP' })
+    if (path === '/auth/logout')
+      return state.logoutFails
+        ? route.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '服务暂不可用' } })
+        : ok({ revoked: true })
+    if (req.method() !== 'GET') {
+      writes.push({ path, body: req.postDataJSON() })
+      if (path === '/users') {
+        const body = req.postDataJSON()
+        users.push({ userId: 'u3', ...body, status: 'ACTIVE', version: 0, grants: [] })
+      }
+      return ok({ created: true })
+    }
+    if (path === '/users')
+      return state.failedReads
+        ? route.fulfill({ status: 503, json: { code: 'UNAVAILABLE', message: '账号列表暂不可用' } })
+        : ok(users)
+    if (path.startsWith('/users/')) return ok(users.find((u) => u.userId === path.split('/')[2]))
+    if (path === '/workorders') {
+      if (state.failedReads)
+        return route.fulfill({
+          status: 503,
+          json: { code: 'UNAVAILABLE', message: '工单暂不可用' },
+        })
+      const status = url.searchParams.get('status') || 'OPEN'
+      const order = {
+        workOrderId: '1',
+        workOrderNo: 'WO-001',
+        title: '入口交换机检修',
+        sourceType: 'INCIDENT',
+        incidentId: 'i1',
+        priority: 'P2',
+        status,
+        version: 1,
+        description: '检查通信',
+        expectedResult: '恢复正常',
+        assignedRepairerId: role === 'repairer' ? role : 'other',
+        designatedAcceptorId: role === 'acceptor' ? role : 'other',
+        workCycleNo: 1,
+        createdAt: '2026-12-01T01:00:00Z',
+        deviceItems: [
+          {
+            deviceId: 'd1',
+            deviceRole: 'MAIN',
+            deviceNameSnapshot: '入口交换机',
+            assetCodeSnapshot: 'SW-001',
+          },
+        ],
+        repairRecords: [],
+        acceptanceRecords: [],
+        statusHistory: [],
+      }
+      return ok({ items: [order], total: 1, page: 1, size: 20 })
+    }
+    if (path === '/workorders/1')
+      return ok({
+        workOrderId: '1',
+        workOrderNo: 'WO-001',
+        title: '入口交换机检修',
+        status: 'VERIFYING',
+        version: 1,
+        description: '检查通信',
+        expectedResult: '恢复正常',
+        assignedRepairerId: 'other',
+        designatedAcceptorId: role,
+        workCycleNo: 1,
+        deviceItems: [],
+        repairRecords: [],
+        acceptanceRecords: [],
+        statusHistory: [],
+      })
+    if (path === '/devices/summary')
+      return ok({
+        total: 9,
+        online: 9,
+        offline: 0,
+        unknown: 0,
+        stale: 0,
+        abnormal: 0,
+        healthAvailability: 'AVAILABLE',
+      })
+    if (path === '/issues' || path === '/audit-records')
+      return ok({ items: [], total: 0, page: 1, size: 20 })
+    return ok([])
+  })
+  await page.goto('/dashboard')
+  await expect(page.getByRole('button', { name: '账号菜单', exact: true })).toBeVisible()
+  return { requests, writes, state }
+}
+const nav: Record<Role, string[]> = {
+  supervisor: ['运维工作台', '设备监控', '异常处理', '维修工单', 'AI 运维助手'],
+  operator: ['运维工作台', '设备监控', '异常处理', '维修工单', 'AI 运维助手'],
+  repairer: ['运维工作台', '我的维修', '设备监控', 'AI 运维助手'],
+  acceptor: ['运维工作台', '我的验收', '设备监控', 'AI 运维助手'],
+  admin: ['运维工作台', '账号与授权', '系统可观测中心'],
+}
+for (const role of Object.keys(definitions) as Role[]) {
+  test(`${role} 的导航和账号菜单符合角色，四种桌面宽度布局正常`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    const { writes } = await fixture(page, role)
+    await expect(page.locator('.sidebar nav a')).toHaveText(nav[role])
+    const trigger = page.getByRole('button', { name: '账号菜单', exact: true })
+    for (const width of [1600, 1440, 1280, 1024]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await trigger.click()
+      const menu = page.getByRole('menu', { name: '账号菜单' })
+      await expect(menu.getByRole('menuitem', { name: '账号信息', exact: true })).toBeFocused()
+      const bounds = await menu.boundingBox()
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+      if (width === 1440 && process.env.CAPYIOT_SCREENSHOT_DIR)
+        await page.screenshot({
+          path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, role + '-account.png'),
+        })
+      await page.keyboard.press('End')
+      await expect(menu.getByRole('menuitem', { name: '退出登录' })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await expect(trigger).toBeFocused()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+    }
+    await trigger.click()
+    await page.locator('main').click({ position: { x: 4, y: 4 } })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await trigger.click()
+    await page.getByRole('menuitem', { name: '账号信息', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '账号信息' })
+    await expect(dialog).toContainText(definitions[role].name)
+    await expect(dialog).toContainText(
+      role === 'admin'
+        ? '平台管理'
+        : ['repairer', 'acceptor'].includes(role)
+          ? '本人分派任务'
+          : '整个园区',
+    )
+    await dialog.getByRole('button', { name: '关闭详情' }).click()
+    if (role === 'admin')
+      await expect(page.getByRole('link', { name: '查看异常', exact: true })).toHaveCount(0)
+    expect(writes).toEqual([])
+  })
+}
+for (const role of ['repairer', 'acceptor'] as const) {
+  test(`${role} 的工作台和工单明确查询本人任务，隐藏无权操作`, async ({ page }) => {
+    const { requests } = await fixture(page, role)
+    await expect(
+      page.getByRole('heading', {
+        name: role === 'repairer' ? '我的维修工作台' : '我的验收工作台',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(page.locator('.personal-desk-tasks li')).toHaveCount(1)
+    const reads = requests.filter((url) => url.pathname.endsWith('/workorders'))
+    expect(reads.length).toBeGreaterThan(0)
+    expect(
+      reads.every(
+        (url) =>
+          url.searchParams.get(
+            role === 'repairer' ? 'assignedRepairerId' : 'designatedAcceptorId',
+          ) === role,
+      ),
+    ).toBe(true)
+    expect(
+      requests.some(
+        (url) => url.pathname.endsWith('/issues') || url.pathname.endsWith('/devices/summary'),
+      ),
+    ).toBe(false)
+    await page
+      .getByRole('link', { name: role === 'repairer' ? '我的维修' : '我的验收', exact: true })
+      .click()
+    await expect(page.locator('.queue-table tbody tr')).toHaveCount(1)
+    const latest = requests.filter((url) => url.pathname.endsWith('/workorders')).at(-1)!
+    expect(latest.searchParams.get('status')).toBe(role === 'repairer' ? 'ASSIGNED' : 'VERIFYING')
+    await expect(page.getByRole('button', { name: '创建维修工单' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '审阅草稿', exact: true })).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: role === 'repairer' ? '待派修' : '维修中', exact: true }),
+    ).toHaveCount(0)
+  })
+}
+test('本人待办读取失败显示未知，不伪造零任务', async ({ page }) => {
+  const { state } = await fixture(page, 'repairer')
+  await expect(page.locator('.personal-desk-tasks li')).toHaveCount(1)
+  state.failedReads = true
+  await page
+    .locator('.personal-task-desk')
+    .getByRole('button', { name: '刷新', exact: true })
+    .click()
+  await expect(page.locator('.read-state.warning')).toContainText('工单暂不可用')
+})
+test('管理员账号页搜索和新增复用既有命令，审计只保留入口', async ({ page }) => {
+  const { writes, requests } = await fixture(page, 'admin')
+  await page.locator('.sidebar').getByRole('link', { name: '账号与授权', exact: true }).click()
+  await expect(page.locator('.queue-table tbody tr')).toHaveCount(2)
+  await page.getByLabel('搜索账号或姓名').fill('张明')
+  await expect(page.locator('.queue-table tbody tr')).toHaveCount(1)
+  await page.getByRole('button', { name: '管理授权', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('本人分派任务')
+  await page.getByRole('button', { name: '关闭详情' }).click()
+  expect(requests.some((url) => url.pathname.endsWith('/audit-records'))).toBe(false)
+  await page.getByRole('button', { name: '新增账号', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '新增账号' })
+  await dialog.getByLabel('登录名', { exact: true }).fill('new-user')
+  await dialog.getByLabel('显示姓名').fill('新人员')
+  await dialog.getByLabel('初始密码').fill('fixture123')
+  expect(writes).toHaveLength(0)
+  await dialog.getByRole('button', { name: '创建账号', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes).toEqual([
+    {
+      path: '/users',
+      body: { loginName: 'new-user', displayName: '新人员', password: 'fixture123' },
+    },
+  ])
+  await page.getByLabel('搜索账号或姓名').fill('新人员')
+  await expect(page.locator('.queue-table tbody tr')).toContainText('new-user')
+})
+test('退出服务不可用时仍清除本地凭据并回到登录', async ({ page }) => {
+  const { state } = await fixture(page, 'operator')
+  state.logoutFails = true
+  await page.getByRole('button', { name: '账号菜单', exact: true }).click()
+  await page.getByRole('menuitem', { name: '退出登录' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(await page.evaluate(() => sessionStorage.getItem('capyiot.token'))).toBeNull()
+})
+test('主管与管理员双角色保留五个主入口，管理能力从账号菜单可达', async ({ page }) => {
+  await fixture(page, 'supervisor', true)
+  await expect(page.locator('.sidebar nav a')).toHaveText(nav.supervisor)
+  await page.getByRole('button', { name: '账号菜单', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: '账号与授权', exact: true })).toBeVisible()
+  await page.getByRole('menuitem', { name: '账号与授权', exact: true }).click()
+  await expect(page).toHaveURL(/\/administration$/)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})

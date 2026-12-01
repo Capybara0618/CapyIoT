@@ -12,6 +12,7 @@ import './operations.css'
 import './video.css'
 import './experience.css'
 import './queue.css'
+import './account.css'
 
 const app = createApp(App).use(router)
 void router.isReady().then(() => app.mount('#app'))

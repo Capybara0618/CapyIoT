@@ -1,8 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUpRight, ClipboardList, Check, ShieldCheck, Server, RefreshCw } from 'lucide-vue-next'
+import {
+  ArrowUpRight,
+  ClipboardList,
+  Check,
+  ShieldCheck,
+  Server,
+  RefreshCw,
+  UsersRound,
+  Activity,
+  History,
+} from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import PersonalTaskDesk from '../components/PersonalTaskDesk.vue'
+import { taskRole } from '../rolePresentation'
 import ReadState from '../components/ReadState.vue'
 import WorkbenchTaskContext from '../components/WorkbenchTaskContext.vue'
 import { allowed, loadMe, me, type Issue, type Order, type Page } from '../video'
@@ -21,6 +33,12 @@ type Summary = {
 }
 const route = useRoute()
 const canCreate = allowed('workorder.create')
+const assignmentRole = computed(() => taskRole(me.value?.roleCodes ?? []))
+const platformOnly = computed(
+  () =>
+    !!me.value?.roleCodes.includes('SYS_ADMIN') &&
+    !me.value?.permissionCodes.includes('device.read'),
+)
 const supervisor = computed(() => me.value?.roleCodes.includes('OPS_SUPERVISOR'))
 const overview = useScopedRead((signal) => scopedSnapshot<Summary>('/devices/summary', { signal }))
 function queue<T>(path: string) {
@@ -146,6 +164,7 @@ async function refresh(initial = false) {
   refreshError.value = ''
   try {
     await loadMe()
+    if (assignmentRole.value) return
     await Promise.allSettled([
       ...(me.value?.permissionCodes.includes('device.read') ? [overview.refresh()] : []),
       ...(me.value?.permissionCodes.includes('workorder.read') ? [acceptance.refresh()] : []),
@@ -160,7 +179,7 @@ async function refresh(initial = false) {
     refreshError.value = error instanceof Error ? error.message : '暂时无法刷新'
   } finally {
     refreshing.value = false
-    schedule()
+    if (!assignmentRole.value) schedule()
   }
 }
 function retryActive() {
@@ -186,7 +205,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="video-page supervisor-workbench">
+  <PersonalTaskDesk v-if="assignmentRole" :role="assignmentRole" />
+  <div v-else-if="platformOnly" class="video-page platform-home">
+    <PageHeader title="平台管理" />
+    <div class="platform-home-cards">
+      <RouterLink to="/administration"
+        ><UsersRound :size="26" />
+        <h2>账号与授权</h2>
+        <p>管理平台账号、角色和数据范围</p></RouterLink
+      ><RouterLink to="/observability"
+        ><Activity :size="26" />
+        <h2>系统运行</h2>
+        <p>查看后端服务与消息链路状态</p></RouterLink
+      ><RouterLink to="/operation-records"
+        ><History :size="26" />
+        <h2>操作记录</h2>
+        <p>核查账号授权及平台操作</p></RouterLink
+      >
+    </div>
+  </div>
+  <div v-else class="video-page supervisor-workbench">
     <PageHeader
       ><button :disabled="refreshing" @click="refresh()">
         <RefreshCw :size="15" :class="{ 'wb-spinning': refreshing }" />刷新概览

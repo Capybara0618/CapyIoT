@@ -27,7 +27,7 @@ test('login preserves a deep link, reports errors, and signs out', async ({ page
   await page.reload()
   await expect(page).toHaveURL(/\/devices\?connectivity=OFFLINE$/)
   await expect(page.getByRole('heading', { name: '设备资产中心' })).toBeVisible()
-  await page.locator('.user-menu summary').click()
+  await page.getByRole('button', { name: '账号菜单', exact: true }).click()
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Layers3, MapPin, Bell, ChevronDown, LogOut, RefreshCw, Menu } from 'lucide-vue-next'
+import { Layers3, MapPin, Bell, RefreshCw, Menu } from 'lucide-vue-next'
 import DetailDrawer from './DetailDrawer.vue'
+import AccountMenu from './AccountMenu.vue'
+import { taskRole } from '../rolePresentation'
 import { pages, navigationPending } from '../router'
-import { logout, session } from '../session'
 import { request, type Health } from '../api'
 import { authorizedParks, currentParkId, selectPark, loadMe, me } from '../authorization'
 
@@ -14,8 +15,6 @@ const health = ref<Health | null>(null)
 const checking = ref(false)
 const error = ref('')
 const navigationOpen = ref(false)
-const role = computed(() => session.value?.user.displayName ?? '当前用户')
-const supervisorPaths = ['/dashboard', '/devices', '/alarms', '/workorders', '/assistant']
 const pagePermissions: Record<string, string> = {
   '/devices': 'device.read',
   '/alarms': 'incident.read',
@@ -26,62 +25,48 @@ const pagePermissions: Record<string, string> = {
   '/operation-records': 'platform.audit.read',
   '/administration': 'platform.user.read',
 }
-const supervisor = computed(() => me.value?.roleCodes.includes('OPS_SUPERVISOR'))
+const assignmentRole = computed(() => taskRole(me.value?.roleCodes ?? []))
+const platformOnly = computed(
+  () =>
+    !!me.value?.roleCodes.includes('SYS_ADMIN') &&
+    !me.value?.permissionCodes.includes('device.read'),
+)
 function canSee(path: string) {
   return path === '/observability'
     ? !!me.value?.roleCodes.includes('SYS_ADMIN')
     : !pagePermissions[path] || !!me.value?.permissionCodes.includes(pagePermissions[path]!)
 }
+const primaryPaths = computed(() =>
+  platformOnly.value
+    ? ['/dashboard', '/administration', '/observability']
+    : assignmentRole.value
+      ? ['/dashboard', '/workorders', '/devices', '/assistant']
+      : ['/dashboard', '/devices', '/alarms', '/workorders', '/assistant'],
+)
+const visiblePages = computed(() =>
+  primaryPaths.value.flatMap((path) => {
+    const page = pages.find((p) => p.path === path)
+    if (!page || !canSee(path)) return []
+    return [
+      {
+        ...page,
+        title:
+          assignmentRole.value && path === '/workorders'
+            ? assignmentRole.value === 'REPAIR_TECH'
+              ? '我的维修'
+              : '我的验收'
+            : page.title,
+      },
+    ]
+  }),
+)
 const auxiliaryPages = computed(() =>
   pages.filter(
     (p) =>
       ['/operation-records', '/administration', '/observability'].includes(p.path) &&
-      canSee(p.path),
+      canSee(p.path) &&
+      !visiblePages.value.some((item) => item.path === p.path),
   ),
-)
-const visiblePages = computed(() =>
-  pages
-    .filter((page) => {
-      if (page.path === '/topology') return false
-      if (!canSee(page.path)) return false
-      if (supervisor.value) return supervisorPaths.includes(page.path)
-      if (page.path === '/operation-records')
-        return me.value?.permissionCodes.includes('platform.audit.read') ?? false
-      const admin = session.value?.user.roleCodes.includes('SYS_ADMIN')
-      const business = session.value?.user.roleCodes.some((role) => role !== 'SYS_ADMIN')
-      return ['/administration', '/observability'].includes(page.path)
-        ? admin
-        : page.path === '/dashboard' || business
-    })
-    .sort(
-      (a, b) =>
-        [
-          '/dashboard',
-          '/devices',
-          '/alarms',
-          '/workorders',
-          '/topology',
-          '/assistant',
-          '/events',
-          '/scenarios',
-          '/operation-records',
-          '/administration',
-          '/observability',
-        ].indexOf(a.path) -
-        [
-          '/dashboard',
-          '/devices',
-          '/alarms',
-          '/workorders',
-          '/topology',
-          '/assistant',
-          '/events',
-          '/scenarios',
-          '/operation-records',
-          '/administration',
-          '/observability',
-        ].indexOf(b.path),
-    ),
 )
 async function changePark(event: Event) {
   const id = (event.target as HTMLSelectElement).value
@@ -100,11 +85,6 @@ async function checkHealth() {
   } finally {
     checking.value = false
   }
-}
-
-async function signOut() {
-  await logout()
-  await router.replace('/login')
 }
 
 onMounted(() => {
@@ -158,7 +138,13 @@ onMounted(() => {
         </button>
         <div class="campus">
           <MapPin :size="16" /><span>{{
-            me ? (currentParkId ? '园区' : '无园区范围') : '正在核验范围'
+            me
+              ? platformOnly
+                ? '平台管理'
+                : currentParkId
+                  ? '园区'
+                  : '无园区范围'
+              : '正在核验范围'
           }}</span
           ><span v-if="currentParkId" class="campus-code">{{ currentParkId }}</span>
           <select
@@ -186,6 +172,7 @@ onMounted(() => {
             </button>
           </div>
           <RouterLink
+            v-if="canSee('/alarms')"
             class="icon-button header-alarms"
             to="/alarms"
             aria-label="查看异常"
@@ -193,22 +180,7 @@ onMounted(() => {
           >
             <Bell :size="18" />
           </RouterLink>
-          <details class="user-menu">
-            <summary>
-              <span class="avatar">{{
-                session?.user.loginName.slice(0, 1).toUpperCase()
-              }}</span><span>{{ role }}</span
-              ><ChevronDown :size="14" />
-            </summary>
-            <div class="user-popover">
-              <span>{{ session?.user.loginName }}</span><RouterLink
-                v-for="page in auxiliaryPages"
-                :key="page.path"
-                :to="page.path"
-                >{{ page.title }}</RouterLink
-              ><button @click="signOut"><LogOut :size="16" />退出登录</button>
-            </div>
-          </details>
+          <AccountMenu :links="auxiliaryPages" />
         </div>
       </header>
       <main id="main-content" class="page-content" tabindex="-1"><slot /></main>

@@ -26,6 +26,7 @@ import {
   type Page,
 } from '../video'
 import { formatTime } from '../domain'
+import { taskRole } from '../rolePresentation'
 import { Layers, ChevronDown, Plus, RefreshCw, CircleDot, FileText, X } from 'lucide-vue-next'
 const route = useRoute(),
   canCreate = allowed('workorder.create'),
@@ -49,14 +50,42 @@ const filters = reactive({
   from: String(route.query.from ?? ''),
   to: String(route.query.to ?? ''),
 })
-const orderTabs = [
-  { value: '', title: '全部工单' },
-  { value: 'OPEN', title: '待派修' },
-  { value: 'IN_PROGRESS', title: '维修中' },
-  { value: 'VERIFYING', title: '待验收' },
-  { value: 'CLOSED', title: '已完成' },
-]
-const otherStatuses = ['ASSIGNED', 'ACCEPTED', 'RETURNED', 'CANCELLED']
+const assignmentRole = computed(() => taskRole(me.value?.roleCodes ?? []))
+const orderTabs = computed(() =>
+  assignmentRole.value === 'REPAIR_TECH'
+    ? [
+        { value: '', title: '全部任务' },
+        { value: 'ASSIGNED', title: '待接单' },
+        { value: 'ACCEPTED', title: '已接单' },
+        { value: 'IN_PROGRESS', title: '维修中' },
+        { value: 'RETURNED', title: '验收退回' },
+      ]
+    : assignmentRole.value === 'ACCEPTANCE_STAFF'
+      ? [
+          { value: '', title: '全部任务' },
+          { value: 'VERIFYING', title: '待我验收' },
+          { value: 'CLOSED', title: '已完成' },
+        ]
+      : [
+          { value: '', title: '全部工单' },
+          { value: 'OPEN', title: '待派修' },
+          { value: 'IN_PROGRESS', title: '维修中' },
+          { value: 'VERIFYING', title: '待验收' },
+          { value: 'CLOSED', title: '已完成' },
+        ],
+)
+const otherStatuses = computed(() =>
+  [
+    'OPEN',
+    'ASSIGNED',
+    'ACCEPTED',
+    'IN_PROGRESS',
+    'VERIFYING',
+    'RETURNED',
+    'CLOSED',
+    'CANCELLED',
+  ].filter((value) => !orderTabs.value.some((tab) => tab.value === value)),
+)
 const status = ref(String(route.query.status ?? '')),
   error = ref(''),
   busy = ref(false)
@@ -143,6 +172,9 @@ const listing = useScopedRead(
         query({
           page: rows.value.page,
           status: status.value,
+          assignedRepairerId: assignmentRole.value === 'REPAIR_TECH' ? me.value?.userId : undefined,
+          designatedAcceptorId:
+            assignmentRole.value === 'ACCEPTANCE_STAFF' ? me.value?.userId : undefined,
           priority: filters.priority,
           from: filters.from ? new Date(filters.from).toISOString() : undefined,
           to: filters.to ? new Date(filters.to).toISOString() : undefined,
@@ -260,6 +292,8 @@ async function submit() {
 onMounted(() =>
   run(async () => {
     await loadMe()
+    if (!route.query.status && assignmentRole.value)
+      status.value = assignmentRole.value === 'REPAIR_TECH' ? 'ASSIGNED' : 'VERIFYING'
     rows.value.page = url.page.value
     await reload()
     recoverable.value =
@@ -288,6 +322,13 @@ watch(
 <template>
   <div class="video-page workorder-page">
     <PageHeader
+      :title="
+        assignmentRole === 'REPAIR_TECH'
+          ? '我的维修'
+          : assignmentRole === 'ACCEPTANCE_STAFF'
+            ? '我的验收'
+            : undefined
+      "
       ><button
         v-if="canCreate"
         class="primary"
@@ -296,7 +337,10 @@ watch(
         @click="creating = true"
       >
         <Plus :size="16" />创建工单</button
-      ><RouterLink class="queue-draft-link" to="/agent-drafts"
+      ><RouterLink
+        v-if="allowed('agent.draft.confirm').value"
+        class="queue-draft-link"
+        to="/agent-drafts"
         ><FileText :size="15" />审阅草稿</RouterLink
       ></PageHeader
     >
