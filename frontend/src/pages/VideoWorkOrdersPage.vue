@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkOrderCreate from '../components/WorkOrderCreate.vue'
 import DetailDrawer from '../components/DetailDrawer.vue'
+import TimeRangeFilter from '../components/TimeRangeFilter.vue'
 import ReadState from '../components/ReadState.vue'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -25,7 +26,7 @@ import {
   type Page,
 } from '../video'
 import { formatTime } from '../domain'
-import { ClipboardList, Plus, RefreshCw, CircleDot } from 'lucide-vue-next'
+import { Layers, ChevronDown, Plus, RefreshCw, CircleDot, FileText, X } from 'lucide-vue-next'
 const route = useRoute(),
   canCreate = allowed('workorder.create'),
   canAssign = allowed('workorder.assign'),
@@ -48,6 +49,14 @@ const filters = reactive({
   from: String(route.query.from ?? ''),
   to: String(route.query.to ?? ''),
 })
+const orderTabs = [
+  { value: '', title: '全部工单' },
+  { value: 'OPEN', title: '待派修' },
+  { value: 'IN_PROGRESS', title: '维修中' },
+  { value: 'VERIFYING', title: '待验收' },
+  { value: 'CLOSED', title: '已完成' },
+]
+const otherStatuses = ['ASSIGNED', 'ACCEPTED', 'RETURNED', 'CANCELLED']
 const status = ref(String(route.query.status ?? '')),
   error = ref(''),
   busy = ref(false)
@@ -148,10 +157,27 @@ const listing = useScopedRead(
     ),
   (r) => !r.items.length,
 )
-async function reload() {
+function filterOrders() {
+  rows.value.page = 1
+  void reload(true)
+}
+function setStatus(value: string) {
+  status.value = value
+  filterOrders()
+}
+function setRange(range: { from: string; to: string }) {
+  Object.assign(filters, range)
+  filterOrders()
+}
+async function clearSource() {
+  await url.update({ deviceId: null, incidentId: null, issueKey: null, page: 1 })
+  filterOrders()
+}
+async function reload(reset = false) {
   void url.update({ status: status.value, ...filters, page: rows.value.page }).catch(() => {})
-  await listing.refresh()
+  await listing.refresh(reset)
   if (listing.data.value) rows.value = listing.data.value
+  else if (reset) rows.value = { items: [], total: 0, page: rows.value.page, size: 20 }
 }
 const openingId = ref<string | null>(null)
 let opening = 0
@@ -265,14 +291,14 @@ watch(
       ><button
         v-if="canCreate"
         class="primary"
+        aria-label="创建维修工单"
         :disabled="!!uncertainWorkOrder"
         @click="creating = true"
       >
-        <Plus :size="16" />创建维修工单</button
-      ><RouterLink to="/agent-drafts">审阅 Agent 草稿</RouterLink
-      ><button :disabled="busy" @click="run(reload)">
-        <RefreshCw :size="15" />刷新
-      </button></PageHeader
+        <Plus :size="16" />创建工单</button
+      ><RouterLink class="queue-draft-link" to="/agent-drafts"
+        ><FileText :size="15" />审阅草稿</RouterLink
+      ></PageHeader
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section v-if="recoverable.length && !uncertainWorkOrder" class="video-panel">
@@ -302,102 +328,109 @@ watch(
     <p v-if="operation" class="video-muted" role="status">
       操作状态：{{ label(operation.state) }} · 核对时间 {{ formatTime(operation.checkedAt) }}
     </p>
-    <section class="video-panel">
-      <div class="panel-heading">
-        <h2>
-          <ClipboardList :size="18" />维修任务
-          <span class="inline-count">{{ listing.data.value?.total ?? '—' }} 项</span>
-        </h2>
+    <section class="video-panel queue-panel">
+      <div class="queue-tabs" role="group" aria-label="工单阶段">
+        <button
+          v-for="tab in orderTabs"
+          :key="tab.value"
+          :class="{ active: status === tab.value }"
+          :aria-pressed="status === tab.value"
+          @click="setStatus(tab.value)"
+        >
+          {{ tab.title
+          }}<span v-if="status === tab.value && listing.data.value" class="queue-tab-count">{{
+            rows.total
+          }}</span>
+        </button>
+        <label class="queue-overflow-status">
+          <select
+            :value="otherStatuses.includes(status) ? status : ''"
+            :class="{ selected: otherStatuses.includes(status) }"
+            aria-label="更多工单状态"
+            @change="setStatus(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">更多状态</option>
+            <option v-for="s in otherStatuses" :key="s" :value="s">{{ label(s) }}</option>
+          </select>
+        </label>
+      </div>
+      <div class="queue-toolbar" role="group" aria-label="工单筛选">
+        <label class="queue-select">
+          <Layers :size="16" aria-hidden="true" />
+          <select
+            v-model="filters.priority"
+            :class="{ selected: filters.priority }"
+            aria-label="工单优先级"
+            @change="filterOrders"
+          >
+            <option value="">全部优先级</option>
+            <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option></select
+          ><ChevronDown :size="14" aria-hidden="true" />
+        </label>
+        <TimeRangeFilter
+          :from="filters.from"
+          :to="filters.to"
+          label="建单时间"
+          @change="setRange"
+        />
+        <span
+          v-if="route.query.deviceId || route.query.incidentId || route.query.issueKey"
+          class="queue-scope-chip"
+          >{{ route.query.deviceId ? '当前设备' : '当前异常'
+          }}<button aria-label="取消来源筛选" @click="clearSource"><X :size="13" /></button
+        ></span>
+        <div class="queue-toolbar-meta">
+          <time v-if="listing.snapshot.value"
+            >更新于
+            {{ new Date(listing.snapshot.value.meta.receivedAt).toLocaleTimeString() }}</time
+          >
+          <button
+            class="queue-icon-button"
+            aria-label="刷新工单"
+            title="刷新"
+            :disabled="listing.loading.value || busy"
+            @click="reload()"
+          >
+            <RefreshCw :size="17" />
+          </button>
+        </div>
       </div>
       <ReadState
-        :status="listing.status.value"
+        :status="listing.status.value === 'empty' ? 'ready' : listing.status.value"
         :error="listing.error.value"
-        :updated-at="listing.snapshot.value?.meta.receivedAt"
-        @retry="reload"
+        @retry="reload()"
       />
-      <form
-        class="video-toolbar labeled-filters"
-        @submit.prevent="
-          () => {
-            rows.page = 1
-            reload()
-          }
-        "
-      >
-        <label
-          >优先级<select v-model="filters.priority" aria-label="工单优先级">
-            <option value="">全部优先级</option>
-            <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option>
-          </select></label
-        >
-        <label
-          >建单起始<input
-            v-model="filters.from"
-            type="datetime-local"
-            aria-label="建单起始" /></label
-        ><label
-          >建单截止<input v-model="filters.to" type="datetime-local" aria-label="建单截止" /></label
-        ><button>查询工单</button>
-      </form>
-      <div class="video-toolbar">
-        <select
-          v-model="status"
-          aria-label="工单状态"
-          @change="
-            run(async () => {
-              rows.page = 1
-              await reload()
-            })
-          "
-        >
-          <option value="">全部状态</option>
-          <option
-            v-for="s in [
-              'OPEN',
-              'ASSIGNED',
-              'ACCEPTED',
-              'IN_PROGRESS',
-              'VERIFYING',
-              'RETURNED',
-              'CLOSED',
-              'CANCELLED',
-            ]"
-            :key="s"
-            :value="s"
-          >
-            {{ label(s) }}
-          </option>
-        </select>
-      </div>
-      <div
-        v-show="!listing.loading.value || !!listing.data.value"
-        class="video-table-wrap data-reveal"
-      >
-        <table class="video-table responsive-records">
+      <div v-show="!!listing.data.value" class="video-table-wrap data-reveal">
+        <table class="video-table responsive-records queue-table">
           <thead>
             <tr>
               <th>工单</th>
-              <th>来源</th>
+              <th>维修对象</th>
               <th>优先级</th>
-              <th>状态</th>
-              <th>设备数</th>
-              <th></th>
+              <th>进度</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="o in rows.items" :key="o.workOrderId">
               <td class="record-identity">
-                <strong class="table-title">{{ o.title }}</strong>
-                <p class="video-muted">{{ o.workOrderNo }}</p>
+                <strong class="queue-title">{{ o.title }}</strong>
+                <span class="queue-subtitle">{{ o.workOrderNo }} · {{ label(o.sourceType) }}</span>
               </td>
-              <td data-label="来源">{{ label(o.sourceType) }}</td>
+              <td data-label="维修对象">
+                {{
+                  o.deviceItems.find((d) => d.deviceRole === 'MAIN')?.deviceNameSnapshot ??
+                  o.deviceItems[0]?.deviceNameSnapshot
+                }}<span v-if="o.deviceItems.length > 1" class="queue-subtitle"
+                  >共 {{ o.deviceItems.length }} 台设备</span
+                >
+              </td>
               <td data-label="优先级">
                 <span class="priority" :class="{ urgent: o.priority === 'P1' }">{{
                   o.priority
                 }}</span>
               </td>
               <td data-label="状态"><ValueBadge :value="o.status" /></td>
-              <td data-label="设备数">{{ o.deviceItems.length }}</td>
               <td class="record-actions">
                 <button
                   class="link"
@@ -409,14 +442,12 @@ watch(
                     class="action-pending"
                     aria-hidden="true"
                   ></span
-                  >查看与处置
+                  >查看详情
                 </button>
               </td>
             </tr>
             <tr v-if="listing.status.value === 'empty'">
-              <td colspan="6" class="video-muted">
-                暂无可见工单。维修或验收人员只能查看分派给自己的任务。
-              </td>
+              <td colspan="5" class="queue-empty">暂无符合条件的工单</td>
             </tr>
           </tbody>
         </table>
@@ -424,7 +455,7 @@ watch(
       <div class="video-pager">
         <span>共 {{ rows.total }} 项</span
         ><button
-          :disabled="busy || rows.page <= 1"
+          :disabled="busy || listing.loading.value || rows.page <= 1"
           @click="
             run(async () => {
               rows.page--
@@ -434,7 +465,7 @@ watch(
         >
           上一页</button
         ><button
-          :disabled="busy || rows.page * rows.size >= rows.total"
+          :disabled="busy || listing.loading.value || rows.page * rows.size >= rows.total"
           @click="
             run(async () => {
               rows.page++

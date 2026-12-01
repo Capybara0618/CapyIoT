@@ -316,7 +316,7 @@ test('foreground updates pause for an open drawer and hidden tabs; failed reads 
   })
   await expect.poll(reads).toBeGreaterThan(hidden)
   state.readFailure = true
-  await page.getByRole('button', { name: '刷新', exact: true }).first().click()
+  await page.getByRole('button', { name: '刷新异常', exact: true }).click()
   await expect(page.locator('.issue-table tbody tr')).toHaveCount(1)
   await expect(page.locator('.read-state.warning')).toContainText('异常列表暂不可用')
   expect(state.writes).toEqual([])

@@ -235,13 +235,13 @@ test('AC-02-2: a delayed earlier order response cannot replace the most recently
   await page
     .locator('tbody tr')
     .filter({ hasText: 'WO-a' })
-    .getByRole('button', { name: '查看与处置' })
+    .getByRole('button', { name: '查看详情' })
     .click()
   await started
   await page
     .locator('tbody tr')
     .filter({ hasText: 'WO-b' })
-    .getByRole('button', { name: '查看与处置' })
+    .getByRole('button', { name: '查看详情' })
     .click()
   await expect(page.getByRole('dialog')).toContainText('WO-b')
   const old = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/workorders/a')

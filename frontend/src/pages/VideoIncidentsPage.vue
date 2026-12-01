@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
 import IssueDrawer from '../components/IssueDrawer.vue'
+import TimeRangeFilter from '../components/TimeRangeFilter.vue'
+import { Layers, MapPin, ChevronDown, RefreshCw, X } from 'lucide-vue-next'
 import { loadMe, query, issueConditions, issueStages, type Issue, type Page, core } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -77,6 +79,14 @@ async function apply(next = 1) {
   await url.update({ ...filters, page: next, status: null })
   await refresh(true)
 }
+function setRange(range: { from: string; to: string }) {
+  Object.assign(filters, range)
+  void apply()
+}
+function clearDevice() {
+  filters.deviceId = ''
+  void apply()
+}
 function setStage(stage: string) {
   filters.stage = stage
   void apply()
@@ -123,56 +133,85 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="video-page issue-page">
-    <PageHeader
-      ><span v-if="updated" class="issue-updated">已更新 {{ updated }}</span
-      ><button :disabled="read.loading.value" @click="refresh()">刷新</button></PageHeader
-    >
-    <section class="video-panel">
-      <div class="issue-queue-tabs" role="group" aria-label="处理阶段">
+    <PageHeader />
+    <section class="video-panel queue-panel">
+      <div class="queue-tabs" role="group" aria-label="处理阶段">
         <button
           v-for="(name, key) in issueStages"
           :key="key"
           :class="{ active: filters.stage === key }"
+          :aria-pressed="filters.stage === key"
           @click="setStage(String(key))"
         >
-          {{ name }}
+          {{ name
+          }}<span v-if="filters.stage === key && read.data.value" class="queue-tab-count">{{
+            total
+          }}</span>
         </button>
       </div>
-      <form class="video-toolbar" @submit.prevent="apply()">
-        <select v-model="filters.priority" aria-label="优先级">
-          <option value="">全部优先级</option>
-          <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option></select
-        ><select v-model="filters.areaId" aria-label="区域">
-          <option value="">全部区域</option>
-          <option v-for="area in areas" :key="area.areaId" :value="area.areaId">
-            {{ area.name }}
-          </option></select
-        ><label>起始时间<input v-model="filters.from" type="datetime-local" /></label
-        ><label>截止时间<input v-model="filters.to" type="datetime-local" /></label
-        ><button>查询</button>
-      </form>
+      <div class="queue-toolbar" role="group" aria-label="异常筛选">
+        <label class="queue-select">
+          <Layers :size="16" aria-hidden="true" />
+          <select
+            v-model="filters.priority"
+            :class="{ selected: filters.priority }"
+            aria-label="优先级"
+            @change="apply()"
+          >
+            <option value="">全部优先级</option>
+            <option v-for="p in ['P1', 'P2', 'P3', 'P4']" :key="p">{{ p }}</option></select
+          ><ChevronDown :size="14" aria-hidden="true" />
+        </label>
+        <label class="queue-select area">
+          <MapPin :size="16" aria-hidden="true" />
+          <select
+            v-model="filters.areaId"
+            :class="{ selected: filters.areaId }"
+            aria-label="区域"
+            @change="apply()"
+          >
+            <option value="">全部区域</option>
+            <option v-for="area in areas" :key="area.areaId" :value="area.areaId">
+              {{ area.name }}
+            </option></select
+          ><ChevronDown :size="14" aria-hidden="true" />
+        </label>
+        <TimeRangeFilter :from="filters.from" :to="filters.to" @change="setRange" />
+        <span v-if="filters.deviceId" class="queue-scope-chip"
+          >当前设备<button aria-label="取消设备筛选" @click="clearDevice"><X :size="13" /></button
+        ></span>
+        <div class="queue-toolbar-meta">
+          <time v-if="updated">更新于 {{ updated }}</time>
+          <button
+            class="queue-icon-button"
+            aria-label="刷新异常"
+            title="刷新"
+            :disabled="read.loading.value"
+            @click="refresh()"
+          >
+            <RefreshCw :size="17" />
+          </button>
+        </div>
+      </div>
       <ReadState :status="read.status.value" :error="read.error.value" @retry="refresh()" />
       <div v-if="read.data.value?.items.length" class="video-table-wrap">
-        <table class="video-table issue-table">
+        <table class="video-table issue-table queue-table">
           <thead>
             <tr>
-              <th>异常现象</th>
-              <th>位置与影响</th>
-              <th>设备现况</th>
-              <th>处理阶段</th>
-              <th>下一步</th>
+              <th>现象与位置</th>
+              <th>设备现状</th>
+              <th>处理进度</th>
+              <th>优先级</th>
+              <th>发现时间</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="issue in read.data.value.items" :key="issue.issueKey">
               <td>
-                <strong>{{ issue.title }}</strong><span class="issue-row-meta"
-                  >{{ issue.priority }} · {{ formatTime(issue.openedAt) }}</span
-                >
-              </td>
-              <td>
-                <span class="issue-location">{{ location(issue) }}</span><span
-                  class="issue-row-meta"
+                <strong class="queue-title">{{ issue.title }}</strong>
+                <span class="queue-subtitle">{{ location(issue) }}</span>
+                <span class="queue-subtitle"
                   >{{ issue.devices[0]?.name
                   }}<template v-if="issue.affectedCount > 1">
                     等 {{ issue.affectedCount }} 台</template
@@ -189,6 +228,12 @@ onBeforeUnmount(() => {
                   issueStages[issue.stage]
                 }}</span>
               </td>
+              <td>
+                <span class="priority" :class="{ urgent: issue.priority === 'P1' }">{{
+                  issue.priority
+                }}</span>
+              </td>
+              <td>{{ formatTime(issue.openedAt) }}</td>
               <td>
                 <button class="link" @click="open(issue.issueKey)">
                   {{ nextLabels[issue.nextAction] ?? '查看详情' }}
@@ -217,22 +262,6 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style>
-.issue-queue-tabs {
-  display: flex;
-  gap: 8px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border, #e0e6ef);
-  margin-bottom: 20px;
-}
-.issue-queue-tabs button {
-  border: 0;
-  background: transparent;
-  color: var(--muted, #718096);
-}
-.issue-queue-tabs button.active {
-  background: #edf1fb;
-  color: #4565c3;
-}
 .issue-row-meta {
   display: block;
   color: var(--muted, #718096);
@@ -343,9 +372,5 @@ onBeforeUnmount(() => {
 .issue-updated {
   font-size: 13px;
   color: var(--muted, #718096);
-}
-.issue-table td {
-  padding-top: 22px;
-  padding-bottom: 22px;
 }
 </style>

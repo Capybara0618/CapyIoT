@@ -1,0 +1,326 @@
+/* Shared desktop queue layout: status, compact filters, then records. */
+.video-page .queue-panel {
+  padding: 0 22px;
+}
+.queue-tabs {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  border-bottom: 1px solid var(--border);
+  min-height: 61px;
+  overflow-x: auto;
+}
+.video-page .queue-tabs > button {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 18px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.video-page .queue-tabs > button.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.queue-tabs > button.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+}
+.queue-tab-count {
+  margin-left: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.queue-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0;
+}
+.video-page .queue-select {
+  display: flex;
+  align-items: center;
+  position: relative;
+  flex: 0 0 158px;
+  height: 36px;
+  color: var(--text-muted);
+}
+.queue-select > svg:first-child {
+  position: absolute;
+  left: 11px;
+  pointer-events: none;
+  z-index: 1;
+}
+.queue-select > svg:last-child {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+}
+.video-page .queue-select select {
+  appearance: none;
+  height: 36px;
+  min-height: 36px;
+  padding: 5px 29px 5px 35px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.video-page .queue-select.area {
+  flex-basis: 184px;
+}
+.queue-select:has(select.selected) {
+  color: var(--accent);
+}
+.video-page .queue-select select.selected {
+  border-color: var(--focus-border);
+  background: var(--accent-soft);
+}
+.queue-toolbar-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.video-page .queue-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+}
+.queue-icon-button:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+.queue-popover {
+  position: relative;
+  flex: 0 0 auto;
+}
+.video-page .queue-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  min-height: 36px;
+  padding: 5px 11px;
+  font-size: 13px;
+  border-radius: 6px;
+}
+.queue-filter-button span {
+  white-space: nowrap;
+}
+.video-page .queue-filter-button.selected {
+  color: var(--accent);
+  border-color: var(--focus-border);
+  background: var(--accent-soft);
+}
+.queue-popover-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 25;
+  width: 310px;
+  max-width: calc(100vw - 48px);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-float);
+}
+.queue-range-presets {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.video-page .queue-range-presets button {
+  flex: 1;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: var(--surface-hover);
+}
+.queue-range-form {
+  display: grid;
+  gap: 12px;
+}
+.video-page .queue-range-form input {
+  min-height: 36px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.queue-range-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+.video-page .queue-range-actions button {
+  min-height: 34px;
+  padding: 5px 14px;
+  font-size: 13px;
+}
+.queue-filter-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+.queue-overflow-status {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.video-page .queue-overflow-status select {
+  width: 115px;
+  min-height: 32px;
+  border: 0;
+  padding: 5px;
+  font-size: 13px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.video-page .queue-overflow-status select.selected {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.queue-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  max-width: 100%;
+}
+.video-page .queue-scope-chip button {
+  border: 0;
+  background: transparent;
+  min-height: 24px;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+}
+.queue-table th {
+  font-weight: 500;
+  background: var(--surface-tint);
+}
+.queue-table th:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.queue-table th:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.queue-table th,
+.queue-table td {
+  padding: 14px 12px;
+}
+.queue-table td {
+  font-size: 13px;
+}
+.queue-table td:first-child {
+  min-width: 235px;
+  white-space: normal;
+}
+.queue-table .queue-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.queue-table .queue-subtitle {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 3px;
+  max-width: 410px;
+  overflow-wrap: anywhere;
+}
+.queue-table td:last-child {
+  text-align: right;
+}
+.queue-table th:last-child {
+  text-align: right;
+}
+.queue-panel .video-pager {
+  margin: 0;
+  padding: 16px 0;
+  min-height: 66px;
+}
+.queue-panel .video-pager > span:first-child {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.video-page .queue-panel .video-pager button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.queue-panel .read-state {
+  margin: 0;
+  padding: 18px 8px;
+}
+.queue-panel .read-refresh-slot {
+  margin: 0;
+}
+.queue-panel .issue-condition::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 7px;
+  vertical-align: 1px;
+}
+.queue-panel .issue-stage {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.queue-empty {
+  text-align: center;
+  padding: 44px 12px !important;
+  color: var(--text-muted);
+}
+.queue-draft-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+}
+@media (max-width: 1280px) {
+  .queue-tabs {
+    gap: 18px;
+  }
+  .queue-toolbar-meta time {
+    display: none;
+  }
+  .video-page .queue-panel {
+    padding: 0 18px;
+  }
+}
