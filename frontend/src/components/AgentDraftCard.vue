@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AgentDraftReview from './AgentDraftReview.vue'
-import { type AgentDraft, loadDraft, decideDraft } from '../agentDrafts'
+import { type AgentDraft, loadDraft, decideDraft, pendingDraftDecisions } from '../agentDrafts'
 import { allowed } from '../video'
 import { sessionVersion } from '../readContext'
-const props = defineProps<{ draftId: string }>()
-const emit = defineEmits<{ updated: [draft: AgentDraft] }>()
+const props = defineProps<{ draftId: string; compact?: boolean }>()
+const emit = defineEmits<{
+  updated: [draft: AgentDraft]
+  busyChange: [value: boolean]
+  dirtyChange: [value: boolean]
+}>()
 const draft = ref<AgentDraft | null>(null),
   error = ref(''),
-  busy = ref(false),
+  submitting = ref(false),
   now = ref(Date.now())
+const decisionScope = sessionVersion() + ':' + props.draftId
+const busy = computed(() => submitting.value || pendingDraftDecisions.has(decisionScope))
 const canConfirm = computed(
   () => allowed('agent.draft.confirm').value && allowed('workorder.create').value,
 )
+watch(busy, (value) => emit('busyChange', value), { immediate: true })
 const keys = new Map<string, string>()
 const owner = Symbol('draft-card')
 function settled(event: Event) {
@@ -60,7 +67,8 @@ async function decide(action: 'confirm' | 'reject', reason?: string) {
     current = ++generation
   reading?.abort()
   clearTimeout(poll)
-  busy.value = true
+  submitting.value = true
+  pendingDraftDecisions.add(decisionScope)
   error.value = ''
   if (!keys.has(key)) keys.set(key, crypto.randomUUID())
   try {
@@ -75,7 +83,8 @@ async function decide(action: 'confirm' | 'reject', reason?: string) {
       error.value = (e as Error).message
     }
   } finally {
-    busy.value = false
+    submitting.value = false
+    pendingDraftDecisions.delete(decisionScope)
     attempts = 0
     // A focus/permission recheck can replace this card while the durable command finishes.
     // Let its replacement read the same draft receipt; never submit a second command.
@@ -102,6 +111,8 @@ watch(
 onBeforeUnmount(() => {
   window.removeEventListener('capyiot:draft-decision-settled', settled)
   ++generation
+  emit('busyChange', false)
+  emit('dirtyChange', false)
   reading?.abort()
   clearTimeout(poll)
   clearInterval(clock)
@@ -115,6 +126,8 @@ onBeforeUnmount(() => {
       :busy="busy"
       :can-confirm="canConfirm"
       :now="now"
+      :compact="compact"
+      @dirty-change="emit('dirtyChange', $event)"
       @decide="decide"
     />
     <div v-else class="video-panel">

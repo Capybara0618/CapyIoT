@@ -24,7 +24,7 @@ interface Pending {
   key: string
   runId?: string
 }
-interface Progress {
+export interface AgentProgress {
   callId: string
   label: string
   status: string
@@ -47,11 +47,12 @@ export function useAgentChat() {
     sending = ref(false),
     creating = ref(false),
     loadingOlder = ref(false)
-  const progress = ref<Progress[]>([]),
+  const progress = ref<AgentProgress[]>([]),
     phase = ref(''),
     currentRunId = ref(''),
     hasOlder = ref(false),
     authEpoch = ref(0)
+  const runSteps = ref<Record<string, AgentProgress[]>>({})
   const authorized = ref(false)
   const canUse = computed(() => authorized.value && allowed('agent.use').value)
   const blocked = computed(
@@ -90,6 +91,7 @@ export function useAgentChat() {
     messages.value = []
     runs.value = {}
     progress.value = []
+    runSteps.value = {}
     currentRunId.value = ''
     ++authEpoch.value
   }
@@ -237,6 +239,7 @@ export function useAgentChat() {
       const old = progress.value.findIndex((item) => item.callId === callId)
       if (old < 0 && progress.value.length < 20) progress.value.push(row)
       else if (old >= 0) progress.value[old] = row
+      runSteps.value[event.runId] = [...progress.value]
     }
     if (event.name === 'answer.delta') {
       if (
@@ -268,7 +271,11 @@ export function useAgentChat() {
       notice.value = '本次查询未完成。请查看运行状态；查询失败不表示设备没有异常。'
     if (event.name === 'run.cancelled') notice.value = '本次查询已停止，已保存的记录和草稿会保留。'
   }
-  async function submit(content: string = input.value.trim(), key: string = crypto.randomUUID()) {
+  async function submit(
+    content: string = input.value.trim(),
+    key: string = crypto.randomUUID(),
+    conversationTitle?: string,
+  ) {
     if (!content || content.length > 12000 || blocked.value || !canUse.value) return
     error.value = ''
     notice.value = ''
@@ -281,7 +288,7 @@ export function useAgentChat() {
     if (!id.value) {
       creating.value = true
       try {
-        const conversation = await createConversation(content.slice(0, 60))
+        const conversation = await createConversation((conversationTitle ?? content).slice(0, 60))
         adopting = conversation.conversationId
         await router.replace('/assistant/' + conversation.conversationId)
         void loadList().catch(() => {})
@@ -489,6 +496,7 @@ export function useAgentChat() {
     sending,
     creating,
     progress,
+    runSteps,
     phase,
     currentRunId,
     hasOlder,

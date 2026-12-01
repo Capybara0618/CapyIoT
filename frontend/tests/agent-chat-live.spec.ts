@@ -52,6 +52,7 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
     .getByLabel('运维问题', { exact: true })
     .fill('draft-fixture MANUAL 请为这些视频设备准备一份独立维修工单草稿，等我在页面确认。')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await page.getByRole('button', { name: /查看草稿/ }).click()
   const card = page.getByRole('region', { name: '工单草稿审阅' })
   await expect(card.getByRole('heading', { name: 'A区视频设备维修草稿' })).toBeVisible({
     timeout: 45000,
@@ -73,6 +74,7 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
   await expect(card.getByRole('link', { name: /查看正式工单 WO-/ })).toBeVisible({ timeout: 20000 })
   expect((await api(page, '/workorders')).data.total).toBe(before + 1)
   await page.reload()
+  await page.getByRole('button', { name: /查看草稿/ }).click()
   await expect(page.getByRole('link', { name: /查看正式工单 WO-/ })).toBeVisible()
   expect((await api(page, '/workorders')).data.total).toBe(before + 1)
   await page.screenshot({
@@ -104,7 +106,7 @@ test('leaving an active POST stream cancels the run and reopening restores its f
       { timeout: 10000 },
     )
     .toBeTruthy()
-  await page.getByRole('link', { name: '设备资产', exact: true }).click()
+  await page.getByRole('link', { name: '设备监控', exact: true }).click()
   await expect
     .poll(async () => (await api(page, '/agent/runs/' + runId)).data.status, { timeout: 15000 })
     .toBe('CANCELLED')

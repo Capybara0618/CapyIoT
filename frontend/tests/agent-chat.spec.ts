@@ -181,15 +181,14 @@ test('chat consumes POST SSE, renders referenced facts and restores history with
     'href',
     '/topology?deviceId=ipc-one',
   )
-  await expect(page.getByRole('link', { name: '设备 ipc-one', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: '查看设备', exact: true })).toHaveAttribute(
     'href',
     '/devices?id=ipc-one',
   )
-  await expect(page.getByRole('link', { name: '故障 incident-one', exact: true })).toHaveAttribute(
-    'href',
-    '/alarms?issueKey=incident:incident-one',
-  )
-  await expect(page.getByRole('link', { name: '工单 101', exact: true })).toHaveAttribute(
+  await expect(
+    page.locator('.agent-result-panel').getByRole('link', { name: '查看异常', exact: true }),
+  ).toHaveAttribute('href', '/alarms?issueKey=incident:incident-one')
+  await expect(page.getByRole('link', { name: '查看工单', exact: true })).toHaveAttribute(
     'href',
     '/workorders?id=101',
   )
@@ -207,7 +206,7 @@ test('historical answers and citations disappear when current access changes', a
   state.redacted = true
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(page.getByText('入口摄像机当前离线', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: '设备 ipc-one', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '查看设备', exact: true })).toHaveCount(0)
   await expect(page.getByText(/历史回答与引用已隐藏/)).toBeVisible()
 })
 test('an interrupted stream is reconciled and can be explicitly cancelled', async ({ page }) => {

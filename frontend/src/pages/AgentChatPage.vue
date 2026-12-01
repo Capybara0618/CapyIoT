@@ -1,18 +1,37 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
 import AgentAnswer from '../components/AgentAnswer.vue'
 import AgentDraftCard from '../components/AgentDraftCard.vue'
-import { activeRun, runStatus } from '../agentChat'
+import { activeRun, type AgentRun } from '../agentChat'
 import { useAgentChat } from '../useAgentChat'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import AgentEvidence from '../components/AgentEvidence.vue'
+import AgentRunActivity from '../components/AgentRunActivity.vue'
+import { useChatScroll } from '../composables/useChatScroll'
+import {
+  PanelLeft,
+  PanelRight,
+  Plus,
+  RefreshCw,
+  FileText,
+  MessageSquare,
+  Monitor,
+  CircleAlert,
+  ClipboardList,
+  ArrowUp,
+  Square,
+  X,
+  ArrowDown,
+  ChevronRight,
+} from 'lucide-vue-next'
 import { core, issuePath, type Device, type Incident, type Order, type Issue } from '../video'
 import { requireIdentity } from '../authorization'
 
-const route = useRoute()
+const route = useRoute(),
+  router = useRouter()
 const context = ref<{
   label: string
   type: string
@@ -86,13 +105,12 @@ watch(
   { immediate: true },
 )
 
-const historyOpen = ref(false)
+const historyOpen = ref(window.innerWidth >= 1280)
 const chat = useAgentChat()
 const {
   id,
   list,
   total,
-  messages,
   runs,
   input,
   error,
@@ -100,7 +118,8 @@ const {
   loading,
   loadingOlder,
   sending,
-  progress,
+  runSteps,
+  currentRunId,
   phase,
   hasOlder,
   authEpoch,
@@ -109,28 +128,160 @@ const {
   blocked,
   turns,
 } = chat
-const transcript = ref<HTMLElement | null>(null)
+const transcript = ref<HTMLElement | null>(null),
+  transcriptContent = ref<HTMLElement | null>(null)
+const composer = ref<HTMLTextAreaElement | null>(null),
+  inputRegion = ref<HTMLElement | null>(null)
 const loadingBacklog = ref(false)
-const title = computed(
-  () => list.value.find((item) => item.conversationId === id.value)?.title ?? '新的运维对话',
+const scroll = useChatScroll(transcript, transcriptContent, loadingBacklog)
+const panelRunId = ref(''),
+  panelTab = ref<'draft' | 'evidence'>('draft'),
+  evidenceId = ref(''),
+  draftVisited = ref(false)
+const panelBusy = ref(false),
+  panelDirty = ref(false),
+  panelClose = ref<HTMLButtonElement | null>(null)
+let panelOrigin: HTMLElement | null = null
+const selectedRun = computed(() => {
+  const run = runs.value[panelRunId.value]
+  return run?.contentStatus === 'VISIBLE' && canUse.value ? run : null
+})
+const visibleTitle = (value: string) =>
+  value.startsWith('[业务定位上下文：') ? '关联事项核查' : value
+const title = computed(() =>
+  id.value
+    ? visibleTitle(list.value.find((item) => item.conversationId === id.value)?.title ?? '运维对话')
+    : 'AI 运维助手',
 )
 const stoppable = computed(
   () => sending.value || Object.values(runs.value).some((run) => activeRun(run.status)),
 )
+const welcome = computed(() => !turns.value.length && !loading.value && !stoppable.value)
+watch(welcome, async (value, previous) => {
+  if (!previous || value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const before = inputRegion.value?.getBoundingClientRect().top
+  await nextTick()
+  const region = inputRegion.value
+  if (before !== undefined && region) {
+    const delta = before - region.getBoundingClientRect().top
+    if (Math.abs(delta) > 24)
+      region.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], {
+        duration: 220,
+        easing: 'cubic-bezier(.2,.7,.2,1)',
+      })
+  }
+})
 const examples = [
-  '查看当前视频设备的连接状态',
-  '分析多台摄像机离线的关联线索',
-  '查找尚未完成的维修工单',
+  { title: '检查设备状态', text: '查看当前园区设备的连接状态', icon: Monitor },
+  { title: '分析当前异常', text: '分析当前异常，并区分已核查事实与待确认线索', icon: CircleAlert },
+  { title: '查找维修工单', text: '查找尚未完成的维修工单', icon: ClipboardList },
 ]
-watch(
-  () => [messages.value.length, sending.value],
-  async () => {
-    if (loadingBacklog.value) return
-    await nextTick()
-    if (transcript.value && !loadingOlder.value)
-      transcript.value.scrollTop = transcript.value.scrollHeight
-  },
+const historyGroups = computed(() => {
+  const today = new Date(),
+    yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  return ['今天', '昨天', '更早']
+    .map((name) => ({
+      name,
+      items: list.value.filter((item) => {
+        const date = new Date(item.lastMessageAt ?? item.createdAt).toDateString()
+        return (
+          (date === today.toDateString()
+            ? '今天'
+            : date === yesterday.toDateString()
+              ? '昨天'
+              : '更早') === name
+        )
+      }),
+    }))
+    .filter((group) => group.items.length)
+})
+function mayClosePanel() {
+  if (panelBusy.value) return false
+  return !panelDirty.value || window.confirm('草稿审阅尚未提交，是否放弃本次勾选和拒绝原因？')
+}
+function closePanel(restore = true) {
+  if (!mayClosePanel()) return false
+  panelRunId.value = ''
+  panelDirty.value = false
+  draftVisited.value = false
+  if (restore) panelOrigin?.focus()
+  return true
+}
+async function showResult(run: AgentRun, tab: 'draft' | 'evidence', selectedId = '') {
+  if (run.contentStatus !== 'VISIBLE' || !canUse.value || panelBusy.value) return
+  if (panelRunId.value !== run.runId && !closePanel(false)) return
+  panelOrigin = document.activeElement as HTMLElement
+  panelRunId.value = run.runId
+  panelTab.value = tab
+  evidenceId.value = selectedId
+  if (tab === 'draft') draftVisited.value = true
+  historyOpen.value = false
+  await nextTick()
+  panelClose.value?.focus()
+}
+function toggleHistory() {
+  if (!historyOpen.value && !closePanel(false)) return
+  historyOpen.value = !historyOpen.value
+}
+function leave() {
+  if (!canUse.value) return true
+  if (chat.creating.value) return false
+  if (!mayClosePanel()) return false
+  return !input.value.trim() || window.confirm('输入的消息尚未发送，是否离开此对话？')
+}
+onBeforeRouteLeave(leave)
+onBeforeRouteUpdate(
+  (to, from) =>
+    (chat.creating.value && !from.params.conversationId && !!to.params.conversationId) ||
+    to.params.conversationId === from.params.conversationId ||
+    leave(),
 )
+async function refreshChat() {
+  if (mayClosePanel()) await chat.reload()
+}
+async function newConversation() {
+  if (id.value) await router.push('/assistant')
+  else {
+    if (!leave()) return
+    input.value = ''
+    closePanel(false)
+  }
+  await nextTick()
+  composer.value?.focus()
+}
+async function chooseExample(text: string) {
+  input.value = text
+  await nextTick()
+  composer.value?.focus()
+}
+function removeContext() {
+  context.value = null
+  contextGeneration++
+}
+function userParts(content: string | null) {
+  if (content?.startsWith('[业务定位上下文：')) {
+    const split = content.indexOf(']\n\n')
+    if (split >= 0) return { text: content.slice(split + 3), context: content.slice(0, split + 1) }
+  }
+  return { text: content, context: '' }
+}
+watch(id, () => {
+  panelRunId.value = ''
+  panelDirty.value = false
+  panelBusy.value = false
+  draftVisited.value = false
+  void scroll.reset()
+})
+watch(canUse, (value) => {
+  if (!value) panelRunId.value = ''
+})
+watch(input, async () => {
+  await nextTick()
+  if (!composer.value) return
+  composer.value.style.height = 'auto'
+  composer.value.style.height = Math.min(composer.value.scrollHeight, 160) + 'px'
+})
 async function loadOlder() {
   if (loadingBacklog.value) return
   const height = transcript.value?.scrollHeight ?? 0
@@ -198,161 +349,279 @@ async function submitWithContext() {
     error.value = '包含上下文后的消息超过12000字符，请缩短问题'
     return
   }
-  await chat.submit(content)
+  scroll.following.value = true
+  await chat.submit(content, undefined, input.value.trim())
 }
 </script>
 
 <template>
   <div class="video-page agent-page">
-    <PageHeader
-      ><button :disabled="sending || loading || !id" @click="chat.reload()">
-        刷新对话
-      </button></PageHeader
-    >
-    <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-    <div class="agent-chat-layout">
-      <aside class="agent-sessions" :class="{ expanded: historyOpen }" aria-label="运维对话历史">
+    <header class="agent-workspace-header page-header">
+      <div class="agent-heading">
         <button
-          class="agent-history-toggle"
+          class="agent-icon-button"
+          :aria-label="historyOpen ? '收起历史对话' : '查看历史对话'"
           :aria-expanded="historyOpen"
-          @click="historyOpen = !historyOpen"
+          :disabled="panelBusy"
+          @click="toggleHistory"
         >
-          {{ historyOpen ? '收起历史对话' : '查看历史对话' }}
+          <PanelLeft :size="18" />
+        </button>
+        <h1>{{ title }}</h1>
+      </div>
+      <div class="agent-header-actions">
+        <button
+          class="agent-icon-button"
+          title="刷新对话"
+          aria-label="刷新对话"
+          :disabled="sending || loading || !id || panelBusy"
+          @click="refreshChat()"
+        >
+          <RefreshCw :size="16" /></button
+        ><button v-if="id" class="agent-new-button" :disabled="panelBusy" @click="newConversation">
+          <Plus :size="16" />新对话</button
+        ><RouterLink v-else class="agent-draft-history" to="/agent-drafts"
+          ><FileText :size="15" />审阅草稿</RouterLink
+        >
+      </div>
+    </header>
+    <p v-if="error" class="video-error agent-alert" role="alert">{{ error }}</p>
+    <div
+      class="agent-chat-layout"
+      :class="{ 'with-history': historyOpen, 'with-result': panelRunId }"
+    >
+      <aside v-if="historyOpen" class="agent-sessions" aria-label="运维对话历史">
+        <button class="agent-new-session" @click="newConversation">
+          <Plus :size="15" />新对话
         </button>
         <div class="agent-history-content">
-          <RouterLink class="agent-new-session" to="/assistant" @click="historyOpen = false"
-            >新建对话</RouterLink
-          >
-          <h2>最近对话</h2>
           <nav class="agent-session-list" aria-label="会话列表">
-            <RouterLink
-              v-for="item in list"
-              :key="item.conversationId"
-              :to="'/assistant/' + encodeURIComponent(item.conversationId)"
-              :class="{ selected: item.conversationId === id }"
-              @click="historyOpen = false"
-              ><strong>{{ item.title }}</strong></RouterLink
-            >
+            <section v-for="group in historyGroups" :key="group.name">
+              <h2>{{ group.name }}</h2>
+              <RouterLink
+                v-for="item in group.items"
+                :key="item.conversationId"
+                :to="'/assistant/' + encodeURIComponent(item.conversationId)"
+                :class="{ selected: item.conversationId === id }"
+                :aria-current="item.conversationId === id ? 'page' : undefined"
+                ><MessageSquare :size="15" /><span>{{ visibleTitle(item.title) }}</span></RouterLink
+              >
+            </section>
+            <p v-if="!list.length && !loading" class="agent-history-empty">暂无历史对话</p>
           </nav>
           <button
             v-if="list.length < total"
+            class="link"
             @click="chat.loadList(true).catch((e) => (error = e.message))"
           >
             加载更多对话
           </button>
         </div>
       </aside>
-      <section class="agent-conversation" aria-label="AI运维对话">
-        <header class="agent-conversation-title">
-          <h2>{{ title }}</h2>
-        </header>
-        <div v-if="context" class="video-notice">
-          <RouterLink :to="context.path">当前{{ context.type }}：{{ context.label }}</RouterLink>
-          <button
-            type="button"
-            class="link"
-            @click="
-              () => {
-                context = null
-                contextGeneration++
-              }
-            "
-          >
-            移除上下文
-          </button>
+      <section
+        class="agent-conversation"
+        :class="{ 'is-welcome': welcome }"
+        aria-label="AI运维对话"
+      >
+        <div v-if="context && !welcome" class="agent-context-row">
+          <span class="agent-context-chip"
+            ><RouterLink :to="context.path">{{ context.type }} · {{ context.label }}</RouterLink
+            ><button aria-label="移除上下文" @click="removeContext"><X :size="13" /></button
+          ></span>
         </div>
-        <div ref="transcript" class="agent-transcript" role="log" aria-label="对话记录">
-          <div v-if="!turns.length && !loading" class="agent-welcome">
-            <h2>从一个运维问题开始</h2>
-            <p>查询设备、核查故障或准备维修工单。</p>
-            <div class="agent-examples">
-              <button
-                v-for="example in examples"
-                :key="example"
-                :disabled="!canUse || blocked"
-                @click="input = example"
-              >
-                {{ example }}
-              </button>
-            </div>
-          </div>
-          <button
-            v-if="hasOlder"
-            :disabled="loadingOlder"
-            class="agent-load-older"
-            @click="loadOlder"
-          >
-            {{ loadingOlder ? '正在读取…' : '查看更早消息' }}
-          </button>
-          <ReadState v-if="loading" status="loading" />
-          <article v-for="turn in turns" :key="turn.message.messageId" class="agent-turn">
-            <div v-if="turn.message.role === 'USER'" class="agent-user-message">
-              <p>{{ turn.message.content }}</p>
-            </div>
-            <div v-if="turn.run" class="agent-assistant-message" :data-run-id="turn.run.runId">
-              <div class="agent-answer-heading">
-                <strong>运维助手</strong><span>{{ runStatus(turn.run.status) }}</span>
-              </div>
-              <AgentAnswer :run="turn.run" />
-              <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">
-                本次查询未完成，不能据此判断设备正常或没有异常。你可以调整问题后重新查询。
-              </p>
-              <p v-if="turn.run.status === 'CANCELLED'" class="video-muted">
-                查询已停止。已保存的证据和草稿仍可按当前权限核查。
-              </p>
-              <AgentDraftCard
-                v-if="turn.run.draftId && turn.run.contentStatus === 'VISIBLE'"
-                :key="authEpoch + ':' + turn.run.draftId"
-                :draft-id="turn.run.draftId"
-                @updated="(draft) => draftUpdated(turn.run!.runId, draft)"
-              />
-            </div>
-          </article>
-          <div v-if="sending" class="agent-progress" role="status" aria-live="polite">
-            <p>{{ phase }}</p>
-            <ul v-if="progress.length">
-              <li v-for="step in progress" :key="step.callId">
-                <span>{{ step.label }}</span><small>{{
-                  step.status === 'STARTED'
-                    ? '进行中'
-                    : ['SUCCEEDED', 'EMPTY'].includes(step.status)
-                      ? '已完成'
-                      : '未完成'
-                }}</small>
-              </li>
-            </ul>
-          </div>
+        <div v-if="welcome" class="agent-welcome">
+          <MessageSquare :size="35" :stroke-width="1.6" aria-hidden="true" />
+          <h2>今天需要核查什么？</h2>
+          <p>查询设备、分析异常、准备维修草稿。</p>
         </div>
-        <form class="agent-composer" @submit.prevent="submitWithContext()">
-          <p v-if="notice" class="video-notice" role="status">{{ notice }}</p>
-          <label for="agent-message">运维问题</label
-          ><textarea
-            id="agent-message"
-            v-model="input"
-            :disabled="!canUse || blocked"
-            maxlength="12000"
-            rows="3"
-            placeholder="描述设备、区域和需要核查的问题…"
-            @keydown="submitKey"
-          />
-          <div class="agent-composer-actions">
-            <small>{{ input.length }}/12000 · Ctrl + Enter 发送 · 发送后才调用模型</small
-            ><button v-if="stoppable" type="button" @click="chat.stop()">停止查询</button
-            ><button v-else class="primary" :disabled="!canUse || blocked || !input.trim()">
-              发送消息
+        <div
+          v-show="!welcome"
+          ref="transcript"
+          class="agent-transcript"
+          role="log"
+          aria-label="对话记录"
+          @scroll="scroll.scroll"
+        >
+          <div ref="transcriptContent" class="agent-transcript-content">
+            <button
+              v-if="hasOlder"
+              :disabled="loadingOlder"
+              class="agent-load-older"
+              @click="loadOlder"
+            >
+              {{ loadingOlder ? '正在读取…' : '查看更早消息' }}
             </button>
+            <ReadState v-if="loading && !turns.length" status="loading" />
+            <article v-for="turn in turns" :key="turn.message.messageId" class="agent-turn">
+              <div v-if="turn.message.role === 'USER'" class="agent-user-message">
+                <p>{{ userParts(turn.message.content).text }}</p>
+                <details v-if="userParts(turn.message.content).context" class="agent-sent-context">
+                  <summary>随消息带入的上下文</summary>
+                  <p>{{ userParts(turn.message.content).context }}</p>
+                </details>
+              </div>
+              <div v-if="turn.run" class="agent-assistant-message" :data-run-id="turn.run.runId">
+                <div class="agent-answer-heading">
+                  <span class="agent-brand-mark" aria-hidden="true"></span><strong>运维助手</strong>
+                </div>
+                <AgentRunActivity
+                  :run="turn.run"
+                  :steps="runSteps[turn.run.runId] ?? []"
+                  :phase="turn.run.runId === currentRunId ? phase : undefined"
+                />
+                <AgentAnswer
+                  :run="turn.run"
+                  @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
+                />
+                <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">
+                  本次查询未完成，不能据此判断设备正常或没有异常。你可以调整问题后重新查询。
+                </p>
+                <p v-if="turn.run.status === 'CANCELLED'" class="video-muted">
+                  查询已停止。已保存的证据和草稿仍可按当前权限核查。
+                </p>
+                <button
+                  v-if="turn.run.draftId && turn.run.contentStatus === 'VISIBLE'"
+                  class="agent-draft-result"
+                  @click="showResult(turn.run, 'draft')"
+                >
+                  <FileText :size="23" /><span
+                    ><strong>维修工单草稿</strong
+                    ><small>{{
+                      turn.run.executionStatus === 'SUCCEEDED'
+                        ? '已有执行回执，点击核查'
+                        : '查看内容与当前状态'
+                    }}</small></span
+                  ><span class="agent-result-action">查看草稿<ChevronRight :size="15" /></span>
+                </button>
+              </div>
+            </article>
+            <div v-if="sending && !currentRunId" class="agent-progress" role="status">
+              <span class="action-pending" aria-hidden="true"></span>{{ phase }}
+            </div>
           </div>
-          <p v-if="sending" class="video-muted">
-            切换会话或离开页面会停止当前查询，已保存结果会保留。
-          </p>
+        </div>
+        <div ref="inputRegion" class="agent-input-region">
+          <button
+            v-if="!welcome && !scroll.following.value"
+            class="agent-jump-bottom"
+            @click="scroll.bottom"
+          >
+            <ArrowDown :size="14" />回到最新消息
+          </button>
+          <p v-if="notice" class="video-notice agent-notice" role="status">{{ notice }}</p>
           <p v-if="notice && !stoppable" class="agent-recovery-actions">
-            <button type="button" @click="chat.reload()">核对已保存状态</button
+            <button type="button" @click="refreshChat()">核对已保存状态</button
             ><button v-if="canRetry" type="button" @click="chat.retryMessage()">
               按原请求重试消息
             </button>
           </p>
-        </form>
+          <form class="agent-composer" @submit.prevent="submitWithContext()">
+            <span v-if="context && welcome" class="agent-context-chip"
+              ><RouterLink :to="context.path">{{ context.type }} · {{ context.label }}</RouterLink
+              ><button type="button" aria-label="移除上下文" @click="removeContext">
+                <X :size="13" /></button
+            ></span>
+            <label class="sr-only" for="agent-message">运维问题</label
+            ><textarea
+              id="agent-message"
+              ref="composer"
+              v-model="input"
+              :disabled="!canUse || blocked"
+              maxlength="12000"
+              rows="2"
+              :placeholder="welcome ? '描述你要核查的问题…' : '继续追问，或补充现场情况…'"
+              @keydown="submitKey"
+            />
+            <div class="agent-composer-actions">
+              <span>{{ stoppable ? '离开对话会停止本次查询' : 'Ctrl + Enter 发送' }}</span
+              ><button
+                v-if="stoppable"
+                type="button"
+                class="agent-stop-button"
+                aria-label="停止查询"
+                @click="chat.stop()"
+              >
+                <Square :size="13" fill="currentColor" />停止</button
+              ><button
+                v-else
+                class="primary agent-send-button"
+                aria-label="发送消息"
+                title="发送消息"
+                :disabled="!canUse || blocked || !input.trim()"
+              >
+                <ArrowUp :size="19" />
+              </button>
+            </div>
+          </form>
+          <div v-if="welcome" class="agent-examples">
+            <button
+              v-for="example in examples"
+              :key="example.title"
+              :disabled="!canUse || blocked"
+              @click="chooseExample(example.text)"
+            >
+              <component :is="example.icon" :size="15" />{{ example.title }}
+            </button>
+          </div>
+        </div>
       </section>
+      <aside
+        v-if="panelRunId"
+        class="agent-result-panel"
+        aria-label="查询结果详情"
+        @keydown.esc.prevent.stop="closePanel()"
+      >
+        <header class="agent-result-header">
+          <div role="group" aria-label="结果类型">
+            <button
+              v-if="selectedRun?.draftId"
+              :class="{ active: panelTab === 'draft' }"
+              :disabled="panelBusy"
+              @click="
+                panelTab = 'draft'
+                draftVisited = true
+              "
+            >
+              工单草稿</button
+            ><button
+              :class="{ active: panelTab === 'evidence' }"
+              :disabled="panelBusy"
+              @click="panelTab = 'evidence'"
+            >
+              来源证据
+            </button>
+          </div>
+          <button
+            ref="panelClose"
+            class="agent-icon-button"
+            aria-label="收起结果侧栏"
+            :disabled="panelBusy"
+            @click="closePanel()"
+          >
+            <PanelRight :size="17" />
+          </button>
+        </header>
+        <div class="agent-result-content">
+          <template v-if="selectedRun"
+            ><AgentDraftCard
+              v-if="draftVisited && selectedRun.draftId"
+              v-show="panelTab === 'draft'"
+              :key="authEpoch + ':' + selectedRun.draftId"
+              :draft-id="selectedRun.draftId"
+              compact
+              @busy-change="panelBusy = $event"
+              @dirty-change="panelDirty = $event"
+              @updated="(draft) => draftUpdated(draft.runId, draft)" /><AgentEvidence
+              v-if="panelTab === 'evidence'"
+              :key="selectedRun.runId"
+              :run="selectedRun"
+              :selected-id="evidenceId"
+          /></template>
+          <p v-else class="agent-side-empty" role="status">
+            正在按当前权限核查结果，原内容已隐藏。
+          </p>
+        </div>
+      </aside>
     </div>
   </div>
 </template>

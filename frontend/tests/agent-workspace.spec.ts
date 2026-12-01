@@ -1,0 +1,365 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function fixture(
+  page: Page,
+  options: { count?: number; draft?: boolean; running?: boolean } = {},
+) {
+  const user = {
+    userId: 'fixture-supervisor',
+    loginName: 'supervisor',
+    displayName: '运维主管',
+    roleCodes: ['OPS_SUPERVISOR'],
+    authorizationVersion: 1,
+    permissionCodes: [
+      'agent.use',
+      'agent.draft.confirm',
+      'workorder.create',
+      'device.read',
+      'incident.read',
+    ],
+    scopeSummaries: [
+      {
+        grantId: 'g',
+        roleCode: 'OPS_SUPERVISOR',
+        scopeType: 'PARK',
+        parkId: 'CAMPUS-A',
+        rootAreaIds: [],
+      },
+    ],
+  }
+  await page.addInitScript((user) => {
+    const saved = {
+      accessToken: 'offline-workspace',
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
+      user,
+    }
+    sessionStorage.setItem('capyiot.token', saved.accessToken)
+    sessionStorage.setItem('capyiot.session', JSON.stringify(saved))
+  }, user)
+  const stamp = new Date().toISOString()
+  const evidence = {
+    evidenceId: 'e1',
+    summary: '入口交换机存在通信异常',
+    retrievedAt: stamp,
+    freshnessStatus: 'FRESH',
+    completeness: 'INCOMPLETE',
+    toolName: 'get_device_detail',
+    sourceObjects: [{ sourceType: 'DEVICE', sourceId: 'sw1' }],
+  }
+  const makeRun = (n: number) => ({
+    runId: 'r' + n,
+    conversationId: 'c1',
+    requestKey: 'key-' + n,
+    status: options.running ? 'RUNNING' : options.draft ? 'WAITING_CONFIRMATION' : 'SUCCEEDED',
+    startedAt: stamp,
+    finishedAt: options.running ? null : stamp,
+    answerMessageId: 'a' + n,
+    answer: options.running
+      ? null
+      : {
+          facts: [{ statement: '第 ' + n + ' 次核查：入口设备存在异常', evidenceIds: ['e1'] }],
+          inferences: [
+            { statement: '共同上游可能影响下游摄像机，根因待确认', evidenceIds: ['e1'] },
+          ],
+          recommendations: ['检查交换机供电与上联链路'],
+          unknowns: ['仍需现场核查'],
+        },
+    toolCallCount: options.running ? 0 : 1,
+    draftId: options.draft ? 'd1' : null,
+    executionStatus: 'NOT_EXECUTED',
+    errorCode: null,
+    version: 1,
+    contentStatus: 'VISIBLE',
+    evidenceReferences: [evidence],
+  })
+  const state = {
+    runs: Array.from({ length: options.count ?? 1 }, (_, i) => makeRun(i + 1)),
+    messagePosts: 0,
+    decisions: [] as unknown[],
+    keys: [] as string[],
+    redacted: false,
+    conflict: false,
+    hold: false,
+    release: undefined as (() => void) | undefined,
+    titles: [] as string[],
+    sent: [] as string[],
+    reads: [] as string[],
+  }
+  const draft = {
+    draftId: 'd1',
+    runId: 'r1',
+    revision: 2,
+    contentHash: 'a'.repeat(64),
+    status: 'PENDING_CONFIRMATION',
+    expiresAt: new Date(Date.now() + 600000).toISOString(),
+    confirmedAt: null,
+    evidenceStatus: 'VERIFIED',
+    summary: '入口设备通信检修',
+    payload: {
+      sourceType: 'INCIDENT',
+      incidentId: 'i1',
+      title: '入口设备通信检修',
+      description: '检查交换机供电与上联链路',
+      workCategory: '设备维修',
+      priority: 'P2',
+      priorityReason: null,
+      expectedResult: '通信恢复正常',
+      deviceItems: [{ deviceId: 'sw1', deviceRole: 'MAIN', issueDescription: '通信异常' }],
+    },
+    devices: [
+      { deviceId: 'sw1', name: '入口接入交换机', assetCode: 'SW-001', deviceType: 'SWITCH' },
+    ],
+    relatedEvidenceReferences: [evidence],
+    execution: null as null | {
+      executionId: string
+      status: string
+      workOrderId: string
+      workOrderNo: string
+      errorCode: null
+    },
+  }
+  const conversation = {
+    conversationId: 'c1',
+    title: '入口设备离线排查',
+    status: 'ACTIVE',
+    createdAt: stamp,
+    lastMessageAt: stamp,
+  }
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname.replace('/api/v1', '')
+    const ok = (data: unknown, status = 200) =>
+      route.fulfill({ status, json: { code: 'OK', data } })
+    if (request.method() === 'GET') state.reads.push(path + url.search)
+    if (path === '/auth/me') return ok(user)
+    if (path === '/health') return ok({ status: 'UP' })
+    if (path === '/agent/conversations' && request.method() === 'POST') {
+      state.titles.push(request.postDataJSON().title)
+      return ok(conversation, 201)
+    }
+    if (path === '/agent/conversations')
+      return ok({ items: [conversation], total: 1, page: 1, size: 20 })
+    if (path.endsWith('/messages')) {
+      state.messagePosts++
+      state.sent.push(request.postDataJSON().content)
+      const run = makeRun(state.runs.length + 1)
+      state.runs.push(run)
+      const frames = [
+        ['run.started', {}],
+        [
+          'tool.started',
+          { toolCallId: 'call1', toolName: 'get_device_detail', thinking: 'hidden-reasoning' },
+        ],
+        [
+          'tool.completed',
+          { toolCallId: 'call1', toolName: 'get_device_detail', status: 'SUCCEEDED' },
+        ],
+        ['run.completed', { status: run.status }],
+      ]
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: frames
+          .map(
+            ([name, data], i) =>
+              `id: ${i + 1}\nevent: ${name}\ndata: ${JSON.stringify({ runId: run.runId, seq: i + 1, ...(data as object) })}\n\n`,
+          )
+          .join(''),
+      })
+    }
+    if (path.startsWith('/agent/runs/')) {
+      const run = state.runs.find((item) => item.runId === path.split('/')[3])!
+      if (path.endsWith('/cancel')) {
+        run.status = 'CANCELLED'
+        run.answer = null
+      }
+      return ok(run)
+    }
+    if (path === '/agent/conversations/c1')
+      return ok({
+        ...conversation,
+        messages: state.runs.flatMap((item, i) => {
+          const run = structuredClone(item)
+          if (state.redacted) {
+            run.contentStatus = 'REDACTED_BY_CURRENT_AUTHORIZATION'
+            run.answer = null
+            run.evidenceReferences = []
+          }
+          return [
+            {
+              messageId: 'u' + i,
+              messageSeq: i * 2 + 1,
+              role: 'USER',
+              content: '核查入口设备 ' + i,
+              contentStatus: 'AVAILABLE',
+              createdAt: stamp,
+              runId: run.runId,
+              run,
+            },
+            {
+              messageId: 'a' + i,
+              messageSeq: i * 2 + 2,
+              role: 'ASSISTANT',
+              content: null,
+              contentStatus: run.contentStatus,
+              createdAt: stamp,
+              runId: run.runId,
+              run,
+            },
+          ]
+        }),
+        hasMoreBefore: false,
+      })
+    if (path.startsWith('/agent/drafts/d1')) {
+      if (request.method() === 'POST') {
+        state.decisions.push(request.postDataJSON())
+        state.keys.push(request.headers()['idempotency-key']!)
+        if (state.hold) await new Promise<void>((resolve) => (state.release = resolve))
+        if (state.conflict)
+          return route.fulfill({
+            status: 409,
+            json: { code: 'DRAFT_REVISION_MISMATCH', message: '草稿版本已变化，请重新审阅' },
+          })
+        draft.status = 'EXECUTED'
+        draft.execution = {
+          executionId: 'exec1',
+          status: 'SUCCEEDED',
+          workOrderId: '1',
+          workOrderNo: 'WO-001',
+          errorCode: null,
+        }
+      }
+      return ok(draft)
+    }
+    if (path.startsWith('/issues/')) return ok({ title: '入口设备通信异常', nativeStatus: 'OPEN' })
+    return ok([])
+  })
+  return { state, draft }
+}
+
+test('新对话居中输入，建议只填入，发送后保留真实查询过程', async ({ page }) => {
+  const { state } = await fixture(page, { count: 0 })
+  await page.goto('/assistant?issueKey=incident:i1')
+  await expect(page.getByRole('heading', { name: '今天需要核查什么？' })).toBeVisible()
+  await page.getByRole('button', { name: '检查设备状态', exact: true }).click()
+  await expect(page.getByLabel('运维问题', { exact: true })).toHaveValue(
+    '查看当前园区设备的连接状态',
+  )
+  expect(state.messagePosts).toBe(0)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await expect(page.getByText('第 1 次核查：入口设备存在异常', { exact: true })).toBeVisible()
+  expect(state.messagePosts).toBe(1)
+  expect(state.titles).toEqual(['查看当前园区设备的连接状态'])
+  expect(state.sent[0]).toContain('[业务定位上下文：异常')
+  await expect(page.locator('.agent-activity')).not.toHaveAttribute('open')
+  await page.locator('.agent-activity summary').click()
+  await expect(page.locator('.agent-activity')).toContainText('核查设备详情')
+  expect(await page.locator('body').innerText()).not.toContain('hidden-reasoning')
+})
+
+test('引用打开证据侧栏并收起历史，Escape 关闭并恢复焦点', async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/assistant/c1')
+  const citation = page.getByRole('button', { name: '查看证据 1', exact: true }).first()
+  await citation.click()
+  await expect(page.getByRole('complementary', { name: '运维对话历史' })).toHaveCount(0)
+  const pane = page.getByRole('complementary', { name: '查询结果详情' })
+  await expect(pane).toContainText('此来源仅包含部分记录')
+  await expect(pane.getByRole('link', { name: '查看设备', exact: true })).toHaveAttribute(
+    'href',
+    '/devices?id=sw1',
+  )
+  await page.keyboard.press('Escape')
+  await expect(pane).toHaveCount(0)
+  await expect(citation).toBeFocused()
+  await page.getByRole('button', { name: '查看历史对话', exact: true }).click()
+  await expect(page.getByRole('navigation', { name: '会话列表' })).toBeVisible()
+})
+
+test('草稿按需审阅，保留版本绑定与焦点重查期间的原确认请求', async ({ page }) => {
+  const { state } = await fixture(page, { draft: true })
+  await page.goto('/assistant/c1')
+  await expect(page.getByRole('region', { name: '工单草稿审阅' })).toHaveCount(0)
+  expect(state.decisions).toHaveLength(0)
+  await page.getByRole('button', { name: /查看草稿/ }).click()
+  const card = page.getByRole('region', { name: '工单草稿审阅' })
+  const confirm = card.getByRole('button', { name: '确认创建正式工单', exact: true })
+  await expect(confirm).toBeDisabled()
+  await card.getByRole('checkbox').check()
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByRole('button', { name: '收起结果侧栏' }).click()
+  await expect(card.getByRole('checkbox')).toBeChecked()
+  state.hold = true
+  await confirm.click()
+  await expect.poll(() => state.decisions.length).toBe(1)
+  await expect(page.getByRole('button', { name: '收起结果侧栏' })).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(card.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '收起结果侧栏' })).toBeDisabled()
+  state.release?.()
+  await expect(card.getByRole('link', { name: '查看正式工单 WO-001' })).toBeVisible()
+  expect(state.decisions).toEqual([{ draftRevision: 2, contentHash: 'a'.repeat(64) }])
+  expect(state.keys[0]).toBeTruthy()
+  await expect(page.getByRole('button', { name: '收起结果侧栏' })).toBeEnabled()
+})
+
+test('过期版本拒绝后必须重新核查，权限变化清空证据与草稿', async ({ page }) => {
+  const { state } = await fixture(page, { draft: true })
+  await page.goto('/assistant/c1')
+  await page.getByRole('button', { name: /查看草稿/ }).click()
+  const card = page.getByRole('region', { name: '工单草稿审阅' })
+  await card.getByRole('checkbox').check()
+  state.conflict = true
+  await card.getByRole('button', { name: '确认创建正式工单', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('草稿版本已变化')
+  await expect(card).toHaveCount(0)
+  state.redacted = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByText('第 1 次核查：入口设备存在异常', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /查看草稿/ })).toHaveCount(0)
+  await expect(page.locator('.agent-result-content')).toContainText('原内容已隐藏')
+})
+
+test('阅读旧消息时内容增长不强制滚动，可回到最新消息', async ({ page }) => {
+  const { state } = await fixture(page, { count: 8, running: true })
+  await page.goto('/assistant/c1')
+  await expect(page.locator('.agent-turn')).toHaveCount(8)
+  const transcript = page.getByRole('log', { name: '对话记录' })
+  await transcript.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await expect(page.getByRole('button', { name: '回到最新消息' })).toBeVisible()
+  state.runs[0]!.status = 'SUCCEEDED'
+  state.runs[0]!.answer = {
+    facts: [{ statement: '追加的已保存核查结果。'.repeat(100), evidenceIds: ['e1'] }],
+    inferences: [],
+    recommendations: [],
+    unknowns: [],
+  }
+  await page.getByRole('button', { name: '刷新对话', exact: true }).click()
+  await expect(page.locator('.agent-answer').first()).toContainText('追加的已保存核查结果')
+  expect(await transcript.evaluate((el) => el.scrollTop)).toBeLessThan(100)
+  await page.getByRole('button', { name: '回到最新消息' }).click()
+  await expect
+    .poll(() => transcript.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThan(80)
+})
+
+for (const width of [1600, 1440, 1280, 1024]) {
+  test(`工作区、来源证据及草稿在 ${width} 桌面宽度下可用`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await fixture(page, { draft: true })
+    await page.goto('/assistant')
+    await expect(page.locator('.agent-welcome')).toBeVisible()
+    await page.goto('/assistant/c1')
+    await page.getByRole('button', { name: /查看草稿/ }).click()
+    await expect(page.getByRole('region', { name: '工单草稿审阅' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const box = await page.locator('.agent-composer').boundingBox()
+    expect(box!.width).toBeGreaterThan(270)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(1000)
+    const panel = await page.locator('.agent-result-panel').boundingBox()
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(width)
+  })
+}

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { Copy, Check, ChevronRight, BookOpen } from 'lucide-vue-next'
 import type { AgentRun } from '../agentChat'
-import { evidenceLinks, visibleAnswer } from '../agentPresentation'
-import { formatTime } from '../domain'
-import { label } from '../video'
+import { visibleAnswer } from '../agentPresentation'
 const props = defineProps<{ run: AgentRun }>()
+const emit = defineEmits<{ evidence: [id?: string] }>()
+const copied = ref(false),
+  copyError = ref('')
 const answer = computed(() =>
   props.run.contentStatus === 'VISIBLE'
     ? visibleAnswer(props.run.answer, props.run.evidenceReferences)
@@ -20,6 +22,27 @@ const sections = computed(() =>
 )
 const evidenceNumber = (id: string) =>
   props.run.evidenceReferences.findIndex((item) => item.evidenceId === id) + 1
+async function copy() {
+  if (!answer.value) return
+  const value = answer.value
+  try {
+    await navigator.clipboard.writeText(
+      [
+        ...sections.value
+          .filter((s) => s.claims.length)
+          .map((s) => s.title + '\n' + s.claims.map((c) => c.statement).join('\n')),
+        value.recommendations.length ? '建议操作\n' + value.recommendations.join('\n') : '',
+        value.unknowns.length ? '仍需核查\n' + value.unknowns.join('\n') : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    )
+    copied.value = true
+    copyError.value = ''
+  } catch {
+    copyError.value = '复制未完成，请选择文字复制。'
+  }
+}
 </script>
 <template>
   <div v-if="run.contentStatus !== 'VISIBLE'" class="video-notice" role="status">
@@ -30,14 +53,16 @@ const evidenceNumber = (id: string) =>
       <h3>{{ section.title }}</h3>
       <ul>
         <li v-for="(claim, index) in section.claims" :key="index">
-          <span>{{ claim.statement }}</span><a
+          <span>{{ claim.statement }}</span
+          ><button
             v-for="id in claim.evidenceIds"
             :key="id"
             class="agent-citation"
-            :href="'#evidence-' + run.runId + '-' + id"
             :aria-label="'查看证据 ' + evidenceNumber(id)"
-            >[{{ evidenceNumber(id) }}]</a
+            @click="emit('evidence', id)"
           >
+            [{{ evidenceNumber(id) }}]
+          </button>
         </li>
       </ul>
     </section>
@@ -47,35 +72,30 @@ const evidenceNumber = (id: string) =>
         <li v-for="(item, index) in answer.recommendations" :key="index">{{ item }}</li>
       </ul>
     </section>
-    <section v-if="answer.unknowns.length">
+    <section v-if="answer.unknowns.length" class="agent-unknowns">
       <h3>仍需核查</h3>
       <ul>
         <li v-for="(item, index) in answer.unknowns" :key="index">{{ item }}</li>
       </ul>
     </section>
-    <details v-if="run.evidenceReferences.length" class="agent-evidence">
-      <summary>来源证据 · {{ run.evidenceReferences.length }}</summary>
-      <article
-        v-for="(evidence, index) in run.evidenceReferences"
-        :id="'evidence-' + run.runId + '-' + evidence.evidenceId"
-        :key="evidence.evidenceId"
+    <div class="agent-answer-tools">
+      <button
+        v-if="run.evidenceReferences.length"
+        class="agent-source-button"
+        @click="emit('evidence')"
       >
-        <p>
-          <strong>[{{ index + 1 }}]</strong> {{ evidence.summary }}
-        </p>
-        <small
-          >{{ formatTime(evidence.retrievedAt) }} · {{ label(evidence.freshnessStatus) }}</small
-        >
-        <div class="agent-evidence-links">
-          <RouterLink
-            v-for="link in evidenceLinks(evidence)"
-            :key="link.path + JSON.stringify(link.query)"
-            :to="{ path: link.path, query: link.query }"
-            >{{ link.label }}</RouterLink
-          >
-        </div>
-      </article>
-    </details>
+        <BookOpen :size="15" />来源证据 · {{ run.evidenceReferences.length
+        }}<ChevronRight :size="14" />
+      </button>
+      <button
+        class="agent-copy-button"
+        :aria-label="copied ? '已复制回答' : '复制回答'"
+        @click="copy"
+      >
+        <Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? '已复制' : '复制' }}
+      </button>
+    </div>
+    <p v-if="copyError" role="status" class="video-muted">{{ copyError }}</p>
   </div>
   <p v-else-if="run.answer" class="video-notice">
     回答或引用格式不完整，暂不展示。请刷新运行状态核查。

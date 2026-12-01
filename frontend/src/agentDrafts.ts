@@ -1,4 +1,9 @@
 import { request } from './api'
+import { reactive } from 'vue'
+
+// A focus recheck may remount the review while its original command is still pending.
+// Keep the replacement read-only until that same request settles; no extra submission.
+export const pendingDraftDecisions = reactive(new Set<string>())
 
 export interface AgentDraft {
   draftId: string
