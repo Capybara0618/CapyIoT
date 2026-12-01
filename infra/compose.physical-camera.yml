@@ -1,0 +1,28 @@
+# Explicit opt-in only. The external LAN route belongs to this collector, not to business services.
+services:
+  camera-collector:
+    profiles: [physical-camera]
+    build:
+      context: .
+      dockerfile: camera-collector/Dockerfile
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 192m
+    cpus: 0.5
+    stop_grace_period: 20s
+    volumes:
+      - ${MS_BUNDLE:?}/camera-collector/config.json:/config/config.json:ro
+      - ${MS_BUNDLE:?}/camera-collector/credentials:/run/camera-credentials:ro
+      - ${MS_BUNDLE:?}/pki/edge/ca.pem:/tls/ca.pem:ro
+    networks: [internal, camera-lan]
+    depends_on:
+      frontend:
+        condition: service_healthy
+      device-ingestion:
+        condition: service_healthy
+networks:
+  camera-lan: {}

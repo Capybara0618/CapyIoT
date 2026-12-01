@@ -1,0 +1,21 @@
+{
+  "collectorId": "camera-local",
+  "apiUrl": "https://frontend:8443",
+  "mqttUrl": "ssl://emqx:8883",
+  "caFile": "/tls/ca.pem",
+  "intervalSeconds": 10,
+  "cameras": [
+    {
+      "deviceId": "REPLACE_WITH_REGISTERED_DEVICE_ID",
+      "host": "192.168.1.64",
+      "httpPort": 80,
+      "rtspPort": 554,
+      "scheme": "http",
+      "username": "admin",
+      "passwordFile": "/run/camera-credentials/camera-password",
+      "deviceSecretFile": "/run/camera-credentials/platform-device-secret",
+      "expectedSerial": "REPLACE_WITH_REAL_SERIAL",
+      "rtspPath": "/Streaming/Channels/101"
+    }
+  ]
+}

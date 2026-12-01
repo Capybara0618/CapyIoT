@@ -103,6 +103,20 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 ## 设备接入、接口与观测
 
+### 可选真实摄像头采集
+
+`camera-collector` 是独立 Java 21 采集程序，与 AI 运维助手分开；使用 ISAPI Digest 读取设备身份、RTSP/TCP 检查视频 RTP 数据，经现有 MQTTS/Kafka 链路上报。当前代码面向海康 IPC，实际型号和固件必须实机验证；收到 RTP 不代表已解码、画质正常或录像成功。
+
+先登记新的 IPC 资产，保存一次性平台设备密钥。在设备资料中打开“真实摄像头接入”，绑定采集器编号和从实机核实的序列号，启用并投用资产。旧模拟设备切换前先停用、撤销原会话；真实与模拟来源不能共同更新同一资产。
+
+把 `camera-collector/config.example.json` 复制到本地 bundle 的 `camera-collector/config.json`，按实机修改私有 IPv4、端口、序列号、设备 ID；密码与平台密钥分别写入配置引用的本地文件，限制文件访问，不提交 Git。部署示例使用 `credentials/camera-password` 和 `credentials/platform-device-secret`；配置与 Secret 必须可被容器非 root 用户只读访问。摄像机密码不能复用平台登录密码。
+
+可先构建 `mvn -f camera-collector/pom.xml package`，使用 `java -jar camera-collector/target/camera-collector-0.1.0-SNAPSHOT.jar <本地配置绝对路径> --probe` 仅探测摄像头、不连接平台。首次尚未知序列号时可暂用示例占位值，输出实机身份且状态为待核查；核对身份并同步本地配置与平台绑定后再运行。`--once` 只采集并上报一次，不绕过连续检测门槛；省略参数才持续运行。宿主机执行须将 Secret/CA 路径及平台地址改为宿主机可访问的实际值，TLS 不跳过校验。
+
+Compose 部署显式叠加 `-f infra/compose.physical-camera.yml --profile physical-camera`，沿用目标项目、主 Compose 和 bundle 的环境参数；该组件不默认启动。确认 Docker 网络能访问摄像头 LAN；不通时可在同一局域网宿主机运行采集程序。仅采集器增加出站 LAN 网络，不公开摄像机账号或新增宿主机端口。
+
+设备可访问需要两次成功观测，无法访问或无视频数据需要三次一致失败；认证、身份与协议错误显示待核查。采集器停报超过60秒后状态转为未知，不能从采集器心跳推断摄像机在线。历史结果不刷新当前状态。配置完成、离线测试通过、实机验收通过分别记录；不自动申请真实模型调用。
+
 Redis 默认随 Compose 启动，只用于设备概览、区域短时读取缓存和多个 Gateway 共享的设备会话限流。它不保存业务权威状态，不决定派工、验收、故障关闭或 AI 证据有效性。设备概览新鲜窗口5秒、硬上限15秒，区域分别为60秒、300秒；命中仍检查当前身份和范围，并返回快照时间。资产/区域写成功后失效缓存代次；前端请求按会话、授权版本、园区与参数隔离，硬过期停止展示，刷新保留有效的上次结果。
 
 Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露端口，不启用持久化。缓存连接失败或写入内存耗尽时受控回源数据库；新设备会话必须核实共享配额，超过120次/来源IP/分钟返回429，Redis不可用返回503，不自动降为每实例放行。既有MQTT会话继续按原协议工作。新 bundle 自动创建 `secrets/redis-password`；已有 bundle 升级前备份，再用相同初始化参数重开以补充缺少的Redis Secret，保留原密钥、密码和数据卷。显式关闭 `READ_CACHE_ENABLED` 只关闭读取缓存；`SESSION_RATE_LIMIT_DISTRIBUTED=false` 仅用于明确选择的本地开发模式。
