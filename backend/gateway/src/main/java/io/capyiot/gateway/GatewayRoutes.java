@@ -93,6 +93,7 @@ class GatewayRoutes {
                 route
                     .path(
                         "/api/v1/parks",
+                        "/api/v1/parks/*/primary-device",
                         "/api/v1/areas",
                         "/api/v1/areas/**",
                         "/api/v1/monitoring-points",
