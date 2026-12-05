@@ -33,7 +33,7 @@ const mainDevice = computed(() =>
     >
     <span>{{
       [...new Set(item.devices.map((d) => d.areaPath || '位置待补充'))].join('、')
-    }}</span><span>{{ item.affectedCount }} 台 · {{ issueConditions[item.currentCondition] }}</span>
+    }}</span><span>{{ issueConditions[item.currentCondition] }}</span>
   </div>
   <div v-else-if="candidateId" class="wb-task-context" title="候选设备尚不代表已确认故障根因">
     <span>候选设备</span

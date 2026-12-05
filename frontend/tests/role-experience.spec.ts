@@ -490,3 +490,59 @@ test('维修工单直接显示设备位置状态和异常，读取失败保留�
   await expect(device.locator('.read-state.warning')).toContainText('设备状态暂不可用')
   expect(writes).toEqual([])
 })
+
+test('从任意设备进入建单只带入明确选择的设备，不绑定园区主摄像头', async ({ page }) => {
+  const { writes } = await fixture(page, 'supervisor')
+  await page.goto('/workorders?create=true&deviceId=other-ipc')
+  const form = page.getByRole('dialog', { name: '安排维修' })
+  await expect(form.getByRole('combobox', { name: '主设备', exact: true })).toHaveValue('other-ipc')
+  await expect(form.getByRole('button', { name: '维修设备 · 已选 1 台' })).toBeVisible()
+  await form.getByRole('button', { name: '移除设备 other-ipc', exact: true }).click()
+  await expect(form.getByRole('combobox', { name: '主设备', exact: true })).toHaveValue('')
+  expect(writes).toEqual([])
+})
+
+test('维修人员可从已分派真实摄像机核查取流结果并进入内嵌视频', async ({ page }) => {
+  const { state } = await fixture(page, 'repairer')
+  state.orderDevices = [
+    {
+      deviceId: 'real-ipc',
+      deviceRole: 'MAIN',
+      deviceNameSnapshot: '园区真实摄像机',
+      assetCodeSnapshot: 'REAL-IPC',
+      issueDescription: '取流异常',
+    },
+  ]
+  await page.route('**/api/v1/devices/real-ipc', (route) =>
+    route.fulfill({
+      json: {
+        code: 'OK',
+        data: {
+          deviceId: 'real-ipc',
+          name: '园区真实摄像机',
+          managedSource: 'HIKVISION',
+          deviceType: 'IPC',
+          assetStatus: 'IN_SERVICE',
+          connectivityStatus: 'ONLINE',
+          healthAvailability: 'AVAILABLE',
+          healthStatus: 'HEALTHY',
+          cameraConnection: { enabled: true },
+          cameraObservation: {
+            monitoringStatus: 'RUNNING',
+            deviceAccess: 'AVAILABLE',
+            streamStatus: 'AVAILABLE',
+            checkedAt: new Date().toISOString(),
+          },
+        },
+      },
+    }),
+  )
+  await page.goto('/workorders?id=1')
+  const status = page.getByRole('region', { name: '维修设备现状' })
+  await expect(status).toContainText('真实设备')
+  await expect(status).toContainText('已收到视频数据')
+  await expect(status.getByRole('link', { name: '查看实时视频' })).toHaveAttribute(
+    'href',
+    '/devices?id=real-ipc&view=video',
+  )
+})

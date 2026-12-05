@@ -416,8 +416,10 @@ onBeforeUnmount(() => {
                 <dt>数据陈旧</dt>
                 <dd>{{ overview.data.value.stale }}</dd>
               </div>
-            </dl></template
-          >
+            </dl>
+            <RouterLink class="wb-all" to="/devices?view=video"
+              >查看园区实时视频<ArrowUpRight :size="14" /></RouterLink
+          ></template>
         </section>
         <section
           v-if="me?.permissionCodes.includes('workorder.read')"

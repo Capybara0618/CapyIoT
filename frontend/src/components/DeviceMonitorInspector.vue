@@ -148,6 +148,11 @@ watch(
       </section>
       <div class="monitor-inspector-actions">
         <RouterLink
+          v-if="allowed('workorder.create').value"
+          :to="{ path: '/workorders', query: { create: 'true', deviceId } }"
+          >创建维修工单<ArrowUpRight :size="14"
+        /></RouterLink>
+        <RouterLink
           v-if="allowed('agent.use').value"
           :to="{ path: '/assistant', query: { deviceId } }"
           >AI 辅助分析</RouterLink

@@ -63,13 +63,17 @@ watch(
         </div>
         <div class="monitor-video-device">
           <div>
-            <strong>{{ read.data.value.name }}</strong
-            ><DeviceSourceBadge :device="read.data.value" /><ValueBadge
-              :value="read.data.value.connectivityStatus"
-            />
+            <strong>{{ read.data.value.name }}</strong><DeviceSourceBadge
+              :device="read.data.value"
+            /><ValueBadge :value="read.data.value.connectivityStatus" />
           </div>
           <p>{{ read.data.value.areaName || '位置待核对' }} · {{ read.data.value.assetCode }}</p>
           <nav aria-label="当前摄像机操作">
+            <RouterLink
+              v-if="allowed('workorder.create').value"
+              :to="{ path: '/workorders', query: { create: 'true', deviceId: selectedId } }"
+              >创建维修工单<ArrowUpRight :size="13"
+            /></RouterLink>
             <RouterLink :to="{ path: '/devices', query: { id: selectedId, view: 'topology' } }"
               >查看拓扑<ArrowUpRight :size="13"
             /></RouterLink>

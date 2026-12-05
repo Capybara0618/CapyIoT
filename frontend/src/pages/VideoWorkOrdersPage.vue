@@ -857,6 +857,7 @@ watch(
       :busy="createBusy"
       @close="creating = false"
       ><WorkOrderCreate
+        :device-id="route.query.deviceId ? String(route.query.deviceId) : undefined"
         :incident-id="route.query.incidentId ? String(route.query.incidentId) : undefined"
         :issue-key="route.query.issueKey ? String(route.query.issueKey) : undefined"
         @dirty-change="createDirty = $event"

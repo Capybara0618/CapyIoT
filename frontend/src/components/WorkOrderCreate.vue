@@ -11,7 +11,7 @@ import {
   type Device,
   type Issue,
 } from '../video'
-const props = defineProps<{ incidentId?: string; issueKey?: string }>()
+const props = defineProps<{ incidentId?: string; issueKey?: string; deviceId?: string }>()
 const emit = defineEmits<{
   created: [id: string]
   pending: []
@@ -26,6 +26,13 @@ const selectedIds = ref<string[]>([]),
   busy = ref(false),
   loaded = ref(false),
   split = ref(false)
+watch(
+  selectedIds,
+  (ids) => {
+    if (!ids.includes(mainId.value)) mainId.value = ids.length === 1 ? ids[0]! : ''
+  },
+  { deep: true },
+)
 const sourceKey = computed(
   () => props.issueKey ?? (props.incidentId ? 'incident:' + props.incidentId : ''),
 )
@@ -124,7 +131,14 @@ onMounted(async () => {
         '；影响设备：' +
         source.devices.map((d) => d.name).join('、')
       selectedIds.value = source.devices.map((d) => d.deviceId)
+    } else if (props.deviceId) {
+      const selected = await core<Device>('/devices/' + encodeURIComponent(props.deviceId))
+      devices.value = [selected]
+      selectedIds.value = [selected.deviceId]
     }
+    if (selectedIds.value.length === 1) mainId.value = selectedIds.value[0]!
+
+    await Promise.resolve()
     initial = fingerprint()
     loaded.value = true
   } catch (e) {

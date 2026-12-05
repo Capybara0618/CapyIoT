@@ -5,6 +5,8 @@ import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 import { type Device, type DeviceItem, type Issue, type Page } from '../video'
 import ReadState from './ReadState.vue'
+import CameraObservation from './CameraObservation.vue'
+import DeviceSourceBadge from './DeviceSourceBadge.vue'
 import ValueBadge from './ValueBadge.vue'
 
 const props = defineProps<{ devices: DeviceItem[] }>()
@@ -66,6 +68,7 @@ watch(
     <template v-if="device.data.value">
       <div class="work-device-status-heading">
         <strong>{{ device.data.value.name }}</strong>
+        <DeviceSourceBadge :device="device.data.value" />
         <ValueBadge :value="device.data.value.connectivityStatus" />
         <ValueBadge
           v-if="device.data.value.healthAvailability === 'AVAILABLE'"
@@ -79,6 +82,14 @@ watch(
       <RouterLink :to="'/devices?id=' + encodeURIComponent(selectedId)"
         >查看设备详情<ArrowUpRight :size="14"
       /></RouterLink>
+      <RouterLink
+        v-if="
+          device.data.value.managedSource === 'HIKVISION' && device.data.value.deviceType === 'IPC'
+        "
+        :to="{ path: '/devices', query: { id: selectedId, view: 'video' } }"
+        >查看实时视频<ArrowUpRight :size="14"
+      /></RouterLink>
+      <CameraObservation :device="device.data.value" />
     </template>
     <div class="work-device-issues">
       <h3>当前异常</h3>
