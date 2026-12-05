@@ -33,7 +33,7 @@ const filters = reactive({
 const selectedKey = ref(
     String(route.query.issueKey ?? (route.query.id ? 'incident:' + route.query.id : '')),
   ),
-  areas = ref<{ areaId: string; name: string }[]>([])
+  areas = ref<{ areaId: string; name: string; status?: string }[]>([])
 const read = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Issue>>(
@@ -118,8 +118,8 @@ watch(
 const total = computed(() => read.data.value?.total ?? 0)
 onMounted(async () => {
   await loadMe()
-  void core<{ areaId: string; name: string }[]>('/areas')
-    .then((r) => (areas.value = r))
+  void core<{ areaId: string; name: string; status?: string }[]>('/areas')
+    .then((r) => (areas.value = r.filter((a) => a.status !== 'INACTIVE')))
     .catch(() => {})
   document.addEventListener('visibilitychange', visibility)
   await refresh()

@@ -262,7 +262,7 @@ async function saveArea() {
         areaType: area.areaType,
         parentAreaId: area.parentAreaId || null,
       })
-    areas.value = await core<Area[]>('/areas')
+    areas.value = (await core<Area[]>('/areas')).filter((a) => a.status !== 'INACTIVE')
     Object.assign(area, { areaId: '', areaCode: '', name: '', version: 0 })
   })
 }
@@ -271,7 +271,9 @@ onMounted(
     void run(async () => {
       await loadMe()
       const results = await Promise.allSettled([
-        core<Area[]>('/areas').then((v) => (areas.value = v)),
+        core<Area[]>('/areas').then(
+          (v) => (areas.value = v.filter((a) => a.status !== 'INACTIVE')),
+        ),
         list.refresh(),
       ])
       if (route.query.id) await open(String(route.query.id))
