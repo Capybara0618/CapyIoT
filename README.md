@@ -126,7 +126,7 @@ python scripts/prepare_camera_preview.py --config var/<local-collector>/config.j
 例如已有环境的有界启动命令末尾为 `up -d --no-deps --no-build device-service gateway frontend camera-media`。
 不要用全新初始化流程覆盖已有环境，不要把含 RTSP 密码的配置、Compose 展开输出或日志提交到 Git。
 
-媒体代理按需拉流，停止请求后约十秒内释放源；播放有分片传输延迟。
+媒体代理按需拉流；浏览器暂停或关闭时立即停止请求，代理在媒体会话超时回收后释放源；播放有分片传输延迟。
 配置强制 `record=false`、`playback=false`、`dumpPackets=false`，HLS 分片仅在内存，容器只读且不挂载录像卷；
 Nginx 禁用代理磁盘缓冲并返回 `Cache-Control: no-store`。没有录像、回放、抓拍功能。
 该可选覆盖文件当前用于 Compose；Kubernetes 不因新增前端入口自动获得媒体代理部署。
