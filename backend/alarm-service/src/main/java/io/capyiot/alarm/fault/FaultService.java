@@ -112,27 +112,32 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   @Override
   public Map<String, String> deviceHealth(Set<String> ids) {
     Map<String, String> result = new HashMap<>();
+    if (ids.isEmpty()) return result;
+    // Completeness is a park-wide consumer condition, not a per-device database lookup.
+    if (!progress.healthComplete()) {
+      ids.forEach(id -> result.put(id, "UNKNOWN"));
+      return result;
+    }
+    String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+    var active = store.db.queryForList(
+        "SELECT device_id,severity FROM anomaly WHERE status='ACTIVE' AND device_id IN ("
+            + placeholders + ")", ids.toArray());
+    Map<String, String> severity = new HashMap<>();
+    for (var row : active) {
+      String id = row.get("device_id").toString();
+      severity.merge(id, row.get("severity").toString(),
+          (left, right) -> left.equals("FAULT") || right.equals("FAULT") ? "FAULT" : "WARNING");
+    }
+    var args = new ArrayList<Object>();
+    args.add(-healthySeconds);
+    args.addAll(ids);
+    Set<String> observed = new HashSet<>(store.db.queryForList(
+        "SELECT device_id FROM fault_device_observation WHERE"
+            + " last_good_observed_at>TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(3))"
+            + " AND device_id IN (" + placeholders + ")", String.class, args.toArray()));
     for (String id : ids) {
-      var active =
-          store.db.queryForList(
-              "SELECT severity FROM anomaly WHERE device_id=? AND status='ACTIVE'",
-              String.class,
-              id);
-      boolean observed =
-          Boolean.TRUE.equals(
-              store.db.queryForObject(
-                  "SELECT COUNT(*)>0 FROM fault_device_observation WHERE device_id=? AND"
-                      + " last_good_observed_at>TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(3))",
-                  Boolean.class,
-                  id,
-                  -healthySeconds));
-      result.put(
-          id,
-          !progress.healthComplete()
-              ? "UNKNOWN"
-              : active.contains("FAULT")
-                  ? "FAULT"
-                  : !active.isEmpty() ? "WARNING" : observed ? "HEALTHY" : "UNKNOWN");
+      result.put(id, "FAULT".equals(severity.get(id)) ? "FAULT"
+          : severity.containsKey(id) ? "WARNING" : observed.contains(id) ? "HEALTHY" : "UNKNOWN");
     }
     return result;
   }

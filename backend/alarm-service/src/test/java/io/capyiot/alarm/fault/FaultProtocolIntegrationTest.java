@@ -809,6 +809,20 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void parkBatchHealthKeepsDevicesIndependentAndDoesNotTreatOldObservationsAsHealthy() {
+    open();
+    store.db.update("INSERT INTO fault_device_observation(device_id,last_good_observed_at) VALUES('healthy',CURRENT_TIMESTAMP(3)),('old',TIMESTAMPADD(SECOND,-300,CURRENT_TIMESTAMP(3)))");
+    store.db.update("INSERT INTO anomaly(anomaly_id,park_id,subject_kind,subject_id,device_id,anomaly_type,resource_key,status,severity,first_observed_at,last_observed_at) VALUES('warning','PARK-A','DEVICE','warning','warning','CAMERA_DEVICE_ERROR','device','ACTIVE','WARNING',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))");
+    clearInvocations(devices);
+    assertEquals(Map.of("ipc-1", "FAULT", "healthy", "HEALTHY", "warning", "WARNING", "old", "UNKNOWN", "unseen", "UNKNOWN"),
+        faults.deviceHealth(Set.of("ipc-1", "healthy", "warning", "old", "unseen")));
+    assertTrue(faults.deviceHealth(Set.of()).isEmpty());
+    verifyNoInteractions(devices);
+    progress.poison(new ConsumerRecord<>("capyiot.domain.device.v1", 0, 99, "ipc-1", "invalid"), "INVALID_DOMAIN_ENVELOPE");
+    assertEquals(Map.of("ipc-1", "UNKNOWN", "healthy", "UNKNOWN"), faults.deviceHealth(Set.of("ipc-1", "healthy")));
+  }
+
+  @Test
   void healthIsPureLocalAndDependencyOutageLeavesDetailExplicitlyPartial() {
     String id = open();
     clearInvocations(devices);
