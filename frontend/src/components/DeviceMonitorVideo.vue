@@ -176,6 +176,7 @@ nav a {
 }
 .monitor-video-main :deep(.camera-observation dl > div) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-content: start;
   gap: 8px;
 }

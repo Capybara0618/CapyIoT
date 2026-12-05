@@ -110,7 +110,13 @@ watch(
           </div>
           <div v-if="upstream">
             <dt>网络上游</dt>
-            <dd><DeviceReference :device-id="upstream.sourceDeviceId" :link="false" /></dd>
+            <dd>
+              <DeviceReference
+                :device-id="upstream.sourceDeviceId"
+                :link="false"
+                :show-location="false"
+              />
+            </dd>
           </div>
         </dl>
         <CameraObservation :device="device" />

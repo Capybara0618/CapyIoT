@@ -117,18 +117,20 @@ h3 span {
   font-weight: 400;
   color: var(--muted, #687b96);
 }
-dl {
+.camera-observation dl {
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   font-size: 14px;
 }
-dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
+.camera-observation dl > div {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 12px;
 }
-dt {
+.camera-observation dt {
+  white-space: nowrap;
   color: var(--muted, #687b96);
 }
 dd {

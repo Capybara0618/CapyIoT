@@ -3,7 +3,10 @@ import { watch } from 'vue'
 import { type Device, me } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
-const props = withDefaults(defineProps<{ deviceId: string; link?: boolean }>(), { link: true })
+const props = withDefaults(
+  defineProps<{ deviceId: string; link?: boolean; showLocation?: boolean }>(),
+  { link: true, showLocation: true },
+)
 const read = useScopedRead((signal) =>
   scopedSnapshot<Device>('/devices/' + encodeURIComponent(props.deviceId), { signal }),
 )
@@ -30,7 +33,7 @@ watch(
         :to="'/devices?id=' + encodeURIComponent(deviceId)"
         >{{ read.data.value.name }}</RouterLink
       ><span v-else>{{ read.data.value?.name ?? '设备信息待核对' }}</span
-      ><span v-if="read.data.value?.areaName" class="incident-location">{{
+      ><span v-if="showLocation && read.data.value?.areaName" class="incident-location">{{
         read.data.value.areaName
       }}</span
       ><button v-if="read.error.value" class="link" type="button" @click="read.refresh()">

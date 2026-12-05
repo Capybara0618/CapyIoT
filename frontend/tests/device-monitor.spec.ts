@@ -267,6 +267,14 @@ test('physical camera shows access and video evidence separately and hides expir
   await expect(panel).toContainText('取流认证失败')
   await expect(panel).not.toContainText('已收到视频数据')
   await expect(panel).not.toContainText('fixture-camera')
+  const columns = await panel
+    .locator('dl')
+    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(/\s+/).length)
+  expect(columns).toBe(1)
+  const labelFits = await panel
+    .locator('dt')
+    .evaluateAll((labels) => labels.every((el) => el.scrollWidth <= el.clientWidth + 1))
+  expect(labelFits).toBe(true)
   await page.getByRole('button', { name: '关闭设备详情' }).click()
   old = true
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
