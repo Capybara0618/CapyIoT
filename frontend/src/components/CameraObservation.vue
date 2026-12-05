@@ -90,8 +90,7 @@ function stream(value?: string) {
             :title="formatTime(observation.checkedAt)"
             >{{
               new Date(observation.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })
-            }}</time
-          ><span v-else>暂无结果</span>
+            }}</time><span v-else>暂无结果</span>
         </dd>
       </div>
     </dl>

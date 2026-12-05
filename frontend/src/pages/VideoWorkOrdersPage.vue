@@ -28,7 +28,7 @@ import {
 } from '../video'
 import { formatTime } from '../domain'
 import { taskRole } from '../rolePresentation'
-import { Layers, ChevronDown, Plus, RefreshCw, CircleDot, FileText, X } from 'lucide-vue-next'
+import { Layers, ChevronDown, Plus, RefreshCw, FileText, X } from 'lucide-vue-next'
 const route = useRoute(),
   canCreate = allowed('workorder.create'),
   canAssign = allowed('workorder.assign'),

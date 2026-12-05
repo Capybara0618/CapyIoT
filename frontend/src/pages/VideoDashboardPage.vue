@@ -73,7 +73,6 @@ const groups = [
     path: '/alarms',
     api: '/issues',
     action: '查看并处理',
-    order: '优先级与等待时间',
   },
   {
     title: '待派工',
@@ -84,7 +83,6 @@ const groups = [
     path: '/workorders',
     api: '/workorders',
     action: '安排维修',
-    order: '最近更新',
   },
   {
     title: '待我验收',
@@ -95,7 +93,6 @@ const groups = [
     path: '/workorders',
     api: '/workorders',
     action: '核查并验收',
-    order: '最近更新',
   },
   {
     title: '待确认结果',
@@ -106,7 +103,6 @@ const groups = [
     path: '/alarms',
     api: '/issues',
     action: '确认处理结果',
-    order: '优先级与等待时间',
   },
 ]
 const visibleGroups = computed(() =>
