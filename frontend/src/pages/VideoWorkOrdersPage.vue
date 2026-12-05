@@ -593,7 +593,11 @@ watch(
         </thead>
         <tbody>
           <tr v-for="d in selected.deviceItems" :key="d.deviceId">
-            <td>{{ d.deviceNameSnapshot }} · {{ d.assetCodeSnapshot }}</td>
+            <td>
+              <RouterLink :to="'/devices?id=' + encodeURIComponent(d.deviceId)"
+                >{{ d.deviceNameSnapshot }} · {{ d.assetCodeSnapshot }}</RouterLink
+              >
+            </td>
             <td>{{ d.deviceRole === 'MAIN' ? '主设备' : '关联设备' }}</td>
             <td>{{ d.issueDescription }}</td>
           </tr>

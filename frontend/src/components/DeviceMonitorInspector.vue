@@ -9,6 +9,7 @@ import ReadState from './ReadState.vue'
 import DeviceReference from './DeviceReference.vue'
 import ValueBadge from './ValueBadge.vue'
 import CameraObservation from './CameraObservation.vue'
+import LiveCameraPreview from './LiveCameraPreview.vue'
 const props = defineProps<{ deviceId: string; revision: number }>()
 defineEmits<{ close: []; context: [id: string]; manage: [id: string] }>()
 const tab = ref('overview'),
@@ -114,6 +115,7 @@ watch(
           </div>
         </dl>
         <CameraObservation :device="device" />
+        <LiveCameraPreview :device="device" />
         <button class="monitor-context-link" @click="$emit('context', deviceId)">
           查看关联路径<ArrowUpRight :size="14" />
         </button>
