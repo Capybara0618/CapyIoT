@@ -111,7 +111,7 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 视频链路为摄像头 RTSP → MediaMTX 内存 HLS → 前端 Nginx → 浏览器 HLS.js。
 Java 服务只校验当前用户对设备的 `device.read` 权限、实机绑定、投用状态和显式播放白名单；
-Nginx 每个清单和分片请求都进行授权，不接受 URL 中的访问令牌，不缓存授权结果。
+Nginx 每个清单和分片请求都进行授权，平台登录令牌只通过请求头传递，不缓存授权结果。
 摄像头凭据仅保存在忽略目录的媒体配置中，不进入浏览器；媒体容器不发布端口。
 
 使用当前有效的采集器配置生成私有文件（工具不启动服务）：
