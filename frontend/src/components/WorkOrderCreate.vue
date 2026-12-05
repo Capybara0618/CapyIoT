@@ -196,9 +196,6 @@ onMounted(async () => {
       <summary>其他要求</summary>
       <label>维修类别<input v-model="form.workCategory" required maxlength="64" /></label>
     </details>
-    <p v-if="sourceKey" class="video-muted">
-      提交后确认本次异常需要处置并创建工单，随后安排维修人与独立验收人。
-    </p>
     <button class="primary" :disabled="busy || !sourceValid || !!uncertainWorkOrder">
       {{ busy ? '正在确认并创建' : '确认安排维修' }}
     </button>

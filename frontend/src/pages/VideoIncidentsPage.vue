@@ -33,8 +33,7 @@ const filters = reactive({
 const selectedKey = ref(
     String(route.query.issueKey ?? (route.query.id ? 'incident:' + route.query.id : '')),
   ),
-  areas = ref<{ areaId: string; name: string }[]>([]),
-  updated = ref('')
+  areas = ref<{ areaId: string; name: string }[]>([])
 const read = useScopedRead(
   (signal) =>
     scopedSnapshot<Page<Issue>>(
@@ -63,7 +62,6 @@ let timer: ReturnType<typeof setTimeout> | undefined
 async function refresh(reset = false) {
   if (read.loading.value && !reset) return
   await read.refresh(reset)
-  if (!read.error.value) updated.value = new Date().toLocaleTimeString()
   schedule()
 }
 function schedule() {
@@ -181,7 +179,6 @@ onBeforeUnmount(() => {
           >当前设备<button aria-label="取消设备筛选" @click="clearDevice"><X :size="13" /></button
         ></span>
         <div class="queue-toolbar-meta">
-          <time v-if="updated">更新于 {{ updated }}</time>
           <button
             class="queue-icon-button"
             aria-label="刷新异常"

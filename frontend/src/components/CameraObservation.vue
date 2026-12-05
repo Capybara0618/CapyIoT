@@ -56,7 +56,7 @@ function stream(value?: string) {
     aria-label="真实摄像头采集"
   >
     <h3>
-      真实设备检测<span>{{
+      运行检测<span>{{
         device.assetStatus !== 'IN_SERVICE'
           ? '未投用'
           : !device.cameraConnection?.enabled
@@ -83,15 +83,16 @@ function stream(value?: string) {
       </div>
       <div>
         <dt>最近检测</dt>
-        <dd>{{ observation ? formatTime(observation.checkedAt) : '暂无结果' }}</dd>
-      </div>
-      <div v-if="observation?.model">
-        <dt>实机型号</dt>
-        <dd>{{ observation.model }}</dd>
-      </div>
-      <div v-if="observation?.firmware">
-        <dt>固件版本</dt>
-        <dd>{{ observation.firmware }}</dd>
+        <dd>
+          <time
+            v-if="observation"
+            :datetime="observation.checkedAt"
+            :title="formatTime(observation.checkedAt)"
+            >{{
+              new Date(observation.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })
+            }}</time
+          ><span v-else>暂无结果</span>
+        </dd>
       </div>
     </dl>
   </section>
@@ -120,7 +121,8 @@ h3 span {
 dl {
   margin: 0;
   display: grid;
-  gap: 12px;
+  gap: 16px;
+  font-size: 14px;
 }
 dl div {
   display: flex;

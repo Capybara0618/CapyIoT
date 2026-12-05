@@ -43,15 +43,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 16px 0;
+  gap: 14px;
+  padding: 22px 0;
 }
 .video-page .queue-select {
   display: flex;
   align-items: center;
   position: relative;
   flex: 0 0 158px;
-  height: 36px;
+  height: 40px;
   color: var(--text-muted);
 }
 .queue-select > svg:first-child {
@@ -67,10 +67,10 @@
 }
 .video-page .queue-select select {
   appearance: none;
-  height: 36px;
-  min-height: 36px;
+  height: 40px;
+  min-height: 40px;
   padding: 5px 29px 5px 35px;
-  font-size: 13px;
+  font-size: 14px;
   border-radius: 6px;
   cursor: pointer;
   text-overflow: ellipsis;
@@ -117,10 +117,10 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  height: 36px;
-  min-height: 36px;
+  height: 40px;
+  min-height: 40px;
   padding: 5px 11px;
-  font-size: 13px;
+  font-size: 14px;
   border-radius: 6px;
 }
 .queue-filter-button span {

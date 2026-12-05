@@ -104,7 +104,29 @@
   height: calc(100dvh - 260px);
 }
 .monitor-workspace.has-inspector {
-  grid-template-columns: 184px minmax(0, 1fr) 300px;
+  grid-template-columns: 192px minmax(0, 1fr) 320px;
+}
+.monitor-workspace.is-video {
+  height: auto;
+  min-height: 0;
+}
+.monitor-graph-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 18px;
+}
+.monitor-graph-tools .monitor-kind-switch {
+  margin-left: 0;
+}
+.monitor-graph-tools .monitor-display-options {
+  margin-left: auto;
+}
+.monitor-primary-actions {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0;
 }
 .monitor-workspace > * {
   min-width: 0;
@@ -615,7 +637,7 @@
 }
 .monitor-inspector {
   border-left: 1px solid var(--border);
-  padding: 16px;
+  padding: 20px;
   overflow: auto;
 }
 .monitor-inspector > header {
@@ -695,9 +717,9 @@
 }
 .monitor-device-fields > div {
   display: grid;
-  grid-template-columns: 70px 1fr;
-  gap: 8px;
-  font-size: 12px;
+  grid-template-columns: 82px 1fr;
+  gap: 12px;
+  font-size: 14px;
 }
 .monitor-device-fields dt {
   color: var(--text-muted);
@@ -735,7 +757,7 @@
 }
 .monitor-inspector-actions {
   display: grid;
-  gap: 13px;
+  gap: 18px;
   padding-top: 18px;
   margin-top: 20px;
   border-top: 1px solid var(--border);
@@ -744,7 +766,7 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 12px;
+  font-size: 14px;
 }
 .monitor-recent {
   display: flex;

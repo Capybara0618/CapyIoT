@@ -108,9 +108,6 @@ watch(
             </tr>
           </tbody>
         </table>
-        <p class="video-notice">
-          心跳在线仍须核查业务数据；没有实际上报时保持未知或无数据，页面步骤不会改变设备状态。
-        </p>
         <div class="video-actions">
           <RouterLink :to="'/devices?id=' + deviceId">查看设备</RouterLink
           ><RouterLink :to="'/topology?deviceId=' + deviceId">维护关系</RouterLink
@@ -118,31 +115,5 @@ watch(
         </div>
       </section>
     </section>
-    <div class="video-grid">
-      <section class="video-panel">
-        <h2>选择上报来源</h2>
-        <p>
-          真实设备：配置本地采集器的
-          IP、端口与独立凭据文件。采集器在线不代表摄像机健康。模拟设备：由运行环境启动设备模拟器，模拟器按设备身份取得会话，通过MQTTS上报。此页面不会启动进程或伪造心跳。
-        </p>
-        <p>
-          接入凭据仅在登记或轮换时显示一次，遗失请显式更换设备密钥。不要将密钥粘贴给AI或写入日志。
-        </p>
-      </section>
-      <section class="video-panel">
-        <h2>三个状态分别核查</h2>
-        <p>连接：在线 / 离线 / 未知。</p>
-        <p>健康：正常 / 异常 / 待核查。</p>
-        <p>新鲜度：新鲜 / 陈旧 / 无数据。</p>
-        <p>工单待独立验收属于维修流程，不属于设备接入状态。</p>
-      </section>
-    </div>
-    <details class="video-panel">
-      <summary>技术接入边界</summary>
-      <p>设备HTTPS会话入口 → MQTTS/EMQX → device-ingestion → Kafka → 平台状态与故障处理。</p>
-      <p>
-        设备端配置授权身份、一次性设备密钥、证书信任及对应Topic；平台按设备会话与消息序号核对，旧会话在轮换、停用或退役后不能继续更新状态。
-      </p>
-    </details>
   </div>
 </template>

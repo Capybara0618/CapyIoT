@@ -294,7 +294,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="wb-task-toolbar">
-          <span>{{ active.order }}</span><label
+          <label
             ><span class="sr-only">待办优先级</span
             ><select v-model="priority" aria-label="待办优先级">
               <option value="">全部优先级</option>

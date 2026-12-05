@@ -6,7 +6,6 @@ import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
 import ReadState from './ReadState.vue'
 import ValueBadge from './ValueBadge.vue'
-import DeviceSourceBadge from './DeviceSourceBadge.vue'
 import CameraObservation from './CameraObservation.vue'
 import LiveCameraPreview from './LiveCameraPreview.vue'
 
@@ -49,25 +48,13 @@ watch(
     <div class="monitor-video-main">
       <ReadState :status="read.status.value" :error="read.error.value" @retry="read.refresh()" />
       <template v-if="read.data.value">
-        <LiveCameraPreview
-          v-if="
-            read.data.value.managedSource === 'HIKVISION' && read.data.value.deviceType === 'IPC'
-          "
-          :key="read.data.value.deviceId"
-          :device="read.data.value"
-        />
-        <div v-else class="monitor-video-placeholder">
-          <Cctv :size="36" />
-          <h2>{{ read.data.value.name }}</h2>
-          <p>模拟设备提供状态与故障场景，没有真实视频流。</p>
-        </div>
         <div class="monitor-video-device">
           <div>
-            <strong>{{ read.data.value.name }}</strong><DeviceSourceBadge
-              :device="read.data.value"
-            /><ValueBadge :value="read.data.value.connectivityStatus" />
+            <strong>{{ read.data.value.name }}</strong><ValueBadge
+              :value="read.data.value.connectivityStatus"
+            />
           </div>
-          <p>{{ read.data.value.areaName || '位置待核对' }} · {{ read.data.value.assetCode }}</p>
+          <p>{{ read.data.value.areaName || '位置待核对' }}</p>
           <nav aria-label="当前摄像机操作">
             <RouterLink
               v-if="allowed('workorder.create').value"
@@ -89,6 +76,18 @@ watch(
             /></RouterLink>
           </nav>
         </div>
+
+        <LiveCameraPreview
+          v-if="
+            read.data.value.managedSource === 'HIKVISION' && read.data.value.deviceType === 'IPC'
+          "
+          :key="read.data.value.deviceId"
+          :device="read.data.value"
+        />
+        <div v-else class="monitor-video-placeholder">
+          <Cctv :size="36" />
+          <p>暂无视频</p>
+        </div>
         <CameraObservation :device="read.data.value" />
       </template>
       <p v-else-if="!selectedId" class="video-muted">当前范围暂无摄像机，请调整区域或筛选条件。</p>
@@ -107,8 +106,7 @@ watch(
       >
         <Cctv :size="19" /><span
           ><strong>{{ camera.name }}</strong
-          ><small>{{ camera.areaName }}</small
-          ><DeviceSourceBadge :device="camera" /></span
+          ><small>{{ camera.areaName }}</small></span
         ><ValueBadge :value="camera.connectivityStatus" />
       </button>
     </aside>
@@ -119,7 +117,7 @@ watch(
   display: grid;
   grid-template-columns: minmax(0, 1fr) 248px;
   gap: 20px;
-  overflow: auto;
+  align-items: start;
   min-height: 0;
   padding: 0 0 16px;
 }
@@ -145,14 +143,22 @@ watch(
   margin: 0;
 }
 .monitor-video-device {
-  padding: 18px 0 0;
+  padding: 0 0 20px;
+}
+.monitor-video-device strong {
+  font-size: 18px;
+  font-weight: 600;
 }
 .monitor-video-device > div,
 nav {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 16px;
+}
+.monitor-video-device nav {
+  gap: 18px;
+  margin-top: 16px;
 }
 .monitor-video-device p {
   color: var(--text-muted);
@@ -163,6 +169,18 @@ nav a {
   align-items: center;
   gap: 4px;
   font-size: 13px;
+}
+.monitor-video-main :deep(.camera-observation dl) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.monitor-video-main :deep(.camera-observation dl > div) {
+  display: grid;
+  justify-content: start;
+  gap: 8px;
+}
+.monitor-video-main :deep(.camera-observation dd) {
+  text-align: left;
 }
 .monitor-video-cameras {
   border-left: 1px solid var(--border);
@@ -182,10 +200,10 @@ nav a {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 12px 10px;
+  padding: 16px 12px;
   border: 1px solid transparent;
   border-radius: 9px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   background: transparent;
   text-align: left;
   color: var(--text);
@@ -207,13 +225,13 @@ nav a {
   white-space: nowrap;
 }
 .monitor-camera-item strong {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
 }
 .monitor-camera-item small {
   margin: 5px 0;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 @media (max-width: 1250px) {
   .monitor-video {

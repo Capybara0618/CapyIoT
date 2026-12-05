@@ -158,12 +158,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section ref="dialog" class="live-dialog" role="region" :aria-label="device.name + '实时预览'">
-    <header>
-      <div>
-        <h2 id="live-title">{{ device.name }}</h2>
-        <span>实时预览 · 不保存录像</span>
-      </div>
-    </header>
     <div class="live-stage">
       <video
         ref="video"
@@ -178,7 +172,7 @@ onBeforeUnmount(() => {
       />
       <div v-if="status !== 'playing'" class="live-cover" role="status">
         <Cctv :size="36" />
-        <p>{{ message }}</p>
+        <p v-if="status !== 'paused'">{{ message }}</p>
         <button v-if="status !== 'loading'" type="button" @click="start">
           <Play :size="16" />{{ status === 'error' ? '重新连接' : '播放' }}
         </button>
@@ -186,11 +180,6 @@ onBeforeUnmount(() => {
       <span v-else class="live-tag"><i></i>直播中</span>
     </div>
     <footer>
-      <span>{{
-        status === 'playing'
-          ? '画面有传输延迟，设备健康以独立检测为准'
-          : '暂停或关闭预览不影响后台设备检测'
-      }}</span>
       <div>
         <button
           type="button"
@@ -222,22 +211,12 @@ onBeforeUnmount(() => {
   background: var(--panel);
   outline: none;
 }
-.live-dialog header,
 .live-dialog footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 20px;
   padding: 14px 18px;
-}
-.live-dialog h2 {
-  margin: 0 0 4px;
-  font-size: 19px;
-}
-.live-dialog header span,
-.live-dialog footer > span {
-  font-size: 13px;
-  color: var(--text-muted);
 }
 .live-dialog button {
   display: inline-flex;

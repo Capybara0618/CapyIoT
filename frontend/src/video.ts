@@ -10,6 +10,7 @@ export interface Page<T> {
   size: number
 }
 export interface Area {
+  status?: string
   areaId: string
   areaCode: string
   name: string

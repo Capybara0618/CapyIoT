@@ -9,7 +9,6 @@ import ReadState from './ReadState.vue'
 import DeviceReference from './DeviceReference.vue'
 import ValueBadge from './ValueBadge.vue'
 import CameraObservation from './CameraObservation.vue'
-import DeviceSourceBadge from './DeviceSourceBadge.vue'
 const props = defineProps<{ deviceId: string; revision: number }>()
 defineEmits<{ close: []; context: [id: string]; manage: [id: string]; preview: [id: string] }>()
 const tab = ref('overview'),
@@ -79,7 +78,6 @@ watch(
         <div>
           <h3>{{ device.name }}</h3>
           <p>{{ device.assetCode }}</p>
-          <DeviceSourceBadge :device="device" />
         </div>
       </div>
       <div class="monitor-inspector-status">
@@ -103,7 +101,7 @@ watch(
             <dd>{{ formatTime(device.lastHeartbeatReceivedAt) }}</dd>
           </div>
           <div>
-            <dt>业务观测</dt>
+            <dt>最近数据</dt>
             <dd>{{ formatTime(device.lastBusinessDataReceivedAt) }}</dd>
           </div>
           <div>
@@ -116,16 +114,18 @@ watch(
           </div>
         </dl>
         <CameraObservation :device="device" />
-        <button
-          v-if="device.deviceType === 'IPC'"
-          class="monitor-context-link"
-          @click="$emit('preview', deviceId)"
-        >
-          <Cctv :size="16" />查看实时视频
-        </button>
-        <button class="monitor-context-link" @click="$emit('context', deviceId)">
-          查看关联路径<ArrowUpRight :size="14" />
-        </button>
+        <div class="monitor-primary-actions">
+          <button
+            v-if="device.deviceType === 'IPC' && device.managedSource === 'HIKVISION'"
+            class="monitor-context-link"
+            @click="$emit('preview', deviceId)"
+          >
+            <Cctv :size="16" />查看实时视频
+          </button>
+          <button class="monitor-context-link" @click="$emit('context', deviceId)">
+            查看关联路径<ArrowUpRight :size="14" />
+          </button>
+        </div>
       </template>
       <section v-if="canIncidents" class="monitor-faults">
         <h3>异常处理</h3>

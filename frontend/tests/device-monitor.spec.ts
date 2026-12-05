@@ -266,7 +266,7 @@ test('physical camera shows access and video evidence separately and hides expir
   await expect(panel).toContainText('可访问')
   await expect(panel).toContainText('取流认证失败')
   await expect(panel).not.toContainText('已收到视频数据')
-  await expect(panel).toContainText('fixture-camera')
+  await expect(panel).not.toContainText('fixture-camera')
   await page.getByRole('button', { name: '关闭设备详情' }).click()
   old = true
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
@@ -788,7 +788,7 @@ test('实时视频嵌入监控页面，按需播放并可返回拓扑', async ({
   expect(requests).toBe(0)
   await page.getByRole('button', { name: '播放', exact: true }).click()
   await expect(page.locator('.live-dialog')).toContainText('设备预览已停用')
-  await expect(page.locator('.live-dialog')).toContainText('不保存录像')
+  await expect(page.locator('.live-dialog')).not.toContainText('不保存录像')
   await page.getByRole('link', { name: '查看拓扑', exact: true }).click()
   await expect(page.locator('.live-dialog')).toHaveCount(0)
   await expect(page.locator('.monitor-node')).toHaveCount(4)
@@ -825,7 +825,7 @@ test('离开视频视图取消未完成请求，切换账号释放播放器', as
 test('模拟摄像机保留状态与园区关系，不伪造视频流', async ({ page }) => {
   const state = await fixture(page)
   await page.getByRole('button', { name: '实时视频', exact: true }).click()
-  await expect(page.getByText('模拟设备提供状态与故障场景，没有真实视频流。')).toBeVisible()
+  await expect(page.getByText('暂无视频')).toBeVisible()
   await expect(page.locator('.live-dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '办公摄像机', exact: false }).click()
   await expect(page.locator('.monitor-video-device')).toContainText('办公摄像机')

@@ -232,9 +232,7 @@ onMounted(() =>
     >
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <ReadState :status="graphRead.status.value" :error="graphRead.error.value" @retry="inspect" />
-    <p v-if="!target" class="video-notice">
-      请选择中心设备。设备可搜索分页，不局限首100台；图仅展示当前授权范围。
-    </p>
+    <p v-if="!target" class="video-notice">请选择设备</p>
     <section class="video-panel">
       <form class="video-toolbar" @submit.prevent="run(inspect)">
         <DevicePicker v-model="target" label="中心设备" /><label
@@ -262,7 +260,7 @@ onMounted(() =>
       <div v-if="!visibleGraph?.nodes.length" class="topology-placeholder">
         <span class="section-eyebrow">设备关系工作区</span>
         <h2>从一台设备开始查看连接</h2>
-        <p>在上方指定设备后，可查看网络、PoE供电和录像关系。关系线索不代表已确认根因。</p>
+        <p>请选择设备</p>
       </div>
       <VideoTopologyGraph
         v-if="visibleGraph?.nodes.length"

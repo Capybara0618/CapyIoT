@@ -133,22 +133,6 @@ const isAcceptor = computed(
     !isRepairer.value &&
     !!me.value?.permissionCodes.includes('workorder.acceptance.pass'),
 )
-const nextStep = computed(() => {
-  const status = selected.value?.status
-  if (status === 'CLOSED') return '本轮维修已完成独立验收，相关故障仍需核查关闭条件。'
-  if (status === 'CANCELLED') return '工单已取消，可查看本次处置记录。'
-  if (isRepairer.value)
-    return status === 'ASSIGNED'
-      ? '核对任务并接单，或说明原因拒接。'
-      : status === 'VERIFYING'
-        ? '已提交验收，等待验收主管核查。'
-        : '记录诊断和处置结果，完成后提交独立验收。'
-  if (isAcceptor.value && status === 'VERIFYING')
-    return '逐台核查设备及维修证据，独立给出验收结论。'
-  return status === 'OPEN'
-    ? '安排维修人与验收主管，开始任务协作。'
-    : '跟踪当前处置进度；维修与独立验收由相应人员执行。'
-})
 async function run(task: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -440,10 +424,6 @@ watch(
           }}<button aria-label="取消来源筛选" @click="clearSource"><X :size="13" /></button
         ></span>
         <div class="queue-toolbar-meta">
-          <time v-if="listing.snapshot.value"
-            >更新于
-            {{ new Date(listing.snapshot.value.meta.receivedAt).toLocaleTimeString() }}</time
-          >
           <button
             class="queue-icon-button"
             aria-label="刷新工单"
@@ -554,7 +534,6 @@ watch(
           >
         </div>
         <h3>{{ selected.title }}</h3>
-        <p><CircleDot :size="15" />{{ nextStep }}</p>
         <RouterLink
           v-if="allowed('agent.use').value"
           :to="{ path: '/assistant', query: { workOrderId: selected.workOrderId } }"
@@ -567,8 +546,6 @@ watch(
         >
       </section>
       <dl>
-        <dt>维修周期</dt>
-        <dd>第 {{ selected.workCycleNo }} 轮</dd>
         <dt>问题说明</dt>
         <dd>{{ selected.description }}</dd>
         <dt>预期结果</dt>

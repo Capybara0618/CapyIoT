@@ -316,7 +316,6 @@ watch(
           <summary>技术信息</summary>
           <p>{{ value.sourceId }}</p>
           <p>数据版本 {{ value.version }} · 首次发现 {{ formatTime(value.openedAt) }}</p>
-          <p v-if="value.detail?.candidateRootDeviceId">候选设备仅为线索，未确认根因。</p>
         </details>
       </template>
     </template>

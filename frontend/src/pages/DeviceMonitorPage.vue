@@ -17,7 +17,6 @@ import ReadState from '../components/ReadState.vue'
 import MonitorAreaTree from '../components/MonitorAreaTree.vue'
 import DeviceMonitorGraph from '../components/DeviceMonitorGraph.vue'
 import DeviceMonitorVideo from '../components/DeviceMonitorVideo.vue'
-import DeviceSourceBadge from '../components/DeviceSourceBadge.vue'
 import DeviceMonitorInspector from '../components/DeviceMonitorInspector.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -144,13 +143,6 @@ const selectedArea = computed(
   () =>
     areas.data.value?.find((a) => a.areaId === filters.areaId)?.name ??
     (taskDevices.value ? '全部任务设备' : '全部授权区域'),
-)
-const lastSync = computed(() =>
-  monitor.snapshot.value?.meta.receivedAt
-    ? new Date(monitor.snapshot.value.meta.receivedAt).toLocaleTimeString('zh-CN', {
-        hour12: false,
-      })
-    : '—',
 )
 const syncText = computed(() =>
   !auto.value
@@ -379,8 +371,8 @@ onBeforeUnmount(() => {
           class="monitor-switch"
           @click="toggleAuto"
         >
-          <span></span></button
-        ><time v-if="monitor.data.value" :title="'页面最近同步时间'">{{ lastSync }}</time>
+          <span></span>
+        </button>
       </div>
       <button :disabled="monitor.loading.value" @click="refresh()">
         <RefreshCw :size="14" />刷新</button
@@ -430,7 +422,7 @@ onBeforeUnmount(() => {
           summary.data.value?.abnormal ?? '待核对'
         }}</strong>
       </div>
-      <span class="monitor-metric-scope">{{ taskDevices ? '我的维修任务' : '当前园区' }}</span>
+      <span v-if="taskDevices" class="monitor-metric-scope">我的维修任务</span>
     </section>
     <ReadState
       v-if="summary.error.value"
@@ -441,7 +433,7 @@ onBeforeUnmount(() => {
     <div
       v-if="!noAssignedDevices"
       class="monitor-workspace"
-      :class="{ 'has-inspector': !!selectedId && mode !== 'video' }"
+      :class="{ 'has-inspector': !!selectedId && mode !== 'video', 'is-video': mode === 'video' }"
     >
       <aside class="monitor-navigator">
         <form class="monitor-search" @submit.prevent="search">
@@ -460,7 +452,7 @@ onBeforeUnmount(() => {
           :error="areas.error.value"
           @retry="areas.refresh()"
         /><MonitorAreaTree
-          :areas="areas.data.value ?? []"
+          :areas="(areas.data.value ?? []).filter((a) => a.status !== 'INACTIVE')"
           :all-label="taskDevices ? '全部任务设备' : undefined"
           :selected="filters.areaId"
           @select="areaSelect"
@@ -511,6 +503,8 @@ onBeforeUnmount(() => {
               实时视频
             </button>
           </div>
+        </div>
+        <div v-if="mode === 'topology'" class="monitor-graph-tools">
           <div
             v-if="mode === 'topology'"
             class="monitor-kind-switch"
@@ -545,23 +539,8 @@ onBeforeUnmount(() => {
           <span
             >{{ contextId ? '设备关联视图' : selectedArea }} ·
             {{ monitor.data.value?.nodes.length ?? '—' }} 台</span
-          ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button
-          ><span v-else>{{
-            mode === 'video'
-              ? '按区域查看摄像机 · 真实设备支持实时预览'
-              : overviewMode
-                ? taskDevices
-                  ? '任务设备 · 已登记关系'
-                  : '授权园区总览 · 已登记关系'
-                : '仅显示本页设备间的已登记关系'
-          }}</span>
+          ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button>
         </div>
-        <p
-          v-if="collapseAreas && (monitor.data.value?.nodes.length ?? 0) > 16"
-          class="monitor-group-note"
-        >
-          当前视图已按安装区域折叠。取消勾选可查看设备拓扑。
-        </p>
         <p v-if="monitor.data.value?.nodesTruncated" class="video-notice">
           已展示 {{ monitor.data.value.nodes.length }} /
           {{ monitor.data.value.total }} 台，请选择楼栋或楼层查看其余设备。
@@ -607,7 +586,7 @@ onBeforeUnmount(() => {
           :heartbeat="heartbeat"
           :group-areas="collapseAreas"
           :motion="motionActive"
-          :areas="areas.data.value ?? []"
+          :areas="(areas.data.value ?? []).filter((a) => a.status !== 'INACTIVE')"
           @select="selectDevice"
           @area="areaSelect"
         />
@@ -633,7 +612,6 @@ onBeforeUnmount(() => {
               >
                 <td>
                   <strong>{{ d.name }}</strong><small>{{ d.assetCode }}</small>
-                  <DeviceSourceBadge :device="d" />
                 </td>
                 <td>{{ d.areaName }}</td>
                 <td><ValueBadge :value="d.connectivityStatus" /></td>
@@ -643,7 +621,7 @@ onBeforeUnmount(() => {
                 <td>
                   <button class="link" @click="selectDevice(d.deviceId)">详情</button>
                   <button
-                    v-if="d.deviceType === 'IPC'"
+                    v-if="d.deviceType === 'IPC' && d.managedSource === 'HIKVISION'"
                     class="link"
                     @click="previewDevice(d.deviceId)"
                   >
