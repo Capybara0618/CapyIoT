@@ -54,6 +54,20 @@ class ExperienceSceneTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             scene.reset_sql(tables)
 
+    def test_physical_replacement_is_excluded_from_simulator_config(self):
+        devices = [
+            {"deviceId": "retired-hall", "assetCode": "SCENE-OFFICE-IPC1", "managedSource": "SIMULATOR", "assetStatus": "RETIRED"},
+            {"deviceId": "hall", "assetCode": "REAL-HALL", "managedSource": "HIKVISION", "assetStatus": "IN_SERVICE"},
+            {"deviceId": "gate", "assetCode": "SCENE-GATE-IPC1", "managedSource": "SIMULATOR", "assetStatus": "IN_SERVICE"},
+        ]
+        config = [{"deviceId": "gate", "assetCode": "SCENE-GATE-IPC1"}]
+        scene.validate_simulator_config(config, devices)
+        for extra in (devices[0], devices[1], config[0], {"deviceId": "wrong", "assetCode": "SCENE-GATE-IPC1"}):
+            with self.assertRaises(ValueError):
+                scene.validate_simulator_config(config + [extra], devices)
+        with self.assertRaises(ValueError):
+            scene.validate_simulator_config([], devices)
+
     def test_fixed_scene_is_one_tree_with_unique_ports_and_channels(self):
         specs = {d[0]: d for d in scene.DEVICES}
         self.assertEqual(len(specs), 9)

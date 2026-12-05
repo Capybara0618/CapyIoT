@@ -284,6 +284,16 @@ def provision(target, folder):
         api.call("/auth/logout", {})
 
 
+def validate_simulator_config(config, devices):
+    """A retired placeholder may be replaced by a physical asset; never publish for it."""
+    known = {"SCENE-" + d[0] for d in DEVICES}
+    active = {d["assetCode"]: d["deviceId"] for d in devices
+              if d.get("managedSource") == "SIMULATOR" and d.get("assetStatus") == "IN_SERVICE"}
+    configured = {d["assetCode"]: d["deviceId"] for d in config}
+    if not active or not set(active).issubset(known) or configured != active or len(configured) != len(config):
+        raise ValueError("Simulator config must match the park's active simulation assets exactly")
+
+
 def compose_scene(target, scenario, seconds):
     args = ["--scenario", scenario, "--interval-ms", "5000"]
     if scenario == "switch-outage":
@@ -323,8 +333,12 @@ def main():
             provision(target, folder)
         else:
             config = json.loads((target.bundle / "video-devices.json").read_text(encoding="utf8"))
-            if {d["assetCode"] for d in config} != {"SCENE-" + d[0] for d in DEVICES}:
-                raise ValueError("Expected the exact nine-device scene configuration")
+            api = Api(target)
+            try:
+                devices = api.call("/devices?parkId=" + PARK + "&size=100")["items"]
+                validate_simulator_config(config, devices)
+            finally:
+                api.call("/auth/logout", {})
             run(compose_scene(target, "steady" if args.action == "steady" else "switch-outage", args.fault_seconds))
             time.sleep(3)
             live = [c for c in containers(target.project) if c["service"] == "simulator" and c["running"]]
