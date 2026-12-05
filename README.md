@@ -161,7 +161,7 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 
 登记资产与点位、网络/PoE/录像关系后，设备通过 HTTPS Session API 获取短期 RS256 JWT，以 deviceId 作为 MQTT username/clientId，JWT 只放 CONNECT password。Topic 为 `capyiot/v1/devices/{deviceId}/sessions/{sessionId}/events`，QoS 1、非 retained、专属发布 ACL；消息通过校验且 Kafka 确认后才完成接入端 ACK。重试保留事件 ID 与原内容，平台按独立流序号和服务端 epoch 去重、处理乱序。
 
-停用、退役或轮换凭据撤销活动 Session，并通过持久化断连任务踢除旧连接。旧 JWT 在到期前仍可能通过离线验签，但旧会话不能更新平台状态。无实体设备时使用模拟器的 steady、switch-outage 场景；模拟器内存中的待发消息随进程退出丢失，不承诺离线持久化。
+停用、退役或轮换凭据撤销活动 Session，并通过持久化断连任务踢除旧连接。旧 JWT 在到期前仍可能通过离线验签，但旧会话不能更新平台状态。无实体设备时使用模拟器的 steady、switch-outage 场景；模拟器内存中的待发消息随进程退出丢失，不承诺离线持久化。 平台重启后，仅有停机前的过期心跳时显示未知；收到本次运行期间的新心跳后，才恢复心跳超时的离线判断，避免将平台监测空窗生成设备故障。
 
 `GET /api/v1/openapi` 返回独立服务文档目录，需当前用户登录。主管工作台按待办分区独立读取，资产、故障、工单与事件支持数据库过滤分页；设备候选跨页搜索，单张工单仍最多100台。`GET /api/v1/incidents/{id}/closure-check` 仅解释当前关闭条件，要求原关闭权限，不改变门禁、状态或操作记录；实际关闭仍独立核对版本和权威事实。
 

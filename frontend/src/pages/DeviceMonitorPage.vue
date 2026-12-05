@@ -55,6 +55,12 @@ const filters = reactive({
   deviceType: String(route.query.deviceType ?? ''),
   connectivityStatus: String(route.query.connectivityStatus ?? ''),
 })
+const viewDeviceType = computed({
+  get: () => (mode.value === 'video' ? 'IPC' : filters.deviceType),
+  set: (value: string) => {
+    filters.deviceType = value
+  },
+})
 const draftKeyword = ref(filters.keyword),
   page = ref(url.page.value),
   selectedId = ref(String(route.query.id ?? route.query.deviceId ?? ''))
@@ -460,7 +466,12 @@ onBeforeUnmount(() => {
           @select="areaSelect"
         />
         <h3>设备类型</h3>
-        <select v-model="filters.deviceType" aria-label="设备类型" @change="search">
+        <select
+          v-model="viewDeviceType"
+          :disabled="mode === 'video'"
+          aria-label="设备类型"
+          @change="search"
+        >
           <option value="">全部类型</option>
           <option value="IPC">摄像机</option>
           <option value="SWITCH">交换机</option>
