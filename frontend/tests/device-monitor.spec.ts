@@ -818,3 +818,18 @@ test('模拟设备不提供真实视频入口', async ({ page }) => {
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
   await expect(page.getByRole('button', { name: '实时画面', exact: true })).toHaveCount(0)
 })
+
+test('正常后台刷新设备详情不会关闭实时预览', async ({ page }) => {
+  await physicalPreviewFixture(page)
+  await page.route('**/api/v1/devices/ipc/live-preview', (route) =>
+    route.fulfill({
+      status: 409,
+      json: { code: 'LIVE_PREVIEW_DISABLED', message: '设备预览已停用' },
+    }),
+  )
+  await page.getByRole('button', { name: '实时画面', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.waitForTimeout(12000)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '关闭实时预览' }).click()
+})

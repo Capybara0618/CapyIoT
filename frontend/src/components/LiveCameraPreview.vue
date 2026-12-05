@@ -176,7 +176,12 @@ const unsubscribe = onReadInvalidated((reason) => {
 })
 document.addEventListener('visibilitychange', hidden)
 watch(
-  () => [props.device.deviceId, props.device.assetStatus, props.device.cameraConnection?.enabled],
+  [
+    () => props.device.deviceId,
+    () => props.device.assetStatus,
+    () => props.device.managedSource,
+    () => props.device.cameraConnection?.enabled,
+  ],
   () => {
     if (open.value) close()
   },
