@@ -807,6 +807,24 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void restartWithOnlyHistoricalHeartbeatIsUnknownUntilFreshMonitoringResumes() {
+    var created = activeDevice("IPC-RESTART");
+    String id = created.path("device").path("deviceId").asText();
+    Instant now = Instant.now();
+    store.db.update("UPDATE device_runtime_state SET connectivity_status='ONLINE',last_heartbeat_received_at=?,last_business_data_received_at=?,data_freshness='FRESH' WHERE device_id=?",
+        DbTime.sql(now.minusSeconds(300)), DbTime.sql(now.minusSeconds(300)), id);
+    states.expire(now, 45, 120);
+    assertEquals("UNKNOWN", store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?", String.class, id));
+    assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionLost'", Integer.class));
+    var session = sessions.create(new DeviceSessions.SessionCommand(id, created.path("deviceSecret").asText(), "restart"));
+    states.accept(event(id, session, "restart", "HEARTBEAT", "HEARTBEAT", 1, now, Map.of("bootId", "restart")), 0, 1);
+    assertEquals("ONLINE", store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?", String.class, id));
+    states.expire(now.plusSeconds(46), 45, 120);
+    assertEquals("OFFLINE", store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?", String.class, id));
+    assertEquals(1, store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE event_type='DeviceConnectionLost'", Integer.class));
+  }
+
+  @Test
   void backlogHeartbeatBeforeTimeoutCannotRestoreConnectivityButFreshHeartbeatCan() {
     var d = activeDevice("IPC-BACKLOG");
     String id = d.path("device").path("deviceId").asText();

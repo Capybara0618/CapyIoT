@@ -15,6 +15,7 @@ public class DeviceStateService {
     private final DeviceSessions sessions;
     private final ObjectMapper json;
     private final LocalEvents events;
+    private final Instant monitoringSince = Instant.now();
     public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store.db,json,"device");}
     public String accept(VideoDeviceEvent e,int partition,long offset) {
         return store.tx.execute(status->{
@@ -125,9 +126,12 @@ public class DeviceStateService {
                     return false;
                 }
                 if(hb!=null&&hb.plusSeconds(heartbeatSeconds).isBefore(now)&&s.get("connectivity_status").equals("ONLINE")) {
-                    version++;serverTransition(id,"CONNECTIVITY","ONLINE","OFFLINE",now,version);
-                    store.db.update("UPDATE device_runtime_state SET connectivity_status='OFFLINE' WHERE device_id=?",id);
-                    events.append("DeviceConnectionLost",id,d.get("campus_id").toString(),null,Map.of("stateVersion",version,"heartbeatGeneration",s.get("heartbeat_generation"),"lastHeartbeatReceivedAt",hb,"receivedAt",now));
+                    // A platform restart leaves old timestamps, not proof of a new device failure.
+                    // Resume timeout alarms only after a heartbeat received during this process.
+                    String next = hb.isBefore(monitoringSince) ? "UNKNOWN" : "OFFLINE";
+                    version++;serverTransition(id,"CONNECTIVITY","ONLINE",next,now,version);
+                    store.db.update("UPDATE device_runtime_state SET connectivity_status=? WHERE device_id=?",next,id);
+                    if(next.equals("OFFLINE"))events.append("DeviceConnectionLost",id,d.get("campus_id").toString(),null,Map.of("stateVersion",version,"heartbeatGeneration",s.get("heartbeat_generation"),"lastHeartbeatReceivedAt",hb,"receivedAt",now));
                 }
                 if(business!=null&&business.plusSeconds(freshnessSeconds).isBefore(now)&&s.get("data_freshness").equals("FRESH")) {
                     version++;serverTransition(id,"DATA_FRESHNESS","FRESH","STALE",now,version);
