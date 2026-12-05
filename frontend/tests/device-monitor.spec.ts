@@ -16,6 +16,7 @@ function device(id: string, name: string, type = 'IPC', areaId = 'AREA-1') {
     lastHeartbeatReceivedAt: stamp,
     lastBusinessDataReceivedAt: stamp,
     version: 1,
+    managedSource: 'SIMULATOR',
     networkDependencies: [] as unknown[],
   }
 }
@@ -771,7 +772,7 @@ async function physicalPreviewFixture(page: Page) {
   )
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
 }
-test('实时预览按需请求并显示未配置原因，关闭返回设备详情', async ({ page }) => {
+test('实时视频嵌入监控页面，按需播放并可返回拓扑', async ({ page }) => {
   await physicalPreviewFixture(page)
   let requests = 0
   await page.route('**/api/v1/devices/ipc/live-preview', (route) => {
@@ -781,16 +782,20 @@ test('实时预览按需请求并显示未配置原因，关闭返回设备详�
       json: { code: 'LIVE_PREVIEW_DISABLED', message: '设备预览已停用' },
     })
   })
-  expect(requests).toBe(0)
-  await page.getByRole('button', { name: '实时画面', exact: true }).click()
-  await expect(page.getByRole('dialog')).toContainText('设备预览已停用')
-  await expect(page.getByRole('dialog')).toContainText('不保存录像')
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+  await expect(page.getByRole('region', { name: '园区摄像机实时视频' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '实时画面', exact: true })).toBeFocused()
+  expect(requests).toBe(0)
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect(page.locator('.live-dialog')).toContainText('设备预览已停用')
+  await expect(page.locator('.live-dialog')).toContainText('不保存录像')
+  await page.getByRole('link', { name: '查看拓扑', exact: true }).click()
+  await expect(page.locator('.live-dialog')).toHaveCount(0)
+  await expect(page.locator('.monitor-node')).toHaveCount(4)
   expect(requests).toBe(1)
 })
-test('关闭预览取消未完成的请求，切换账号会关闭预览', async ({ page }) => {
+
+test('离开视频视图取消未完成请求，切换账号释放播放器', async ({ page }) => {
   await physicalPreviewFixture(page)
   await page.route('**/api/v1/devices/ipc/live-preview', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -805,31 +810,43 @@ test('关闭预览取消未完成的请求，切换账号会关闭预览', async
     mediaRequests++
     return route.abort()
   })
-  await page.getByRole('button', { name: '实时画面', exact: true }).click()
-  await page.getByRole('button', { name: '关闭实时预览' }).click()
+  await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await page.getByRole('button', { name: '拓扑', exact: true }).click()
   await page.waitForTimeout(700)
   expect(mediaRequests).toBe(0)
-  await page.getByRole('button', { name: '实时画面', exact: true }).click()
+  await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+  await page.getByRole('button', { name: '播放', exact: true }).click()
   await page.evaluate(() => window.dispatchEvent(new Event('capyiot:session-changed')))
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-})
-test('模拟设备不提供真实视频入口', async ({ page }) => {
-  await fixture(page)
-  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
-  await expect(page.getByRole('button', { name: '实时画面', exact: true })).toHaveCount(0)
+  await page.waitForTimeout(700)
+  expect(mediaRequests).toBe(0)
 })
 
-test('正常后台刷新设备详情不会关闭实时预览', async ({ page }) => {
+test('模拟摄像机保留状态与园区关系，不伪造视频流', async ({ page }) => {
+  const state = await fixture(page)
+  await page.getByRole('button', { name: '实时视频', exact: true }).click()
+  await expect(page.getByText('模拟设备提供状态与故障场景，没有真实视频流。')).toBeVisible()
+  await expect(page.locator('.live-dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '办公摄像机', exact: false }).click()
+  await expect(page.locator('.monitor-video-device')).toContainText('办公摄像机')
+  expect(state.requests.filter((path) => path.includes('live-preview'))).toEqual([])
+  expect(state.writes).toEqual([])
+})
+
+test('周期刷新不重置视频视图或触发额外播放', async ({ page }) => {
   await physicalPreviewFixture(page)
-  await page.route('**/api/v1/devices/ipc/live-preview', (route) =>
-    route.fulfill({
+  let requests = 0
+  await page.route('**/api/v1/devices/ipc/live-preview', (route) => {
+    requests++
+    return route.fulfill({
       status: 409,
       json: { code: 'LIVE_PREVIEW_DISABLED', message: '设备预览已停用' },
-    }),
-  )
-  await page.getByRole('button', { name: '实时画面', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
+    })
+  })
+  await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+  await page.getByRole('button', { name: '播放', exact: true }).click()
+  await expect(page.locator('.live-dialog')).toContainText('设备预览已停用')
   await page.waitForTimeout(12000)
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('button', { name: '关闭实时预览' }).click()
+  await expect(page.locator('.live-dialog')).toContainText('设备预览已停用')
+  expect(requests).toBe(1)
 })

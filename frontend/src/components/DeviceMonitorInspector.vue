@@ -9,9 +9,9 @@ import ReadState from './ReadState.vue'
 import DeviceReference from './DeviceReference.vue'
 import ValueBadge from './ValueBadge.vue'
 import CameraObservation from './CameraObservation.vue'
-import LiveCameraPreview from './LiveCameraPreview.vue'
+import DeviceSourceBadge from './DeviceSourceBadge.vue'
 const props = defineProps<{ deviceId: string; revision: number }>()
-defineEmits<{ close: []; context: [id: string]; manage: [id: string] }>()
+defineEmits<{ close: []; context: [id: string]; manage: [id: string]; preview: [id: string] }>()
 const tab = ref('overview'),
   canIncidents = allowed('incident.read')
 const read = useScopedRead(async (signal) => {
@@ -79,6 +79,7 @@ watch(
         <div>
           <h3>{{ device.name }}</h3>
           <p>{{ device.assetCode }}</p>
+          <DeviceSourceBadge :device="device" />
         </div>
       </div>
       <div class="monitor-inspector-status">
@@ -115,7 +116,13 @@ watch(
           </div>
         </dl>
         <CameraObservation :device="device" />
-        <LiveCameraPreview :device="device" />
+        <button
+          v-if="device.deviceType === 'IPC'"
+          class="monitor-context-link"
+          @click="$emit('preview', deviceId)"
+        >
+          <Cctv :size="16" />查看实时视频
+        </button>
         <button class="monitor-context-link" @click="$emit('context', deviceId)">
           查看关联路径<ArrowUpRight :size="14" />
         </button>

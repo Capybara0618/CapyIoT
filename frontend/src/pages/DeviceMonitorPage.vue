@@ -16,6 +16,8 @@ import PageHeader from '../components/PageHeader.vue'
 import ReadState from '../components/ReadState.vue'
 import MonitorAreaTree from '../components/MonitorAreaTree.vue'
 import DeviceMonitorGraph from '../components/DeviceMonitorGraph.vue'
+import DeviceMonitorVideo from '../components/DeviceMonitorVideo.vue'
+import DeviceSourceBadge from '../components/DeviceSourceBadge.vue'
 import DeviceMonitorInspector from '../components/DeviceMonitorInspector.vue'
 import ValueBadge from '../components/ValueBadge.vue'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -40,7 +42,8 @@ const route = useRoute(),
   canManage = allowed('device.manage'),
   canRelations = allowed('topology.manage')
 const taskDevices = computed(() => taskRole(me.value?.roleCodes ?? []) === 'REPAIR_TECH')
-const mode = ref(route.query.view === 'list' ? 'list' : 'topology'),
+const viewMode = (value: unknown) => (value === 'list' || value === 'video' ? value : 'topology')
+const mode = ref(viewMode(route.query.view)),
   kind = ref(
     ['NETWORK', 'POWER', 'VIDEO'].includes(String(route.query.kind))
       ? String(route.query.kind)
@@ -87,7 +90,12 @@ const monitor = useScopedRead(
             ? { overview: 'true' }
             : contextId.value
               ? { deviceId: contextId.value }
-              : { ...filters, page: page.value, size: mode.value === 'list' ? 20 : 40 },
+              : {
+                  ...filters,
+                  ...(mode.value === 'video' ? { deviceType: 'IPC' } : {}),
+                  page: page.value,
+                  size: mode.value === 'list' ? 20 : 40,
+                },
         ),
       { signal },
     ),
@@ -251,7 +259,7 @@ async function areaSelect(id: string) {
   filters.areaId = id
   await search()
 }
-async function changeView(value: string) {
+async function changeView(value: 'topology' | 'list' | 'video') {
   mode.value = value
   page.value = 1
   await syncQuery()
@@ -266,6 +274,13 @@ async function nextPage(value: number) {
 async function selectDevice(id: string) {
   selectedId.value = id
   await syncQuery()
+}
+async function previewDevice(id: string) {
+  selectedId.value = id
+  mode.value = 'video'
+  page.value = 1
+  await syncQuery()
+  void refresh(true)
 }
 async function closeInspector() {
   selectedId.value = ''
@@ -301,7 +316,7 @@ watch(
   () => route.query,
   (queryValue) => {
     selectedId.value = String(queryValue.id ?? '')
-    const nextMode = queryValue.view === 'list' ? 'list' : 'topology'
+    const nextMode = viewMode(queryValue.view)
     const nextContext =
       queryValue.context === 'true' ? String(queryValue.deviceId ?? queryValue.id ?? '') : ''
     const values = {
@@ -420,7 +435,7 @@ onBeforeUnmount(() => {
     <div
       v-if="!noAssignedDevices"
       class="monitor-workspace"
-      :class="{ 'has-inspector': !!selectedId }"
+      :class="{ 'has-inspector': !!selectedId && mode !== 'video' }"
     >
       <aside class="monitor-navigator">
         <form class="monitor-search" @submit.prevent="search">
@@ -480,7 +495,10 @@ onBeforeUnmount(() => {
           <div class="monitor-view-switch" role="group" aria-label="设备视图">
             <button :class="{ active: mode === 'topology' }" @click="changeView('topology')">
               拓扑</button
-            ><button :class="{ active: mode === 'list' }" @click="changeView('list')">列表</button>
+            ><button :class="{ active: mode === 'list' }" @click="changeView('list')">列表</button
+            ><button :class="{ active: mode === 'video' }" @click="changeView('video')">
+              实时视频
+            </button>
           </div>
           <div
             v-if="mode === 'topology'"
@@ -518,11 +536,13 @@ onBeforeUnmount(() => {
             {{ monitor.data.value?.nodes.length ?? '—' }} 台</span
           ><button v-if="contextId" class="link" @click="clearContext">返回区域视图</button
           ><span v-else>{{
-            overviewMode
-              ? taskDevices
-                ? '任务设备 · 已登记关系'
-                : '授权园区总览 · 已登记关系'
-              : '仅显示本页设备间的已登记关系'
+            mode === 'video'
+              ? '按区域查看摄像机 · 真实设备支持实时预览'
+              : overviewMode
+                ? taskDevices
+                  ? '任务设备 · 已登记关系'
+                  : '授权园区总览 · 已登记关系'
+                : '仅显示本页设备间的已登记关系'
           }}</span>
         </div>
         <p
@@ -558,6 +578,13 @@ onBeforeUnmount(() => {
         <p v-if="monitor.data.value?.relationsTruncated" class="video-notice">
           关系范围不完整，请缩小区域或进入设备关系维护核查。
         </p>
+        <DeviceMonitorVideo
+          v-if="mode === 'video' && monitor.data.value"
+          :devices="monitor.data.value.nodes"
+          :selected-id="selectedId"
+          :revision="revision"
+          @select="selectDevice"
+        />
         <DeviceMonitorGraph
           v-if="mode === 'topology' && monitor.data.value?.nodes.length"
           ref="graphRef"
@@ -595,13 +622,23 @@ onBeforeUnmount(() => {
               >
                 <td>
                   <strong>{{ d.name }}</strong><small>{{ d.assetCode }}</small>
+                  <DeviceSourceBadge :device="d" />
                 </td>
                 <td>{{ d.areaName }}</td>
                 <td><ValueBadge :value="d.connectivityStatus" /></td>
                 <td>
                   {{ d.healthAvailability === 'AVAILABLE' ? label(d.healthStatus) : '待核查' }}
                 </td>
-                <td><button class="link" @click="selectDevice(d.deviceId)">详情</button></td>
+                <td>
+                  <button class="link" @click="selectDevice(d.deviceId)">详情</button>
+                  <button
+                    v-if="d.deviceType === 'IPC'"
+                    class="link"
+                    @click="previewDevice(d.deviceId)"
+                  >
+                    实时视频
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -628,13 +665,14 @@ onBeforeUnmount(() => {
         </nav>
       </main>
       <DeviceMonitorInspector
-        v-if="selectedId"
+        v-if="selectedId && mode !== 'video'"
         :key="selectedId"
         :device-id="selectedId"
         :revision="revision"
         @close="closeInspector"
         @context="showContext"
         @manage="manage"
+        @preview="previewDevice"
       />
     </div>
     <section v-if="changes.length" class="monitor-recent" aria-label="本页最近观测变化">
