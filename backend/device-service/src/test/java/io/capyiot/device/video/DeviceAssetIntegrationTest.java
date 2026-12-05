@@ -642,6 +642,23 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void retiredPlaceholderLeavesOperationalParkButRemainsInAssetHistory() {
+    var placeholder = activeDevice("OLD-HALL");
+    var camera = activeDevice("HALL-CAMERA");
+    String oldId = placeholder.path("device").path("deviceId").asText();
+    String cameraId = camera.path("device").path("deviceId").asText();
+    assets.updateDevice(supervisor, key(), oldId,
+        new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.RETIRED,1L));
+    assertEquals(1L, ((Number)assets.overview(supervisor,"CAMPUS-A").get("total")).longValue());
+    var monitor=json.valueToTree(assets.monitorOverview(supervisor,"CAMPUS-A"));
+    assertEquals(1,monitor.path("nodes").size());
+    assertEquals(cameraId,monitor.path("nodes").get(0).path("deviceId").asText());
+    assertEquals("RETIRED",json.valueToTree(assets.detail(supervisor,oldId)).path("assetStatus").asText());
+    var page=assets.devices(supervisor,null,null,"SUBTREE","RETIRED",null,null,null,null,null,1,20,"CAMPUS-A");
+    assertEquals(1,page.total());
+  }
+
+  @Test
   void retiringDeviceEndsRelationsAndPreservesHistory() {
     String sw = device("SW-1", DeviceType.SWITCH),
         ipc = device("IPC-1", DeviceType.IPC),

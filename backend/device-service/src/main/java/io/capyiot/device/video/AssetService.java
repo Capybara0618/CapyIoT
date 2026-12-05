@@ -141,10 +141,14 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         return devices(actor,type,areaId,areaScope,status,connectivity,mode,freshness,keyword,pointId,page,size,null);
     }
     public Page<Map<String,Object>> devices(AuthorizationContext actor,String type,String areaId,String areaScope,String status,String connectivity,String mode,String freshness,String keyword,String pointId,int page,int size,String park) {
+        return devicePage(actor,type,areaId,areaScope,status,connectivity,mode,freshness,keyword,pointId,page,size,park,false);
+    }
+    private Page<Map<String,Object>> devicePage(AuthorizationContext actor,String type,String areaId,String areaScope,String status,String connectivity,String mode,String freshness,String keyword,String pointId,int page,int size,String park,boolean operational) {
         checkPage(page,size); requirePark(actor,"device.read",park);
         var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("visible",visibleDeviceIds(actor,"device.read"));
         if(((Collection<?>)params.getValue("visible")).isEmpty())return new Page<>(List.of(),0,page,size);
         StringBuilder where=new StringBuilder(" WHERE NOT d.legacy_only AND d.device_type IS NOT NULL AND d.id IN (:visible)");
+        if(operational)where.append(" AND d.asset_status<>'RETIRED'");
         filter(where,params,"d.campus_id","park",park);filter(where,params,"d.device_type","type",type);
         filter(where,params,"d.asset_status","status",status);
         filter(where,params,"COALESCE(s.connectivity_status,'UNKNOWN')","connectivity",connectivity);
@@ -312,7 +316,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
         var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
         for(int i=0;i<ids.size();i+=100){
             var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",ids.subList(i,Math.min(i+100,ids.size())));
-            var where=new StringBuilder(" WHERE d.id IN (:ids) AND NOT d.legacy_only AND d.device_type IS NOT NULL");
+            var where=new StringBuilder(" WHERE d.id IN (:ids) AND NOT d.legacy_only AND d.device_type IS NOT NULL AND d.asset_status<>'RETIRED'");
             filter(where,params,"d.campus_id","park",park);
             var grouped=jdbc.queryForMap("SELECT COUNT(*) AS total,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='ONLINE') AS online,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='OFFLINE') AS offline,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='UNKNOWN') AS unknownCount,SUM(s.data_freshness='STALE') AS stale FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id"+where,params);
             total+=number(grouped,"total");online+=number(grouped,"online");offline+=number(grouped,"offline");unknown+=number(grouped,"unknownCount");stale+=number(grouped,"stale");
@@ -487,7 +491,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
     public Map<String,Object> monitor(AuthorizationContext actor,String park,String areaId,String type,String connectivity,String keyword,int page,int size) {
         if(size>60)throw ApiProblem.invalid("监控画布每页最多60台设备");
         actor.require("topology.read");
-        var devices=devices(actor,type,areaId,"SUBTREE",null,connectivity,null,null,keyword,null,page,size,park);
+        var devices=devicePage(actor,type,areaId,"SUBTREE",null,connectivity,null,null,keyword,null,page,size,park,true);
         var ids=devices.items().stream().map(d->d.get("deviceId").toString()).toList();
         if(!visibleDeviceIds(actor,"topology.read").containsAll(ids))throw ApiProblem.missing();
         Instant now=Instant.now();
@@ -497,10 +501,10 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
     /** Whole authorized-park view, bounded to 240 nodes. Never implies completeness above the cap. */
     public Map<String,Object> monitorOverview(AuthorizationContext actor,String park) {
         actor.require("topology.read");
-        var first=devices(actor,null,null,"SUBTREE",null,null,null,null,null,null,1,60,park);
+        var first=devicePage(actor,null,null,"SUBTREE",null,null,null,null,null,null,1,60,park,true);
         var nodes=new ArrayList<Map<String,Object>>(first.items());
         for(int page=2;page<=4 && nodes.size()<first.total();page++) {
-            var next=devices(actor,null,null,"SUBTREE",null,null,null,null,null,null,page,60,park);
+            var next=devicePage(actor,null,null,"SUBTREE",null,null,null,null,null,null,page,60,park,true);
             nodes.addAll(next.items());
             if(next.items().isEmpty())break;
         }
