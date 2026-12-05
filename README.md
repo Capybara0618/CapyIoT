@@ -130,6 +130,13 @@ python scripts/prepare_camera_preview.py --config var/<local-collector>/config.j
 配置强制 `record=false`、`playback=false`、`dumpPackets=false`，HLS 分片仅在内存，容器只读且不挂载录像卷；
 Nginx 禁用代理磁盘缓冲并返回 `Cache-Control: no-store`。没有录像、回放、抓拍功能。
 该可选覆盖文件当前用于 Compose；Kubernetes 不因新增前端入口自动获得媒体代理部署。
+Windows 直连网口的摄像头若不能从 Docker 网络访问，生成配置时加 `--native-windows`，
+使用 [MediaMTX v1.22.1 官方 Windows 发行版](https://github.com/bluenviron/mediamtx/releases/tag/v1.22.1)
+在宿主机运行 `mediamtx.exe <私有配置目录>/mediamtx.json`；HLS 仅监听 `127.0.0.1:18888`。
+此模式只替换 `device-service gateway frontend`，不启动 `camera-media` 容器；已启动的该容器先单独停止。
+前端通过 Docker Desktop 的 `host.docker.internal` 连接本机代理，授权和无录像约束保持一致。
+Windows amd64 官方 ZIP 的 SHA256 为 `6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2`，
+下载后必须核对；本地程序和凭据配置都保存在忽略目录，不安装开机自启。
 配置依据 [MediaMTX 官方配置参考](https://mediamtx.org/docs/references/configuration-file)。
 
 ### 可选真实摄像头采集

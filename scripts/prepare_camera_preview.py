@@ -58,18 +58,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--native-windows", action="store_true",
+                        help="Use a host loopback relay when Docker cannot reach a directly wired camera")
     args = parser.parse_args()
     destination = args.output.resolve()
     if not destination.is_relative_to(ROOT / "var"):
         raise ValueError("Media credentials must remain under ignored var/")
     config = configuration(json.loads(args.config.read_text(encoding="utf-8"))["cameras"])
+    if args.native_windows:
+        config["hlsAddress"] = "127.0.0.1:18888"
     destination.mkdir(parents=True, exist_ok=True, mode=0o700)
     media = destination / "mediamtx.json"
     media.write_text(json.dumps(config, indent=2), encoding="utf-8")
     media.chmod(0o600)
     (destination / "preview.env").write_text(
         "CAMERA_PREVIEW_DEVICE_IDS=" + ",".join(config["paths"])
-        + "\nCAMERA_MEDIA_CONFIG=" + media.as_posix() + "\n", encoding="utf-8")
+        + "\nCAMERA_MEDIA_CONFIG=" + media.as_posix()
+        + ("\nCAMERA_MEDIA_HOST=host.docker.internal:18888" if args.native_windows else "")
+        + "\n", encoding="utf-8")
     print("Private preview configuration prepared; recording and disk segment storage disabled.")
 
 

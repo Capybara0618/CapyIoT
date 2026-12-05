@@ -1,5 +1,8 @@
 # Optional, read-only media forwarding. No published media/API ports or recording volumes.
 services:
+  frontend:
+    environment:
+      NGINX_MEDIA_HOST: ${CAMERA_MEDIA_HOST:-camera-media:8888}
   device-service:
     environment:
       CAMERA_PREVIEW_DEVICE_IDS: ${CAMERA_PREVIEW_DEVICE_IDS:?Run prepare_camera_preview.py first}
