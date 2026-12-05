@@ -6,7 +6,6 @@ import { useScopedRead } from '../composables/useScopedRead'
 import { type Device, type DeviceItem, type Issue, type Page } from '../video'
 import ReadState from './ReadState.vue'
 import CameraObservation from './CameraObservation.vue'
-import DeviceSourceBadge from './DeviceSourceBadge.vue'
 import ValueBadge from './ValueBadge.vue'
 
 const props = defineProps<{ devices: DeviceItem[] }>()
@@ -68,7 +67,6 @@ watch(
     <template v-if="device.data.value">
       <div class="work-device-status-heading">
         <strong>{{ device.data.value.name }}</strong>
-        <DeviceSourceBadge :device="device.data.value" />
         <ValueBadge :value="device.data.value.connectivityStatus" />
         <ValueBadge
           v-if="device.data.value.healthAvailability === 'AVAILABLE'"

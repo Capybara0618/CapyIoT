@@ -863,3 +863,31 @@ test('实时视频明确只查看摄像机，返回拓扑保留原设备类型�
   await expect(page.getByRole('combobox', { name: '设备类型', exact: true })).toHaveValue('SWITCH')
   await expect(page.locator('.monitor-node')).toHaveCount(1)
 })
+
+for (const width of [1600, 1280, 1024]) {
+  test(`视频页面在 ${width} 宽度下保留操作间距且没有重复说明`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await physicalPreviewFixture(page)
+    await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+    const section = page.getByRole('region', { name: '园区摄像机实时视频' })
+    await expect(section).toBeVisible()
+    await expect(section).not.toContainText('不保存录像')
+    await expect(section).not.toContainText('不影响后台设备检测')
+    await expect(section).not.toContainText('模拟设备提供状态与故障场景')
+    const layout = await section.evaluate((el) => {
+      const links = [...el.querySelectorAll('nav a')].map((link) => link.getBoundingClientRect())
+      const video = el.querySelector('.live-stage')!.getBoundingClientRect()
+      return {
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        actionsAboveVideo: links.every((link) => link.bottom <= video.top - 8),
+        linksSeparated: links.every(
+          (link, i) =>
+            i === 0 || link.top > links[i - 1]!.bottom || link.left >= links[i - 1]!.right + 8,
+        ),
+      }
+    })
+    expect(layout.overflow).toBeLessThanOrEqual(1)
+    expect(layout.actionsAboveVideo).toBe(true)
+    expect(layout.linksSeparated).toBe(true)
+  })
+}

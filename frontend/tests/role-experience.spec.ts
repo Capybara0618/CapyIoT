@@ -539,7 +539,7 @@ test('维修人员可从已分派真实摄像机核查取流结果并进入内�
   )
   await page.goto('/workorders?id=1')
   const status = page.getByRole('region', { name: '维修设备现状' })
-  await expect(status).toContainText('真实设备')
+  await expect(status).toContainText('运行检测')
   await expect(status).toContainText('已收到视频数据')
   await expect(status.getByRole('link', { name: '查看实时视频' })).toHaveAttribute(
     'href',
