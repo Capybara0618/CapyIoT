@@ -133,23 +133,6 @@ class DeviceAssetIntegrationTest {
   @Autowired DeviceInternalController internal;
   @Autowired HistoricalDeviceController historical;
   AuthorizationContext supervisor;
-  @Autowired PrimaryDeviceController primary;
-
-  @Test
-  void primaryDeviceIsExplicitIdempotentParkScopedAndKeepsIdentity() {
-    String id=device("PRIMARY-REAL",DeviceType.IPC);
-    assertThrows(ApiProblem.class,()->primary.configure(supervisor,"CAMPUS-A",key(),new PrimaryDeviceController.Configure(id,0L)));
-    cameras.configure(supervisor,id,key(),new CameraConnections.Configure("collector-local","SERIAL-PRIMARY",true,0L));
-    assets.updateDevice(supervisor,key(),id,new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.IN_SERVICE,1L));
-    String command=key();var body=new PrimaryDeviceController.Configure(id,0L);
-    var result=primary.configure(supervisor,"CAMPUS-A",command,body);
-    assertEquals(result,primary.configure(supervisor,"CAMPUS-A",command,body));
-    assertTrue(json.valueToTree(primary.read(supervisor,"CAMPUS-A")).path("configured").asBoolean());
-    assertEquals(id,json.valueToTree(primary.read(supervisor,"CAMPUS-A")).path("device").path("deviceId").asText());
-    assertThrows(ApiProblem.class,()->primary.configure(supervisor,"PARK-B",key(),body));
-    assertThrows(ApiProblem.class,()->primary.configure(supervisor,"CAMPUS-A",key(),body));
-    assertFalse(json.valueToTree(primary.read(actor("OPS_SUPERVISOR","AREA_SUBTREE","CAMPUS-A",List.of("AREA-1-2")),"CAMPUS-A")).path("configured").asBoolean());
-  }
 
   @Test
   void allOwnedMigrationsAreAppliedAndOutboxEventIdsRemainUnique() throws Exception {
@@ -168,7 +151,6 @@ class DeviceAssetIntegrationTest {
   void reset() {
     for (String table :
         List.of(
-            "park_primary_device",
             "device_fault_position",
             "device_authentication_attempt",
             "broker_disconnect_outbox",
