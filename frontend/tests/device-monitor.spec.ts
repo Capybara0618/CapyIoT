@@ -771,13 +771,13 @@ async function physicalPreviewFixture(page: Page) {
   )
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
 }
-test('实时预览按需请求并显示授权失败，关闭返回设备详情', async ({ page }) => {
+test('实时预览按需请求并显示未配置原因，关闭返回设备详情', async ({ page }) => {
   await physicalPreviewFixture(page)
   let requests = 0
   await page.route('**/api/v1/devices/ipc/live-preview', (route) => {
     requests++
     return route.fulfill({
-      status: 403,
+      status: 409,
       json: { code: 'LIVE_PREVIEW_DISABLED', message: '设备预览已停用' },
     })
   })

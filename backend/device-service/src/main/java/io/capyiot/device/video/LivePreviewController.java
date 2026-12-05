@@ -27,13 +27,13 @@ class LivePreviewController {
     // Re-check live authorization on every playlist/segment request; no playback bearer in URLs.
     assets.requireVisibleDevices(actor,"device.read",List.of(id));
     if(!id.matches("[A-Za-z0-9_-]{1,64}") || !enabled.contains(id))
-      throw new ApiProblem(403,"LIVE_PREVIEW_DISABLED","该设备尚未配置实时预览");
+      throw new ApiProblem(409,"LIVE_PREVIEW_DISABLED","该设备尚未配置实时预览");
     var rows=store.db.queryForList("SELECT d.device_type,d.managed_source,d.asset_status,c.enabled FROM device d JOIN camera_connection c ON c.device_id=d.id WHERE d.id=?",id);
     if(rows.size()!=1)throw ApiProblem.forbidden();
     var row=rows.getFirst();
     if(!"IPC".equals(row.get("device_type")) || !"HIKVISION".equals(row.get("managed_source"))
         || !"IN_SERVICE".equals(row.get("asset_status")) || !Boolean.TRUE.equals(row.get("enabled")))
-      throw new ApiProblem(403,"LIVE_PREVIEW_DISABLED","设备未投用或真实采集已停用");
+      throw new ApiProblem(409,"LIVE_PREVIEW_DISABLED","设备未投用或真实采集已停用");
     return Map.of("deviceId",id,"streamPath","/live/"+id+"/index.m3u8","recording",false);
   }
 
