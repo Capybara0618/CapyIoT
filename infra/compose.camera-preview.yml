@@ -1,0 +1,21 @@
+# Optional, read-only media forwarding. No published media/API ports or recording volumes.
+services:
+  device-service:
+    environment:
+      CAMERA_PREVIEW_DEVICE_IDS: ${CAMERA_PREVIEW_DEVICE_IDS:?Run prepare_camera_preview.py first}
+  camera-media:
+    profiles: [camera-preview]
+    image: bluenviron/mediamtx:1.22.1
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:size=16m,noexec,nosuid]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 192m
+    cpus: 0.5
+    volumes:
+      - ${CAMERA_MEDIA_CONFIG:?Run prepare_camera_preview.py first}:/mediamtx.yml:ro
+    networks: [internal, camera-preview-lan]
+networks:
+  camera-preview-lan: {}

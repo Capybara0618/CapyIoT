@@ -93,7 +93,7 @@ async function start() {
           !target.pathname.startsWith('/live/' + props.device.deviceId + '/')
         ) {
           xhr.abort()
-          return
+          throw new Error('Untrusted media request')
         }
         const token = sessionStorage.getItem('capyiot.token')
         if (!token) {

@@ -103,6 +103,35 @@ python scripts/verify_microservices.py --project capyiot-ms-verify-local --compo
 
 ## 设备接入、接口与观测
 
+### 可选实时视频预览（不录像）
+
+真实摄像头在设备监控详情中提供“实时画面”，异常和工单中的设备链接进入同一详情。
+播放器支持暂停、重连、全屏；关闭、切到后台、退出登录或权限上下文变化时释放连接。
+模拟设备没有视频入口。播放失败只描述播放器链路，设备健康仍由独立采集判断。
+
+视频链路为摄像头 RTSP → MediaMTX 内存 HLS → 前端 Nginx → 浏览器 HLS.js。
+Java 服务只校验当前用户对设备的 `device.read` 权限、实机绑定、投用状态和显式播放白名单；
+Nginx 每个清单和分片请求都进行授权，不接受 URL 中的访问令牌，不缓存授权结果。
+摄像头凭据仅保存在忽略目录的媒体配置中，不进入浏览器；媒体容器不发布端口。
+
+使用当前有效的采集器配置生成私有文件（工具不启动服务）：
+
+```sh
+python scripts/prepare_camera_preview.py --config var/<local-collector>/config.json --output var/bundles/<project>/camera-media
+```
+
+在已初始化的 Compose 参数中追加 `--env-file var/bundles/<project>/camera-media/preview.env`，
+选择 `-f compose.microservices.yml -f infra/compose.camera-preview.yml --profile public --profile ingress --profile camera-preview`。
+已激活环境仍须带原 `active.env`，保留原项目、镜像标签、证书、签名身份和数据卷；先构建匹配的设备、网关及前端镜像，再受控替换。
+例如已有环境的有界启动命令末尾为 `up -d --no-deps --no-build device-service gateway frontend camera-media`。
+不要用全新初始化流程覆盖已有环境，不要把含 RTSP 密码的配置、Compose 展开输出或日志提交到 Git。
+
+媒体代理按需拉流，停止请求后约十秒内释放源；播放有分片传输延迟。
+配置强制 `record=false`、`playback=false`、`dumpPackets=false`，HLS 分片仅在内存，容器只读且不挂载录像卷；
+Nginx 禁用代理磁盘缓冲并返回 `Cache-Control: no-store`。没有录像、回放、抓拍功能。
+该可选覆盖文件当前用于 Compose；Kubernetes 不因新增前端入口自动获得媒体代理部署。
+配置依据 [MediaMTX 官方配置参考](https://mediamtx.org/docs/references/configuration-file)。
+
 ### 可选真实摄像头采集
 
 升级时先部署匹配版本的设备、接入、故障、Gateway、AI 服务与前端并完成迁移，再启用采集器；旧版本不认识 `CAMERA_REPORT`，不要在采集启用后直接回滚旧消费者。下述可选 Compose 配置还需要同时启用 `public` 和 `ingress` profile，完整参数为 `--profile public --profile ingress --profile physical-camera`。Windows 未安装独立 Maven 时使用项目的 `backend/mvnw.cmd`。

@@ -754,3 +754,67 @@ test('维修任务设备保留状态与详情，筛选无结果可恢复且不�
   await expect(page.getByRole('complementary', { name: '设备详情' })).toContainText('入口区域')
   await expect(page.getByRole('button', { name: '登记设备', exact: true })).toHaveCount(0)
 })
+
+async function physicalPreviewFixture(page: Page) {
+  await fixture(page)
+  await page.route('**/api/v1/devices/ipc', (route) =>
+    route.fulfill({
+      json: {
+        code: 'OK',
+        data: {
+          ...device('ipc', '实机测试摄像头'),
+          managedSource: 'HIKVISION',
+          cameraConnection: { enabled: true, collectorId: 'camera-local' },
+        },
+      },
+    }),
+  )
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+}
+test('实时预览按需请求并显示授权失败，关闭返回设备详情', async ({ page }) => {
+  await physicalPreviewFixture(page)
+  let requests = 0
+  await page.route('**/api/v1/devices/ipc/live-preview', (route) => {
+    requests++
+    return route.fulfill({
+      status: 403,
+      json: { code: 'LIVE_PREVIEW_DISABLED', message: '设备预览已停用' },
+    })
+  })
+  expect(requests).toBe(0)
+  await page.getByRole('button', { name: '实时画面', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('设备预览已停用')
+  await expect(page.getByRole('dialog')).toContainText('不保存录像')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '实时画面', exact: true })).toBeFocused()
+  expect(requests).toBe(1)
+})
+test('关闭预览取消未完成的请求，切换账号会关闭预览', async ({ page }) => {
+  await physicalPreviewFixture(page)
+  await page.route('**/api/v1/devices/ipc/live-preview', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await route
+      .fulfill({
+        json: { code: 'OK', data: { streamPath: '/live/ipc/index.m3u8', recording: false } },
+      })
+      .catch(() => {})
+  })
+  let mediaRequests = 0
+  await page.route('**/live/**', (route) => {
+    mediaRequests++
+    return route.abort()
+  })
+  await page.getByRole('button', { name: '实时画面', exact: true }).click()
+  await page.getByRole('button', { name: '关闭实时预览' }).click()
+  await page.waitForTimeout(700)
+  expect(mediaRequests).toBe(0)
+  await page.getByRole('button', { name: '实时画面', exact: true }).click()
+  await page.evaluate(() => window.dispatchEvent(new Event('capyiot:session-changed')))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+test('模拟设备不提供真实视频入口', async ({ page }) => {
+  await fixture(page)
+  await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
+  await expect(page.getByRole('button', { name: '实时画面', exact: true })).toHaveCount(0)
+})
