@@ -8,6 +8,7 @@ are preserved. Draft confirmation is deliberately a separate operator action.
 import argparse
 import contextlib
 import json
+import subprocess
 import time
 import uuid
 from datetime import UTC, datetime
@@ -131,11 +132,20 @@ def real_provider(target, folder, key_file, model, base_url):
         # Recreating Agent restores the original provider but removes the old
         # container. Preserve its diagnostics first, including rejected outputs.
         try:
-            selected = next(c for c in containers(target.project) if c["service"] == "agent-service")
+            selected = next(
+                c for c in containers(target.project) if c["service"] == "agent-service"
+            )
             with (folder / "real-agent-container.log").open("wb") as output:
-                run(["docker", "logs", "--tail", "250", selected["id"]], output=output)
-        except (OSError, RuntimeError, StopIteration):
-            write_json(folder / "diagnostics-unavailable.json", {"agentLogsCaptured": False})
+                subprocess.run(
+                    ["docker", "logs", "--tail", "250", selected["id"]],
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                    check=True,
+                )
+        except (OSError, RuntimeError, StopIteration, subprocess.CalledProcessError):
+            write_json(
+                folder / "diagnostics-unavailable.json", {"agentLogsCaptured": False}
+            )
         with (folder / "provider-restore.log").open("wb") as output:
             run(
                 target.compose(
@@ -292,7 +302,14 @@ def main():
                     result = evaluate_question(api, folder, question)
                 except (OSError, RuntimeError, ValueError, KeyError, AssertionError):
                     path = folder / (question["name"] + "-result.json")
-                    report["questions"].append(json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"name": question["name"], "status": "FAILED_BEFORE_RESULT"})
+                    report["questions"].append(
+                        json.loads(path.read_text(encoding="utf-8"))
+                        if path.exists()
+                        else {
+                            "name": question["name"],
+                            "status": "FAILED_BEFORE_RESULT",
+                        }
+                    )
                     raise
                 report["questions"].append(result)
                 write_json(folder / "report.json", report)
