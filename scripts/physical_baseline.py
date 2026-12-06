@@ -160,6 +160,7 @@ class PhysicalBaseline:
                     "areaCode": code,
                     "name": "实机基线" + kind,
                 },
+                expected=(200, 201),
             )
             parent = area["areaId"]
             # Authorization/area projections are asynchronous after a committed write.
@@ -179,6 +180,7 @@ class PhysicalBaseline:
                 "capabilities": {},
                 "criticality": "NORMAL",
             },
+            expected=(200, 201),
         )
         device = result["device"]
         self.device_id = device["deviceId"]
