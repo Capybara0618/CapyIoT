@@ -11,7 +11,8 @@ public final class LocalEvents {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final String context;
-    public LocalEvents(JdbcTemplate db,ObjectMapper json,String context) { this.db=db; this.json=json; this.context=context; }
+    private final AssetStore store;
+    LocalEvents(AssetStore store,ObjectMapper json,String context) { this.store=store; this.db=store.db; this.json=json; this.context=context; }
     public void append(String type,String id,String park,AuthorizationContext actor,Map<String,?> body) {
         if(!TransactionSynchronizationManager.isActualTransactionActive()) throw new IllegalStateException("Domain event requires local transaction");
         String eventId=UUID.randomUUID().toString(); Map<String,Object> event=new LinkedHashMap<>();
@@ -32,6 +33,7 @@ public final class LocalEvents {
         try {
             db.update("INSERT INTO outbox_event(campus_id,aggregate_type,aggregate_id,event_type,event_id,topic,message_key,payload_json,trace_parent) VALUES(?,?,?,?,?,?,?,?,?)",
                     park,context,id,type,eventId,"capyiot.domain."+context+".v1",id,json.writeValueAsString(event),io.capyiot.contract.Telemetry.traceParent());
+            store.outboxWritten();
             if(Set.of("DeviceConnectionLost","DeviceConnectionRestored","DeviceObservationAccepted").contains(type)){
                 boolean connection=!type.equals("DeviceObservationAccepted");String stream=connection?"CONNECTIVITY":Objects.toString(body.get("streamKey"));
                 long epoch=connection?0:((Number)body.get("sessionEpoch")).longValue();long sequence=((Number)body.get(connection?"stateVersion":"sequence")).longValue();

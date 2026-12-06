@@ -19,7 +19,7 @@ public class CameraConnections {
   public CameraConnections(AssetService assets, AssetStore store, ObjectMapper json,
       @Value("${capyiot.device.command-fingerprint-key}") String key, ObjectProvider<ScopedReadCache> cache) {
     this.assets=assets; this.store=store; this.cache=cache;
-    commands=new CommandJournal(store.db,store.tx,json,key);events=new LocalEvents(store.db,json,"device");
+    commands=new CommandJournal(store.db,store.tx,json,key);events=new LocalEvents(store,json,"device");
   }
   public record Configure(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String collectorId,
       @NotNull @Size(max=128) String expectedSerial, boolean enabled, @NotNull @Min(0) Long expectedVersion) {}

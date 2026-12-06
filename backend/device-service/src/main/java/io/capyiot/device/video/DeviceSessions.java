@@ -23,7 +23,7 @@ public class DeviceSessions {
     private final Pbkdf2PasswordEncoder passwords=Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
     private final String dummyHash=passwords.encode(UUID.randomUUID().toString());
     public DeviceSessions(AssetStore store,DeviceSigningKeys keys,AssetService assets,ObjectMapper json,@Value("${capyiot.device.command-fingerprint-key}") String key) {
-        this.store=store;this.keys=keys;this.assets=assets;commands=new CommandJournal(store.db,store.tx,json,key);events=new LocalEvents(store.db,json,"device");
+        this.store=store;this.keys=keys;this.assets=assets;commands=new CommandJournal(store.db,store.tx,json,key);events=new LocalEvents(store,json,"device");
     }
     public record SessionCommand(@NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String deviceId,@NotBlank @Size(max=256) String secret,
                                  @NotBlank @Pattern(regexp="[A-Za-z0-9_-]{1,64}") String sessionId) { @Override public String toString(){return "SessionCommand[REDACTED]";} }

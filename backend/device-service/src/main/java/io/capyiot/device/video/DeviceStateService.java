@@ -16,7 +16,7 @@ public class DeviceStateService {
     private final ObjectMapper json;
     private final LocalEvents events;
     private final Instant monitoringSince = Instant.now();
-    public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store.db,json,"device");}
+    public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store,json,"device");}
     public String accept(VideoDeviceEvent e,int partition,long offset) {
         return store.tx.execute(status->{
             var devices=store.db.queryForList("SELECT * FROM device WHERE id=? FOR UPDATE",e.deviceId());if(devices.isEmpty())throw ApiProblem.missing();

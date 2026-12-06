@@ -27,7 +27,7 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
                         @Value("${capyiot.device.command-fingerprint-key}") String key,ObjectProvider<ScopedReadCache> readCache) {
         this.readCache=readCache;
         this.store=store; this.json=json; this.assignments=assignments; this.health=health;
-        commands=new CommandJournal(store.db,store.tx,json,key); events=new LocalEvents(store.db,json,"device");
+        commands=new CommandJournal(store.db,store.tx,json,key); events=new LocalEvents(store,json,"device");
     }
     @Override public boolean parkExists(String id) { return Boolean.TRUE.equals(store.db.queryForObject("SELECT COUNT(*)>0 FROM park WHERE park_id=? AND status='ACTIVE'",Boolean.class,id)); }
     @Override public boolean areasBelongToPark(String park,List<String> ids) {

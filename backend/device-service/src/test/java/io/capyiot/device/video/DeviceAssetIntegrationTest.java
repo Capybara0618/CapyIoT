@@ -1076,6 +1076,30 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void localOutboxWakeupRunsOnceAfterCommitAndNeverForRollback() {
+    var calls = new AtomicInteger();
+    Runnable previous = store.outboxWakeup;
+    store.outboxWakeup = calls::incrementAndGet;
+    var events = new LocalEvents(store, json, "device");
+    try {
+      store.tx.executeWithoutResult(tx -> {
+        events.append("DeviceRuntimeStateChanged", "wakeup-test", "CAMPUS-A", null, Map.of("stateVersion", 1));
+        events.append("DeviceRuntimeStateChanged", "wakeup-test", "CAMPUS-A", null, Map.of("stateVersion", 2));
+        assertEquals(0, calls.get());
+      });
+      assertEquals(1, calls.get());
+      int committed = store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE aggregate_id='wakeup-test'", Integer.class);
+      store.tx.executeWithoutResult(tx -> {
+        events.append("DeviceRuntimeStateChanged", "wakeup-test", "CAMPUS-A", null, Map.of("stateVersion", 3));
+        assertEquals(1, calls.get());
+        tx.setRollbackOnly();
+      });
+      assertEquals(1, calls.get());
+      assertEquals(committed, store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE aggregate_id='wakeup-test'", Integer.class));
+    } finally { store.outboxWakeup = previous; }
+  }
+
+  @Test
   void failedRejectionPublishMustEscapeSoTheOffsetCannotBeAcknowledged() throws Exception {
     @SuppressWarnings("unchecked")
     org.springframework.kafka.core.KafkaTemplate<String, String> kafka =

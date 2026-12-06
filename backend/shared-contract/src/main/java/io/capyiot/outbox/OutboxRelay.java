@@ -7,6 +7,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,7 +20,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** MySQL-backed relay for services that own an outbox. Each instance uses only its service database. */
-public final class OutboxRelay {
+public final class OutboxRelay implements AutoCloseable {
     public record Dead(long id, String eventId, String eventType, String topic, int attempts,
             String error, Instant createdAt) {}
     private record Delivery(long id, String eventId, String topic, String key, String json, int attempts, String traceParent) {}
@@ -28,6 +32,14 @@ public final class OutboxRelay {
     private final TransactionTemplate claim;
     private final boolean scheduled;
     private final int maxAttempts;
+    private final AtomicBoolean requested = new AtomicBoolean(), workerScheduled = new AtomicBoolean();
+    private volatile boolean closed;
+    // One coalesced wakeup, never one queued task per event.
+    private final ThreadPoolExecutor wakeups = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(1), task -> {
+                var thread = new Thread(task, "outbox-commit-wakeup");
+                thread.setDaemon(true); return thread;
+            }, new ThreadPoolExecutor.AbortPolicy());
 
     public OutboxRelay(JdbcTemplate jdbc, KafkaTemplate<String, String> kafka, ObjectMapper json,
             PlatformTransactionManager manager, boolean scheduled, int maxAttempts) {
@@ -63,7 +75,7 @@ public final class OutboxRelay {
         if (scheduled) dispatch();
     }
 
-    public void dispatch() {
+    public synchronized void dispatch() {
         for (int i = 0; i < 20; i++) {
             if (io.capyiot.contract.RuntimeGate.draining()) return;
             String lease = UUID.randomUUID().toString();
@@ -114,6 +126,38 @@ public final class OutboxRelay {
                     WHERE id=? AND delivery_token=?
                     """, delivery.id(), lease);
         }
+    }
+
+    /** Best-effort latency hint; durable rows and scheduled retry remain authoritative. */
+    public void requestDispatch() {
+        if (!scheduled || closed) return;
+        requested.set(true);
+        if (!workerScheduled.compareAndSet(false, true)) return;
+        try { wakeups.execute(this::flushRequested); }
+        catch (RejectedExecutionException stopping) { workerScheduled.set(false); }
+    }
+
+    private void flushRequested() {
+        try {
+            do {
+                requested.set(false);
+                if (closed || io.capyiot.contract.RuntimeGate.draining()) return;
+                dispatch();
+            } while (requested.get() && !closed);
+        } catch (RuntimeException unavailable) {
+            LOG.log(System.Logger.Level.WARNING, "Outbox commit wakeup failed; scheduled delivery will retry");
+        } finally {
+            workerScheduled.set(false);
+            // Include commits racing with the final empty query.
+            if (requested.get() && !closed) requestDispatch();
+        }
+    }
+
+    @Override public void close() {
+        closed = true;
+        wakeups.shutdown();
+        try { if (!wakeups.awaitTermination(30, TimeUnit.SECONDS)) wakeups.shutdownNow(); }
+        catch (InterruptedException interrupted) { wakeups.shutdownNow(); Thread.currentThread().interrupt(); }
     }
 
     public List<Dead> dead(String campus, long after, int size) {
