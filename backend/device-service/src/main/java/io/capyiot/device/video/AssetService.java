@@ -312,20 +312,22 @@ public class AssetService implements AssetScopePort,DeviceQueryPort,EvidenceQuer
     public Map<String,Object> overview(AuthorizationContext actor,String park) {
         requirePark(actor,"device.read",park);
         var ids=new ArrayList<>(visibleDeviceIds(actor,"device.read"));
-        Map<String,Object> result=new LinkedHashMap<>();long total=0,online=0,offline=0,unknown=0,stale=0,abnormal=0;boolean complete=true;
+        Map<String,Object> result=new LinkedHashMap<>();long total=0,online=0,offline=0,unknown=0,stale=0,abnormal=0,healthUnknown=0,inService=0,registered=0,outOfService=0;boolean complete=true;
         var jdbc=new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(store.db);
         for(int i=0;i<ids.size();i+=100){
             var params=new org.springframework.jdbc.core.namedparam.MapSqlParameterSource("ids",ids.subList(i,Math.min(i+100,ids.size())));
             var where=new StringBuilder(" WHERE d.id IN (:ids) AND NOT d.legacy_only AND d.device_type IS NOT NULL AND d.asset_status<>'RETIRED'");
             filter(where,params,"d.campus_id","park",park);
-            var grouped=jdbc.queryForMap("SELECT COUNT(*) AS total,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='ONLINE') AS online,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='OFFLINE') AS offline,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='UNKNOWN') AS unknownCount,SUM(s.data_freshness='STALE') AS stale FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id"+where,params);
-            total+=number(grouped,"total");online+=number(grouped,"online");offline+=number(grouped,"offline");unknown+=number(grouped,"unknownCount");stale+=number(grouped,"stale");
-            var healthRows=jdbc.queryForList("SELECT d.id AS deviceId FROM device d"+where,params);
+            var grouped=jdbc.queryForMap("SELECT COUNT(*) AS total,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='ONLINE') AS online,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='OFFLINE') AS offline,SUM(COALESCE(s.connectivity_status,'UNKNOWN')='UNKNOWN') AS unknownCount,SUM(s.data_freshness='STALE') AS stale,SUM(d.asset_status='IN_SERVICE') AS inService,SUM(d.asset_status='REGISTERED') AS registered,SUM(d.asset_status='OUT_OF_SERVICE') AS outOfService FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id"+where,params);
+            total+=number(grouped,"total");online+=number(grouped,"online");offline+=number(grouped,"offline");unknown+=number(grouped,"unknownCount");stale+=number(grouped,"stale");inService+=number(grouped,"inService");registered+=number(grouped,"registered");outOfService+=number(grouped,"outOfService");
+            var healthRows=jdbc.queryForList("SELECT d.id AS deviceId,d.managed_source AS managedSource FROM device d"+where,params);
             enrichHealth(healthRows);
             complete&=healthRows.stream().allMatch(r->"AVAILABLE".equals(r.get("healthAvailability")));
+            healthUnknown+=healthRows.stream().filter(r->"UNKNOWN".equals(r.get("healthStatus"))).count();
             abnormal+=healthRows.stream().filter(r->Set.of("FAULT","WARNING").contains(r.get("healthStatus"))).count();
         }
         result.put("total",total);result.put("online",online);result.put("offline",offline);result.put("unknown",unknown);result.put("stale",stale);
+        result.put("assetScope","NON_RETIRED");result.put("inService",inService);result.put("registered",registered);result.put("outOfService",outOfService);result.put("healthUnknown",complete?healthUnknown:null);
         result.put("healthAvailability",complete?"AVAILABLE":"UNAVAILABLE");result.put("abnormal",complete?abnormal:null);return result;
     }
     private static long number(Map<String,Object> row,String key){return row.get(key) instanceof Number n?n.longValue():0;}

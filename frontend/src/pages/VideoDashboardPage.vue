@@ -30,6 +30,10 @@ type Summary = {
   stale: number
   abnormal: number | null
   healthAvailability: string
+  inService?: number
+  registered?: number
+  outOfService?: number
+  healthUnknown?: number | null
 }
 const route = useRoute()
 const canCreate = allowed('workorder.create')
@@ -361,8 +365,9 @@ onBeforeUnmount(() => {
           />
           <template v-if="overview.data.value"
             ><div class="wb-device-total">
-              <strong>{{ overview.data.value.total }}</strong><span>台纳管设备</span>
+              <strong>{{ overview.data.value.total }}</strong><span>台未退役资产</span>
             </div>
+            <p v-if="overview.data.value.inService !== undefined" class="video-muted">在役 {{ overview.data.value.inService }} · 待投用 {{ overview.data.value.registered ?? 0 }} · 停用 {{ overview.data.value.outOfService ?? 0 }}；连接分布包含以上资产。</p>
             <div
               v-if="overview.data.value.total"
               class="wb-connectivity-bar"
@@ -405,7 +410,7 @@ onBeforeUnmount(() => {
             </div>
             <dl class="wb-health-states">
               <div>
-                <dt>健康异常</dt>
+                <dt>已监测项异常</dt>
                 <dd>{{ overview.data.value.abnormal ?? '待核对' }}</dd>
               </div>
               <div>

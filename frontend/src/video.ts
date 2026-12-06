@@ -415,7 +415,7 @@ export const labels: Record<string, string> = {
   NO_DATA: '暂无数据',
   FRESH: '数据新鲜',
   STALE: '数据陈旧',
-  HEALTHY: '健康',
+  HEALTHY: '已监测项正常',
   WARNING: '预警',
   FAULT: '故障',
   ACTIVE: '活动中',

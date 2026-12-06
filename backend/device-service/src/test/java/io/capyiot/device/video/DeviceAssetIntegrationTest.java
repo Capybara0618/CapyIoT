@@ -180,6 +180,26 @@ class DeviceAssetIntegrationTest {
     supervisor = actor("OPS_SUPERVISOR", "PARK", "CAMPUS-A", List.of());
   }
 
+  @Test
+  void overviewKeepsPhysicalEvidenceGuardAndDisclosesAssetScope() {
+    String physical = device("SUMMARY-PHYSICAL", DeviceType.IPC);
+    String stopped = device("SUMMARY-STOPPED", DeviceType.IPC);
+    store.db.update("UPDATE device SET managed_source='HIKVISION',asset_status='IN_SERVICE' WHERE id=?", physical);
+    store.db.update("UPDATE device SET asset_status='OUT_OF_SERVICE' WHERE id=?", stopped);
+    var providers = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+    providers.addBean("health", (HealthQueryPort) ids -> new FaultApi.HealthResult(
+        ids.stream().map(id -> new FaultApi.Health(id, "HEALTHY", 1)).toList(), Instant.now(), true));
+    var evaluated = new AssetService(store, json, providers.getBeanProvider(AssignmentQueryPort.class),
+        providers.getBeanProvider(HealthQueryPort.class), "fixture-summary-key-over-32-characters", providers.getBeanProvider(ScopedReadCache.class));
+    var summary = evaluated.overview(supervisor, "CAMPUS-A");
+    assertEquals("NON_RETIRED", summary.get("assetScope"));
+    assertEquals(1L, ((Number)summary.get("inService")).longValue());
+    assertEquals(1L, ((Number)summary.get("outOfService")).longValue());
+    assertEquals(1L, ((Number)summary.get("healthUnknown")).longValue());
+    assertEquals("UNKNOWN", evaluated.detail(supervisor, physical).get("healthStatus"));
+    assertEquals("HEALTHY", evaluated.detail(supervisor, stopped).get("healthStatus"));
+  }
+
   AuthorizationContext actor(String role, String scope, String park, List<String> roots) {
     return new AuthorizationContext(
         "fixture-user",

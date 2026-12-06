@@ -94,6 +94,7 @@ function stream(value?: string) {
         </dd>
       </div>
     </dl>
+    <p class="video-muted">视频检测仅核验采样时的 RTP 数据，不代表录像已写入、完整或可回放。</p>
   </section>
 </template>
 <style scoped>
