@@ -367,7 +367,12 @@ onBeforeUnmount(() => {
             ><div class="wb-device-total">
               <strong>{{ overview.data.value.total }}</strong><span>台未退役资产</span>
             </div>
-            <p v-if="overview.data.value.inService !== undefined" class="video-muted" style="margin: 0 0 8px" title="连接分布包含在役、待投用与停用资产，不含退役资产">
+            <p
+              v-if="overview.data.value.inService !== undefined"
+              class="video-muted"
+              style="margin: 0 0 4px"
+              title="连接分布包含在役、待投用与停用资产，不含退役资产"
+            >
               在役 {{ overview.data.value.inService }} · 待投用
               {{ overview.data.value.registered ?? 0 }} · 停用
               {{ overview.data.value.outOfService ?? 0 }}
