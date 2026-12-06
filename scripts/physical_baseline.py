@@ -146,17 +146,27 @@ class PhysicalBaseline:
         if self.api.call("/devices?size=1")["total"] != 0:
             raise ValueError("Provision only into an empty fresh verification target")
         parent = None
+        areas = self.api.call("/areas")
         for kind in ("BUILDING", "FLOOR", "AREA"):
-            area = self.api.call(
+            code = "PHYSICAL-BASELINE-" + kind
+            area = next((a for a in areas if a["areaCode"] == code), None)
+            if area is not None and area.get("parentAreaId") != parent:
+                raise ValueError("Retained baseline area has a different parent")
+            area = area or self.api.call(
                 "/areas",
                 {
                     "parentAreaId": parent,
                     "areaType": kind,
-                    "areaCode": "PHYSICAL-BASELINE-" + kind,
+                    "areaCode": code,
                     "name": "实机基线" + kind,
                 },
             )
             parent = area["areaId"]
+            # Authorization/area projections are asynchronous after a committed write.
+            self.wait(
+                lambda: any(a["areaId"] == parent for a in self.api.call("/areas")),
+                "new area visible to the current supervisor",
+            )
         result = self.api.call(
             "/devices",
             {
@@ -386,6 +396,8 @@ class PhysicalBaseline:
             StopIteration,
         ) as error:
             self.report.update(status="FAILED", errorCategory=type(error).__name__)
+            if isinstance(error, ApiError):
+                self.report.update(httpStatus=error.status, errorCode=error.code)
         finally:
             self.stop.set()
             if thread:
