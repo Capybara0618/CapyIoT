@@ -164,7 +164,9 @@ class PhysicalBaseline:
             parent = area["areaId"]
             # Authorization/area projections are asynchronous after a committed write.
             self.wait(
-                lambda: any(a["areaId"] == parent for a in self.api.call("/areas")),
+                lambda identity=parent: any(
+                    a["areaId"] == identity for a in self.api.call("/areas")
+                ),
                 "new area visible to the current supervisor",
             )
         result = self.api.call(
