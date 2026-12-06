@@ -201,6 +201,10 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 
 故障基线默认每类只运行一轮，已完成的场景通过本地策略的 `scenarios` 排除，不重复制造故障。单次延迟只报告观测值，不生成 P95 等分位数；附带读取也仅采样一次、不额外预热。补充场景中的 `pipeline-recovery` 只验证消息接入暂停后的积压处理，设备服务重启使用实机报告中的既有结果。
 
+真实模型评估使用 `scripts/real_agent_evaluation.py`，仅对明确命名的隔离目标临时覆盖 Agent 模型配置，单题最多6次模型响应与6次工具调用；原密钥不改，结束后恢复离线配置。每道本地固定题执行一次，失败、SSE、证据和实际运行镜像分别留存；结构断言通过后仍需审阅结论是否超出证据。真实模型可以准备草稿，正式工单仍须核对具体版本后明确确认。
+
+`scripts/complete_agent_workflow.py --execute` 可在隔离目标验证已审阅草稿或显式选中的现有工单，使用不同维修人与验收人。`--reviewed-draft` 绑定具体草稿版本、内容摘要及载荷；`--existing-order` 复用已有未处理工单。提供 `--devices` 时仅能向该 bundle 的模拟资产发送健康观测；实机核查不使用虚拟上报。待关闭故障的新草稿被业务门禁拒绝时保留拒绝结果，不更改故障状态来促成演示；平台核查与现场维修、RTP观测与录像验收分别说明。
+
 先完成源码后统一执行验证；浏览器读取基础用例通过 `npm exec -- playwright test --config playwright.reads.config.ts` 使用独立Vite开发服务器，其余业务用例对已启动的隔离环境执行。`playwright.large-scope.config.ts` 需要先准备大范围测试数据，显式设置 `CAPYIOT_LARGE_SCOPE_TESTS=true`；不会默认把测试数据写入体验库。
 
 `measure_supervisor.py` 要求 `capyiot-ms-verify-*` 离线目标和新的本地报告目录，采集0/120/1000设备的API p50/p95、错误、缓存计数和采样窗口内的应用SQL数。只有显式 `--seed` 才写入专属园区的惰性测试资产，测试资产不能接入；不会从开发 `.env` 读取凭据。`frontend/scripts/measure-supervisor.mjs` 分别采集页面完整读取和刷新反馈，要求回环URL、凭据文件和新的 `var/` 报告目录。旧新版串行测量，同一数据与资源，原始失败和无改善结果均保留；页面、接口和生产容量指标分别解释。

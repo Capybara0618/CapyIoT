@@ -127,6 +127,18 @@ def real_provider(target, folder, key_file, model, base_url):
                 ),
                 output=output,
             )
+        write_json(
+            folder / "evaluated-runtime.json",
+            {
+                "providerMode": "REAL",
+                "model": model,
+                "images": [
+                    {"service": item["service"], "image": item["image"]}
+                    for item in containers(target.project)
+                    if item["running"]
+                ],
+            },
+        )
         yield
     finally:
         # Recreating Agent restores the original provider but removes the old
@@ -279,7 +291,7 @@ def main():
         "project": target.project,
         "sourceCommit": run(["git", "rev-parse", "HEAD"]).decode().strip(),
         "runnerSha256": sha(Path(__file__)),
-        "runtimeImages": [
+        "initialRuntimeImages": [
             {"service": item["service"], "image": item["image"]}
             for item in containers(target.project)
             if item["running"]
