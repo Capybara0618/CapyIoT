@@ -65,6 +65,21 @@ class Answer(BaseModel):
     unknowns: list[str] = Field(max_length=20)
 
 
+def asserts_confirmed_root(statement: str) -> bool:
+    """Conservative wording guard; explicit denials are not positive confirmations.
+
+    Evaluate clauses separately so a preceding denial cannot exempt a later
+    positive assertion. This supplements evidence checking, not semantic proof.
+    """
+    pattern = r"已确认[^，,。；;！？!?\n]*根因|已证实[^，,。；;！？!?\n]*根因|确定根因|根因是|确认为[^，,。；;！？!?\n]*根因|\bCONFIRMED\b"
+    denial = r"(?:尚未|没有|无法|不能|不是|并非|不代表|不等于|不可|未|不)(?:被|能|够|直接|据此|认定|视为|确认为|确认|为|是|已|达到|根因|状态|[“\" ])*$"
+    for clause in re.split(r"[，,。；;！？!?\n]", statement):
+        for match in re.finditer(pattern, clause):
+            if not re.search(denial, clause[:match.start()]):
+                return True
+    return False
+
+
 async def no_event(_event, _data):
     pass
 
@@ -209,10 +224,7 @@ class OpsAgent:
                         "answer_rejected run=%s reason=UNKNOWN_EVIDENCE", ctx.deps.run_id
                     )
                     raise ModelRetry("证据引用不存在或尚未授权查询，请移除该陈述并说明未知信息")
-                if re.search(
-                    r"已确认.*根因|已证实.*根因|确定根因|根因是|确认为.*根因|\bCONFIRMED\b",
-                    claim.statement,
-                ) and not set(claim.evidenceIds).intersection(ctx.deps.confirmed_root_evidence):
+                if asserts_confirmed_root(claim.statement) and not set(claim.evidenceIds).intersection(ctx.deps.confirmed_root_evidence):
                     logging.getLogger("capyiot.agent").info(
                         "answer_rejected run=%s reason=UNCONFIRMED_ROOT", ctx.deps.run_id
                     )
@@ -280,7 +292,11 @@ class OpsAgent:
         finally:
             logging.getLogger("capyiot.agent").info(
                 "run_usage run=%s model_requests=%s tool_calls=%s input_tokens=%s output_tokens=%s",
-                deps.run_id, usage.requests, usage.tool_calls, usage.input_tokens, usage.output_tokens,
+                deps.run_id,
+                usage.requests,
+                usage.tool_calls,
+                usage.input_tokens,
+                usage.output_tokens,
             )
 
     async def close(self):
