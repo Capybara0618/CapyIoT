@@ -9,7 +9,6 @@ import argparse
 import json
 import threading
 import time
-import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -32,10 +31,15 @@ def reviewed_draft_matches(saved, current):
 
 def verify(target, folder, saved, devices):
     folder.mkdir(parents=True, exist_ok=False)
-    report = {"status": "RUNNING", "project": target.project, "draftId": saved["draftId"],
-        "startedAt": datetime.now(UTC).isoformat(), "modelGenerationRequests": 0,
+    report = {
+        "status": "RUNNING",
+        "project": target.project,
+        "draftId": saved["draftId"],
+        "startedAt": datetime.now(UTC).isoformat(),
+        "modelGenerationRequests": 0,
         "scope": "isolated workflow with existing recovered simulated fault; automated role checks, no onsite repair claim",
-        "checks": {}}
+        "checks": {},
+    }
     stop = threading.Event()
     publishers, failures = [], []
     api, repairer, transport = Session(target), Session(target), Api(target)
@@ -77,16 +81,28 @@ def verify(target, folder, saved, devices):
         incident_id = current["payload"]["incidentId"]
         ids = {item["deviceId"] for item in current["payload"]["deviceItems"]}
         if not ids <= {d["deviceId"] for d in devices}:
-            raise ValueError("Draft device is outside the explicitly selected virtual fixture")
-        if any(api.call("/devices/" + identity).get("managedSource") != "SIMULATOR" for identity in ids):
-            raise ValueError("Virtual fixture publishing cannot target physical devices")
+            raise ValueError(
+                "Draft device is outside the explicitly selected virtual fixture"
+            )
+        if any(
+            api.call("/devices/" + identity).get("managedSource") != "SIMULATOR"
+            for identity in ids
+        ):
+            raise ValueError(
+                "Virtual fixture publishing cannot target physical devices"
+            )
         linked = api.call("/incidents/" + incident_id)
         if linked["status"] not in {"OPEN", "PROCESSING"}:
             raise ValueError("Use the reviewed existing confirmed fault")
         if api.call("/workorders?incidentId=" + incident_id + "&size=100")["total"]:
-            raise ValueError("Selected incident already has an order; reconcile it instead of creating another")
+            raise ValueError(
+                "Selected incident already has an order; reconcile it instead of creating another"
+            )
         transport.login()
-        publishers = [Publisher(transport, device, int(target.values["MS_MQTT_PORT"])) for device in devices]
+        publishers = [
+            Publisher(transport, device, int(target.values["MS_MQTT_PORT"]))
+            for device in devices
+        ]
         for publisher in publishers:
             publisher.connect()
             publisher.healthy()
@@ -94,8 +110,17 @@ def verify(target, folder, saved, devices):
         worker.start()
         before = api.call("/workorders?size=1")["total"]
         body = {"draftRevision": saved["revision"], "contentHash": saved["contentHash"]}
-        current = api.call(draft_path + "/confirm", body, expected=(202,), key="evaluation-confirm-" + saved["draftId"])
-        report["confirmation"] = {"revision": saved["revision"], "contentHash": saved["contentHash"], "actorUserId": supervisor["userId"]}
+        current = api.call(
+            draft_path + "/confirm",
+            body,
+            expected=(202,),
+            key="evaluation-confirm-" + saved["draftId"],
+        )
+        report["confirmation"] = {
+            "revision": saved["revision"],
+            "contentHash": saved["contentHash"],
+            "actorUserId": supervisor["userId"],
+        }
         write_json(folder / "report.json", report)
 
         def dispatched():
@@ -103,38 +128,73 @@ def verify(target, folder, saved, devices):
             execution = value.get("execution") or {}
             if execution.get("status") == "FAILED":
                 raise RuntimeError("Draft dispatch failed")
-            return value if value["status"] == "EXECUTED" and execution.get("status") == "SUCCEEDED" else None
+            return (
+                value
+                if value["status"] == "EXECUTED"
+                and execution.get("status") == "SUCCEEDED"
+                else None
+            )
 
         current = wait(dispatched, "one confirmed draft execution", 90)
         workorder_id = current["execution"]["workOrderId"]
         prefix = "/workorders/" + workorder_id
         order = api.call(prefix)
-        if order["incidentId"] != incident_id or {d["deviceId"] for d in order["deviceItems"]} != ids:
+        if (
+            order["incidentId"] != incident_id
+            or {d["deviceId"] for d in order["deviceItems"]} != ids
+        ):
             raise AssertionError("Formal order differs from reviewed draft")
         if api.call("/workorders?size=1")["total"] != before + 1:
             raise AssertionError("Expected exactly one newly confirmed order")
         report.update(workOrderId=workorder_id, incidentId=incident_id)
         report["checks"]["oneReviewedDraftCreatesOneOrder"] = True
         if api.call("/incidents/" + incident_id + "/closure-check")["eligible"]:
-            raise AssertionError("Unfinished work order unexpectedly permits fault closure")
+            raise AssertionError(
+                "Unfinished work order unexpectedly permits fault closure"
+            )
         report["checks"]["unfinishedOrderBlocksClosure"] = True
-        order_command("/assign", {"assignedRepairerId": technician["userId"], "designatedAcceptorId": supervisor["userId"]})
+        order_command(
+            "/assign",
+            {
+                "assignedRepairerId": technician["userId"],
+                "designatedAcceptorId": supervisor["userId"],
+            },
+        )
         for suffix in ("/accept", "/start"):
             value = repairer.call(prefix)
             repairer.call(prefix + suffix, {"expectedVersion": value["version"]})
         value = repairer.call(prefix)
-        repairer.call(prefix + "/repair-records", {"recordType": "DIAGNOSIS",
-            "content": "隔离流程验证：复核既有模拟故障、恢复观测及工单设备范围；未执行现场维修或更换设备。",
-            "evidenceReferenceIds": [], "expectedVersion": value["version"]})
+        repairer.call(
+            prefix + "/repair-records",
+            {
+                "recordType": "DIAGNOSIS",
+                "content": "隔离流程验证：复核既有模拟故障、恢复观测及工单设备范围；未执行现场维修或更换设备。",
+                "evidenceReferenceIds": [],
+                "expectedVersion": value["version"],
+            },
+        )
         value = repairer.call(prefix)
-        repairer.call(prefix + "/submit-completion", {
-            "completionSummary": "隔离流程验证：确认模拟设备持续上报健康观测，提交独立验收；不代表现场维修。",
-            "deviceResults": [{"deviceId": identity, "result": "隔离验证：模拟恢复观测持续可见"} for identity in sorted(ids)],
-            "expectedVersion": value["version"]})
+        repairer.call(
+            prefix + "/submit-completion",
+            {
+                "completionSummary": "隔离流程验证：确认模拟设备持续上报健康观测，提交独立验收；不代表现场维修。",
+                "deviceResults": [
+                    {"deviceId": identity, "result": "隔离验证：模拟恢复观测持续可见"}
+                    for identity in sorted(ids)
+                ],
+                "expectedVersion": value["version"],
+            },
+        )
         value = api.call(prefix)
-        acceptance = {"result": "PASS", "comment": "独立角色核对既有故障、模拟恢复观测与工单设备；仅作隔离流程验证。",
-            "checkItems": [{"name": "设备范围与故障一致", "passed": True}, {"name": "恢复观测已复核", "passed": True}],
-            "expectedVersion": value["version"]}
+        acceptance = {
+            "result": "PASS",
+            "comment": "独立角色核对既有故障、模拟恢复观测与工单设备；仅作隔离流程验证。",
+            "checkItems": [
+                {"name": "设备范围与故障一致", "passed": True},
+                {"name": "恢复观测已复核", "passed": True},
+            ],
+            "expectedVersion": value["version"],
+        }
         repairer.call(prefix + "/acceptance", acceptance, expected=(403, 404))
         report["checks"]["repairerCannotAcceptOwnRepair"] = True
         api.call(prefix + "/acceptance", acceptance)
@@ -149,9 +209,17 @@ def verify(target, folder, saved, devices):
             write_json(folder / "closure-check.json", value)
             return value if value["eligible"] else None
 
-        check = wait(closable, "default continuous healthy observation before closure", 300)
-        api.call("/incidents/" + incident_id + "/close", {"reason": "隔离验证：恢复观测满足原关闭条件，独立验收通过。",
-            "resolvedDisposition": "模拟恢复观测及独立验收完成", "expectedVersion": check["incidentVersion"]})
+        check = wait(
+            closable, "default continuous healthy observation before closure", 300
+        )
+        api.call(
+            "/incidents/" + incident_id + "/close",
+            {
+                "reason": "隔离验证：恢复观测满足原关闭条件，独立验收通过。",
+                "resolvedDisposition": "模拟恢复观测及独立验收完成",
+                "expectedVersion": check["incidentVersion"],
+            },
+        )
         final = api.call("/incidents/" + incident_id)
         if final["status"] != "CLOSED":
             raise AssertionError("Fault did not close")
@@ -186,16 +254,26 @@ def main():
     parser.add_argument("--report-dir", type=Path, required=True)
     parser.add_argument("--execute", action="store_true", required=True)
     args = parser.parse_args()
-    target = Target(args.project, ROOT / "compose.microservices.yml", args.env_file, verification=True)
+    target = Target(
+        args.project,
+        ROOT / "compose.microservices.yml",
+        args.env_file,
+        verification=True,
+    )
     target.preflight()
     if target.manifest["modelMode"] != "offline":
-        raise ValueError("Confirm only in the explicitly isolated retained verification target")
+        raise ValueError(
+            "Confirm only in the explicitly isolated retained verification target"
+        )
     device_path = private_path(args.devices)
     if device_path.parent != target.bundle:
         raise ValueError("Device credentials must belong to the selected target")
-    verify(target, private_path(args.report_dir),
+    verify(
+        target,
+        private_path(args.report_dir),
         json.loads(private_path(args.reviewed_draft).read_text(encoding="utf-8")),
-        json.loads(device_path.read_text(encoding="utf-8")))
+        json.loads(device_path.read_text(encoding="utf-8")),
+    )
 
 
 if __name__ == "__main__":
