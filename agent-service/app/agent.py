@@ -123,8 +123,13 @@ class QueryBudget(AbstractCapability[AgentDeps]):
 
     async def before_model_request(self, ctx, request_context):
         requests, tools, tokens = self.remaining(ctx)
-        if (self.closing(ctx) or requests is not None and requests <= 3
-                or tools is not None and tools <= 2):
+        if (
+            self.closing(ctx)
+            or requests is not None
+            and requests <= 3
+            or tools is not None
+            and tools <= 2
+        ):
             ctx.enqueue(
                 BudgetNotice(
                     content=OperatorText(
