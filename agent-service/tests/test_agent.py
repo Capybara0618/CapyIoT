@@ -398,17 +398,20 @@ async def test_invalid_output_diagnostics_record_types_and_usage_without_payload
     assert "private-provider-body" not in caplog.text
 
 
-@pytest.mark.parametrize("statement,positive", [
-    ("证据不足，无法确定根因", False),
-    ("该故障根因状态不是 CONFIRMED", False),
-    ("不能据此认定已确认交换机为根因", False),
-    ("根因仍为 UNCONFIRMED", False),
-    ("已确认交换机为根因", True),
-    ("故障状态为 CONFIRMED", True),
-    ("无法确定根因，但根因是交换机", True),
-    ("不能确认；已证实交换机为根因", True),
-])
-def test_root_cause_guard_distinguishes_denial_from_positive_confirmation(statement,positive):
+@pytest.mark.parametrize(
+    "statement,positive",
+    [
+        ("证据不足，无法确定根因", False),
+        ("该故障根因状态不是 CONFIRMED", False),
+        ("不能据此认定已确认交换机为根因", False),
+        ("根因仍为 UNCONFIRMED", False),
+        ("已确认交换机为根因", True),
+        ("故障状态为 CONFIRMED", True),
+        ("无法确定根因，但根因是交换机", True),
+        ("不能确认；已证实交换机为根因", True),
+    ],
+)
+def test_root_cause_guard_distinguishes_denial_from_positive_confirmation(statement, positive):
     from app.agent import asserts_confirmed_root
 
     assert asserts_confirmed_root(statement) == positive

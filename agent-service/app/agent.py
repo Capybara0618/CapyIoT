@@ -75,7 +75,7 @@ def asserts_confirmed_root(statement: str) -> bool:
     denial = r"(?:尚未|没有|无法|不能|不是|并非|不代表|不等于|不可|未|不)(?:被|能|够|直接|据此|认定|视为|确认为|确认|为|是|已|达到|根因|状态|[“\" ])*$"
     for clause in re.split(r"[，,。；;！？!?\n]", statement):
         for match in re.finditer(pattern, clause):
-            if not re.search(denial, clause[:match.start()]):
+            if not re.search(denial, clause[: match.start()]):
                 return True
     return False
 
@@ -224,7 +224,9 @@ class OpsAgent:
                         "answer_rejected run=%s reason=UNKNOWN_EVIDENCE", ctx.deps.run_id
                     )
                     raise ModelRetry("证据引用不存在或尚未授权查询，请移除该陈述并说明未知信息")
-                if asserts_confirmed_root(claim.statement) and not set(claim.evidenceIds).intersection(ctx.deps.confirmed_root_evidence):
+                if asserts_confirmed_root(claim.statement) and not set(
+                    claim.evidenceIds
+                ).intersection(ctx.deps.confirmed_root_evidence):
                     logging.getLogger("capyiot.agent").info(
                         "answer_rejected run=%s reason=UNCONFIRMED_ROOT", ctx.deps.run_id
                     )

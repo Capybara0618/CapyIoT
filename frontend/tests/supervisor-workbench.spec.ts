@@ -92,7 +92,17 @@ async function fixture(page: Page, options: { empty?: boolean; operator?: boolea
     if (path === '/devices/summary')
       return state.overviewFailure
         ? fail('概览暂不可用')
-        : ok({ total: 29, online: 4, offline: 21, unknown: 4, stale: 0, abnormal: 10, inService: 27, registered: 1, outOfService: 1 })
+        : ok({
+            total: 29,
+            online: 4,
+            offline: 21,
+            unknown: 4,
+            stale: 0,
+            abnormal: 10,
+            inService: 27,
+            registered: 1,
+            outOfService: 1,
+          })
     if (path.startsWith('/devices/'))
       return ok({
         deviceId: path.split('/').at(-1),
