@@ -87,6 +87,12 @@ python scripts/microservices_control.py restore-rehearsal --project capyiot-ms-v
 
 ## 统一验证
 
+`scripts/fault_baseline.py` 提供首轮可重复故障场景：单摄像机停报、在线但无视频、共同上游故障、独立故障不误合并、抖动/重复/乱序、重复派修与错误关闭保护，以及接入暂停/设备服务重启。它只接受全新 `capyiot-ms-verify-*` 离线目标，使用公共接口和真实 MQTTS/Kafka 链路；SQL 仅只读核对事件回执。它不修改故障判定参数、不控制真实摄像头、不调用真实模型。
+
+先用 `--write-policy var/<run>/policy.json` 生成有界策略，完成代码提交后用本节统一入口的 `--groups build` 构建当前提交的候选镜像，再按控制工具执行被动启动和激活。`--provision --project <隔离项目> --env-file <bundle>/deployment.env --report-dir var/<run>/provision` 使用现有设备登记接口创建四台虚拟设备及拓扑，凭据保存在 bundle。执行场景时显式传入 `--project`、`--env-file`、`--devices <bundle>/video-devices.json`、`--policy`、`--build-report <本次build报告>/report.json` 和新的 `--report-dir`。构建报告必须对应当前提交和所选项目；运行中的应用必须匹配候选镜像 ID。
+
+每次故障注入、异常可见、关联形成及恢复写入独立时间线。失败和准备失败保留在分母中，未执行场景不算通过，成功样本分位数单独命名；故障发生到发现与消息上报到可见分别解释。默认每场景重复三次，只形成当前资源下的本地基线，不能据此推断生产 SLA 或真实模型质量。查询采样为串行、显式预热和样本数；原始 JSON/JSONL、策略、镜像与资源记录仅存本地忽略目录。所有编码完成后再统一执行测试及场景。
+
 全部编码完成后才运行。必须选择隔离项目、候选 Compose、配置、全新报告目录和测试组，不连接默认体验环境：
 
 ```sh
