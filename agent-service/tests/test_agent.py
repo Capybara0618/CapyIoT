@@ -359,3 +359,22 @@ async def test_truncated_output_is_rejected_without_logging_provider_body(settin
     assert "OUTPUT_TRUNCATED" in caplog.text
     assert "private-output-payload" not in caplog.text
     assert "provider-private-message" not in caplog.text
+
+
+@pytest.mark.parametrize("remaining_tools", [1, 2, 3])
+async def test_low_tool_budget_is_disclosed_before_request_limit_is_near(remaining_tools):
+    from types import SimpleNamespace
+
+    from app.agent import QueryBudget
+
+    notices = []
+    limits = SimpleNamespace(request_limit=10, tool_calls_limit=6, output_tokens_limit=8192)
+    context = SimpleNamespace(
+        usage_limits=limits,
+        usage=SimpleNamespace(requests=1, tool_calls=6 - remaining_tools, output_tokens=100),
+        enqueue=notices.append,
+    )
+    request = object()
+    assert await QueryBudget().before_model_request(context, request) is request
+    assert bool(notices) == (remaining_tools <= 2)
+    assert limits.tool_calls_limit == 6

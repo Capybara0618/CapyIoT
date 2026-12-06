@@ -123,13 +123,15 @@ class QueryBudget(AbstractCapability[AgentDeps]):
 
     async def before_model_request(self, ctx, request_context):
         requests, tools, tokens = self.remaining(ctx)
-        if self.closing(ctx) or requests is not None and requests <= 3:
+        if (self.closing(ctx) or requests is not None and requests <= 3
+                or tools is not None and tools <= 2):
             ctx.enqueue(
                 BudgetNotice(
                     content=OperatorText(
                         f"运行剩余预算：模型响应 {requests} 次，业务工具 {tools} 次，输出 Token {tokens}。"
                         "请及时完成结构化最终回答；查询工具不可用时必须使用已有证据作答，缺失或未查询信息放入 unknowns，"
-                        "不要重复查询相同事实或宣称未经查询的结论。"
+                        "不要重复查询相同事实或宣称未经查询的结论。每次响应的工具调用总数不能超过剩余业务工具次数；"
+                        "次数不足时只选择最必要的缺失证据，已有设备列表、故障或工单列表无需重新查询。"
                     ),
                     source=OperatorSource(),
                     scope="request",
