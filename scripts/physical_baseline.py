@@ -17,7 +17,15 @@ from pathlib import Path
 from urllib.error import URLError
 
 from fault_baseline import Api, ApiError, validate_build
-from microservices_common import ROOT, Target, containers, private_path, run, sha, write_json
+from microservices_common import (
+    ROOT,
+    Target,
+    containers,
+    private_path,
+    run,
+    sha,
+    write_json,
+)
 from microservices_control import candidate_images
 
 
@@ -39,7 +47,13 @@ def public_state(state):
         "dataFreshness": state.get("dataFreshness"),
         "cameraObservation": {
             key: camera.get(key)
-            for key in ("deviceAccess", "streamStatus", "monitoringStatus", "checkedAt", "receivedAt")
+            for key in (
+                "deviceAccess",
+                "streamStatus",
+                "monitoringStatus",
+                "checkedAt",
+                "receivedAt",
+            )
         },
     }
 
@@ -69,20 +83,29 @@ class PhysicalBaseline:
         self.collector = None
         self.logs = []
         self.report = {
-            "status": "RUNNING", "project": target.project,
+            "status": "RUNNING",
+            "project": target.project,
             "scope": "one physical Hikvision camera; no synthetic device events or camera configuration changes",
-            "realModelCalls": 0, "virtualDevices": 0,
+            "realModelCalls": 0,
+            "virtualDevices": 0,
             "collectorJarSha256": sha(jar),
-            "startedAt": datetime.now(UTC).isoformat(), "trials": [],
+            "startedAt": datetime.now(UTC).isoformat(),
+            "trials": [],
             "measurement": "Host monotonic TCP transition brackets to API visibility, includes polling/request overhead; watchdogs are not SLAs",
         }
 
     def record(self, kind, **values):
-        row = {"kind": kind, "seconds": round(time.monotonic() - self.started, 6),
-               "at": datetime.now(UTC).isoformat(), **values}
-        with self.lock:
-            with (self.folder / "timeline.jsonl").open("a", encoding="utf-8") as output:
-                output.write(json.dumps(row, ensure_ascii=False) + "\n")
+        row = {
+            "kind": kind,
+            "seconds": round(time.monotonic() - self.started, 6),
+            "at": datetime.now(UTC).isoformat(),
+            **values,
+        }
+        with (
+            self.lock,
+            (self.folder / "timeline.jsonl").open("a", encoding="utf-8") as output,
+        ):
+            output.write(json.dumps(row, ensure_ascii=False) + "\n")
         return row
 
     def phase(self, name):
@@ -93,7 +116,10 @@ class PhysicalBaseline:
 
     def cancelled(self):
         path = self.folder / "control.json"
-        if path.exists() and json.loads(path.read_text(encoding="utf-8")).get("stop") is True:
+        if (
+            path.exists()
+            and json.loads(path.read_text(encoding="utf-8")).get("stop") is True
+        ):
             self.stop.set()
         if self.stop.is_set():
             raise InterruptedError("Baseline cancelled")
@@ -121,12 +147,27 @@ class PhysicalBaseline:
             raise ValueError("Provision only into an empty fresh verification target")
         parent = None
         for kind in ("BUILDING", "FLOOR", "AREA"):
-            area = self.api.call("/areas", {"parentAreaId": parent, "areaType": kind,
-                "areaCode": "PHYSICAL-BASELINE-" + kind, "name": "实机基线" + kind})
+            area = self.api.call(
+                "/areas",
+                {
+                    "parentAreaId": parent,
+                    "areaType": kind,
+                    "areaCode": "PHYSICAL-BASELINE-" + kind,
+                    "name": "实机基线" + kind,
+                },
+            )
             parent = area["areaId"]
-        result = self.api.call("/devices", {"assetCode": "PHYSICAL-BASELINE-IPC",
-            "deviceType": "IPC", "name": "海康实机基线摄像头", "areaId": parent,
-            "capabilities": {}, "criticality": "NORMAL"})
+        result = self.api.call(
+            "/devices",
+            {
+                "assetCode": "PHYSICAL-BASELINE-IPC",
+                "deviceType": "IPC",
+                "name": "海康实机基线摄像头",
+                "areaId": parent,
+                "capabilities": {},
+                "criticality": "NORMAL",
+            },
+        )
         device = result["device"]
         self.device_id = device["deviceId"]
         secret = self.folder / "device-secret"
@@ -134,27 +175,54 @@ class PhysicalBaseline:
         secret.chmod(0o600)
         # Preserve the one-time credential before any subsequent API operation.
         write_json(self.folder / "device.json", {"deviceId": self.device_id})
-        self.api.call("/devices/" + self.device_id + "/camera-connection", {
-            "collectorId": "baseline-physical", "expectedSerial": self.camera["expectedSerial"],
-            "enabled": True, "expectedVersion": device["version"]}, method="PUT")
+        self.api.call(
+            "/devices/" + self.device_id + "/camera-connection",
+            {
+                "collectorId": "baseline-physical",
+                "expectedSerial": self.camera["expectedSerial"],
+                "enabled": True,
+                "expectedVersion": device["version"],
+            },
+            method="PUT",
+        )
         device = self.api.call("/devices/" + self.device_id)
-        self.api.call("/devices/" + self.device_id, {"assetStatus": "IN_SERVICE",
-            "expectedVersion": device["version"]}, method="PATCH")
+        self.api.call(
+            "/devices/" + self.device_id,
+            {"assetStatus": "IN_SERVICE", "expectedVersion": device["version"]},
+            method="PATCH",
+        )
         config = copy.deepcopy(self.source)
-        config.update(collectorId="baseline-physical", apiUrl=self.api.base.removesuffix("/api/v1"),
+        config.update(
+            collectorId="baseline-physical",
+            apiUrl=self.api.base.removesuffix("/api/v1"),
             mqttUrl="ssl://localhost:" + self.target.values["MS_MQTT_PORT"],
-            caFile=str(self.target.bundle / "pki/edge/ca.pem"))
-        config["cameras"][0].update(deviceId=self.device_id, deviceSecretFile=str(secret))
+            caFile=str(self.target.bundle / "pki/edge/ca.pem"),
+        )
+        config["cameras"][0].update(
+            deviceId=self.device_id, deviceSecretFile=str(secret)
+        )
         write_json(self.folder / "collector-config.json", config)
-        self.report.update(deviceId=self.device_id, collectorIntervalSeconds=config["intervalSeconds"])
+        self.report.update(
+            deviceId=self.device_id, collectorIntervalSeconds=config["intervalSeconds"]
+        )
 
     def start_collector(self):
         java = next((Path.home() / ".jdks").glob("jdk-21*/bin/java.exe"))
-        output = (self.folder / ("collector-" + str(len(self.logs)) + ".log")).open("wb")
+        output = (self.folder / ("collector-" + str(len(self.logs)) + ".log")).open(
+            "wb"
+        )
         self.logs.append(output)
-        self.collector = subprocess.Popen([str(java), "-jar", str(self.jar),
-            str(self.folder / "collector-config.json")], cwd=ROOT, stdout=output,
-            stderr=subprocess.STDOUT)
+        self.collector = subprocess.Popen(
+            [
+                str(java),
+                "-jar",
+                str(self.jar),
+                str(self.folder / "collector-config.json"),
+            ],
+            cwd=ROOT,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        )
         self.record("collector_started")
 
     def stop_collector(self):
@@ -172,7 +240,9 @@ class PhysicalBaseline:
         while not self.stop.is_set():
             before = time.monotonic()
             try:
-                with socket.create_connection((self.camera["host"], self.camera["httpPort"]), timeout=0.75):
+                with socket.create_connection(
+                    (self.camera["host"], self.camera["httpPort"]), timeout=0.75
+                ):
                     up = True
             except OSError:
                 up = False
@@ -180,10 +250,14 @@ class PhysicalBaseline:
             with self.lock:
                 previous = self.last_link
                 if previous is not None and previous[0] != up:
-                    self.edges.append({"up": up, "lastOpposite": previous[1], "firstConfirmed": after})
+                    self.edges.append(
+                        {"up": up, "lastOpposite": previous[1], "firstConfirmed": after}
+                    )
                 self.last_link = (up, after)
             if previous is None or previous[0] != up:
-                self.record("tcp_link", reachable=up, probeMs=round((after-before)*1000, 3))
+                self.record(
+                    "tcp_link", reachable=up, probeMs=round((after - before) * 1000, 3)
+                )
             self.stop.wait(0.5)
 
     def state(self):
@@ -199,6 +273,7 @@ class PhysicalBaseline:
 
     def stable(self):
         seen = set()
+
         def read():
             state = self.state()
             if healthy(state):
@@ -206,6 +281,7 @@ class PhysicalBaseline:
             else:
                 seen.clear()
             return len(seen) >= 4 and not self.anomalies()
+
         self.wait(read, "four distinct healthy real-camera samples")
 
     def edge(self, up):
@@ -230,45 +306,85 @@ class PhysicalBaseline:
             row = self.trial("physical-cable-loss-recovery")
             self.phase("WAIT_DISCONNECT")
             loss = self.wait(lambda: self.edge(False), "physical link loss", 1800)
+
             def fault():
                 state = self.state()
-                return state.get("connectivityStatus") == "OFFLINE" and bool(self.anomalies())
+                return state.get("connectivityStatus") == "OFFLINE" and bool(
+                    self.anomalies()
+                )
+
             self.wait(fault, "offline state and active anomaly")
-            row["faultVisibility"] = latency_bounds(loss["lastOpposite"], loss["firstConfirmed"], time.monotonic())
+            row["faultVisibility"] = latency_bounds(
+                loss["lastOpposite"], loss["firstConfirmed"], time.monotonic()
+            )
             self.phase("WAIT_RECONNECT")
-            recovery = self.wait(lambda: self.edge(True), "physical link recovery", 1800)
-            self.wait(lambda: self.state().get("connectivityStatus") == "ONLINE", "online after cable restoration")
-            row["onlineVisibility"] = latency_bounds(recovery["lastOpposite"], recovery["firstConfirmed"], time.monotonic())
-            self.wait(lambda: healthy(self.state()) and not self.anomalies(), "real stream recovered and anomaly cleared")
-            row["streamRecoveryVisibility"] = latency_bounds(recovery["lastOpposite"], recovery["firstConfirmed"], time.monotonic())
+            recovery = self.wait(
+                lambda: self.edge(True), "physical link recovery", 1800
+            )
+            self.wait(
+                lambda: self.state().get("connectivityStatus") == "ONLINE",
+                "online after cable restoration",
+            )
+            row["onlineVisibility"] = latency_bounds(
+                recovery["lastOpposite"], recovery["firstConfirmed"], time.monotonic()
+            )
+            self.wait(
+                lambda: healthy(self.state()) and not self.anomalies(),
+                "real stream recovered and anomaly cleared",
+            )
+            row["streamRecoveryVisibility"] = latency_bounds(
+                recovery["lastOpposite"], recovery["firstConfirmed"], time.monotonic()
+            )
             row["status"] = "PASSED"
             self.report["physicalDeviceFaultsTested"] = True
             self.phase("COLLECTOR_INTERRUPTION")
             row = self.trial("collector-interruption")
             self.stop_collector()
             began = time.monotonic()
-            self.wait(lambda: (s := self.state()).get("dataFreshness") == "STALE" and s.get("connectivityStatus") == "UNKNOWN", "collector gap becomes stale unknown")
+            self.wait(
+                lambda: (
+                    (s := self.state()).get("dataFreshness") == "STALE"
+                    and s.get("connectivityStatus") == "UNKNOWN"
+                ),
+                "collector gap becomes stale unknown",
+            )
             if self.anomalies():
                 raise AssertionError("Collector gap produced a device fault")
-            row["staleUnknownAfterStopMs"] = round((time.monotonic()-began)*1000, 3)
+            row["staleUnknownAfterStopMs"] = round((time.monotonic() - began) * 1000, 3)
             row["falseDeviceFaults"] = 0
             self.start_collector()
             self.stable()
             row["status"] = "PASSED"
             self.phase("DEVICE_SERVICE_RESTART")
             row = self.trial("device-service-restart")
-            selected = [c for c in containers(self.target.project) if c["service"] == "device-service" and c["running"]]
+            selected = [
+                c
+                for c in containers(self.target.project)
+                if c["service"] == "device-service" and c["running"]
+            ]
             if len(selected) != 1:
                 raise RuntimeError("Expected one owned device-service container")
             began = time.monotonic()
             run(["docker", "restart", selected[0]["id"]])
             self.stable()
-            row.update(status="PASSED", fourFreshSamplesAfterRestartMs=round((time.monotonic()-began)*1000, 3))
+            row.update(
+                status="PASSED",
+                fourFreshSamplesAfterRestartMs=round(
+                    (time.monotonic() - began) * 1000, 3
+                ),
+            )
             self.report["status"] = "PASSED"
             self.phase("FINISHED")
         except InterruptedError:
             self.report["status"] = "INTERRUPTED"
-        except (OSError, RuntimeError, ValueError, KeyError, AssertionError, StopIteration) as error:
+        except (
+            OSError,
+            RuntimeError,
+            ValueError,
+            KeyError,
+            AssertionError,
+            StopIteration,
+        ) as error:
             self.report.update(status="FAILED", errorCategory=type(error).__name__)
         finally:
             self.stop.set()
@@ -293,16 +409,27 @@ def main():
     parser.add_argument("--build-report", type=Path, required=True)
     parser.add_argument("--report-dir", type=Path, required=True)
     args = parser.parse_args()
-    target = Target(args.project, ROOT / "compose.microservices.yml", args.env_file, verification=True)
+    target = Target(
+        args.project,
+        ROOT / "compose.microservices.yml",
+        args.env_file,
+        verification=True,
+    )
     target.preflight()
     if target.manifest["modelMode"] != "offline":
         raise ValueError("Baseline requires the offline model fixture")
     commit = run(["git", "rev-parse", "HEAD"]).decode().strip()
-    validate_build(json.loads(private_path(args.build_report).read_text()), target.project, commit)
+    validate_build(
+        json.loads(private_path(args.build_report).read_text()), target.project, commit
+    )
     images = candidate_images(target)
     running = set()
     for item in containers(target.project):
-        if item["service"] in images and item["running"] and item["image"] != images[item["service"]]:
+        if (
+            item["service"] in images
+            and item["running"]
+            and item["image"] != images[item["service"]]
+        ):
             raise ValueError("Running candidate image differs from frozen build")
         if item["running"]:
             running.add(item["service"])
@@ -310,8 +437,12 @@ def main():
         raise ValueError("Start the complete isolated candidate before measuring")
     folder = private_path(args.report_dir)
     folder.mkdir(parents=True, exist_ok=False)
-    baseline = PhysicalBaseline(target, private_path(args.camera_config), folder,
-        ROOT / "camera-collector/target/camera-collector-0.1.0-SNAPSHOT.jar")
+    baseline = PhysicalBaseline(
+        target,
+        private_path(args.camera_config),
+        folder,
+        ROOT / "camera-collector/target/camera-collector-0.1.0-SNAPSHOT.jar",
+    )
     baseline.report.update(sourceCommit=commit, imageIds=images)
     raise SystemExit(0 if baseline.run() else 1)
 
