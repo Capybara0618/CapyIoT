@@ -195,6 +195,10 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 
 ## 主管体验统一验证与实测
 
+故障基线以真实设备为主。`scripts/physical_baseline.py` 在空的 `capyiot-ms-verify-*` 隔离环境中登记一台实机，读取现有本地摄像头配置，生成独立平台密钥并运行原生采集器。参数为 `--project`、`--env-file`、`--camera-config`、`--build-report`、`--report-dir`，构建报告必须对应当前提交与目标；凭据和报告只能写入忽略目录 `var/`。原配置保持不变。采集稳定后报告阶段为 `WAIT_DISCONNECT`，再由现场人员断网；记录平台离线及异常后阶段为 `WAIT_RECONNECT`，再恢复网线。随后验证采集器停报转为未知、后端容器重启后的真实数据恢复。TCP 最后成功与首次失败给出故障时间区间，不能把人工回复时间当作精确断网时间。向报告目录的 `control.json` 写入 `{"stop": true}` 可中止并清理本次采集进程；隔离容器与数据保留供检查。该脚本不改摄像头配置、不生成虚假设备事件、不调用真实模型。
+
+`scripts/fault_baseline.py` 的虚拟设备场景只补充实机不便覆盖的关联、乱序、重放与并发边界。两类结果分别保留，模拟规模不能作为真实接入规模，单台实机的观测也不代表系统容量。
+
 先完成源码后统一执行验证；浏览器读取基础用例通过 `npm exec -- playwright test --config playwright.reads.config.ts` 使用独立Vite开发服务器，其余业务用例对已启动的隔离环境执行。`playwright.large-scope.config.ts` 需要先准备大范围测试数据，显式设置 `CAPYIOT_LARGE_SCOPE_TESTS=true`；不会默认把测试数据写入体验库。
 
 `measure_supervisor.py` 要求 `capyiot-ms-verify-*` 离线目标和新的本地报告目录，采集0/120/1000设备的API p50/p95、错误、缓存计数和采样窗口内的应用SQL数。只有显式 `--seed` 才写入专属园区的惰性测试资产，测试资产不能接入；不会从开发 `.env` 读取凭据。`frontend/scripts/measure-supervisor.mjs` 分别采集页面完整读取和刷新反馈，要求回环URL、凭据文件和新的 `var/` 报告目录。旧新版串行测量，同一数据与资源，原始失败和无改善结果均保留；页面、接口和生产容量指标分别解释。
