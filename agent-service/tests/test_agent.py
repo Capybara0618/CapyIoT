@@ -378,3 +378,21 @@ async def test_low_tool_budget_is_disclosed_before_request_limit_is_near(remaini
     assert await QueryBudget().before_model_request(context, request) is request
     assert bool(notices) == (remaining_tools <= 2)
     assert limits.tool_calls_limit == 6
+
+
+async def test_invalid_output_diagnostics_record_types_and_usage_without_payload(settings, caplog):
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    def model(_, __):
+        try:
+            raise ValueError("private-validation-input")
+        except ValueError as cause:
+            raise UnexpectedModelBehavior("private-provider-body") from cause
+
+    with caplog.at_level("INFO"), pytest.raises(ServiceError) as error:
+        await OpsAgent(settings, model=FunctionModel(model)).run("核查", deps(settings))
+    assert error.value.code == "MODEL_INVALID_OUTPUT"
+    assert "cause_types=UnexpectedModelBehavior,ValueError" in caplog.text
+    assert "run_usage run=run-one" in caplog.text
+    assert "private-validation-input" not in caplog.text
+    assert "private-provider-body" not in caplog.text

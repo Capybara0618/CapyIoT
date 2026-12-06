@@ -260,16 +260,28 @@ class OpsAgent:
                 "MODEL_OUTPUT_TOO_LONG", 502, "模型回答超出长度限制，请缩小查询范围"
             ) from None
         except UnexpectedModelBehavior as error:
+            # Only exception class names: provider bodies and validation inputs can
+            # contain business text, so never stringify the exception/cause.
+            chain, current = [], error
+            while current is not None and len(chain) < 4 and type(current).__name__ not in chain:
+                chain.append(type(current).__name__)
+                current = current.__cause__
             logging.getLogger("capyiot.agent").info(
-                "answer_rejected run=%s reason=INVALID_OUTPUT category=%s requests=%s output_tokens=%s",
+                "answer_rejected run=%s reason=INVALID_OUTPUT category=%s cause_types=%s requests=%s output_tokens=%s",
                 deps.run_id,
                 type(error).__name__,
+                ",".join(chain),
                 usage.requests,
                 usage.output_tokens,
             )
             raise ServiceError("MODEL_INVALID_OUTPUT", 502, "模型未返回可核查的有效回答") from None
         except ModelAPIError:
             raise ServiceError("MODEL_UNAVAILABLE", 503, "模型服务暂不可用") from None
+        finally:
+            logging.getLogger("capyiot.agent").info(
+                "run_usage run=%s model_requests=%s tool_calls=%s input_tokens=%s output_tokens=%s",
+                deps.run_id, usage.requests, usage.tool_calls, usage.input_tokens, usage.output_tokens,
+            )
 
     async def close(self):
         if self.provider is not None:
