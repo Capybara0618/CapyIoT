@@ -128,6 +128,14 @@ def real_provider(target, folder, key_file, model, base_url):
             )
         yield
     finally:
+        # Recreating Agent restores the original provider but removes the old
+        # container. Preserve its diagnostics first, including rejected outputs.
+        try:
+            selected = next(c for c in containers(target.project) if c["service"] == "agent-service")
+            with (folder / "real-agent-container.log").open("wb") as output:
+                run(["docker", "logs", "--tail", "250", selected["id"]], output=output)
+        except (OSError, RuntimeError, StopIteration):
+            write_json(folder / "diagnostics-unavailable.json", {"agentLogsCaptured": False})
         with (folder / "provider-restore.log").open("wb") as output:
             run(
                 target.compose(
@@ -280,13 +288,22 @@ def main():
             api.login()
             for question in questions:
                 print("Real model question: " + question["name"], flush=True)
-                report["questions"].append(evaluate_question(api, folder, question))
+                try:
+                    result = evaluate_question(api, folder, question)
+                except (OSError, RuntimeError, ValueError, KeyError, AssertionError):
+                    path = folder / (question["name"] + "-result.json")
+                    report["questions"].append(json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"name": question["name"], "status": "FAILED_BEFORE_RESULT"})
+                    raise
+                report["questions"].append(result)
                 write_json(folder / "report.json", report)
             report["status"] = "MECHANICAL_ASSERTIONS_PASSED_SEMANTIC_REVIEW_PENDING"
     except (OSError, RuntimeError, ValueError, KeyError, AssertionError) as error:
         report.update(status="FAILED", errorCategory=type(error).__name__)
     finally:
-        api.logout()
+        try:
+            api.logout()
+        except (OSError, RuntimeError, ValueError):
+            report["logoutUnavailable"] = True
         report["finishedAt"] = datetime.now(UTC).isoformat()
         write_json(folder / "report.json", report)
     raise SystemExit(
