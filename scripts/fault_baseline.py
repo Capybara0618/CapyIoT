@@ -16,7 +16,7 @@ import time
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -258,9 +258,7 @@ class Publisher:
             kind, ack = receive(self.connection)
             if kind != 0x20 or ack != b"\x00\x00":
                 raise RuntimeError("MQTT session rejected")
-            self.expires = datetime.fromisoformat(
-                result["expiresAt"].replace("Z", "+00:00")
-            ).timestamp()
+            self.expires = datetime.fromisoformat(result["expiresAt"]).timestamp()
 
     def close(self):
         with self.lock:
@@ -278,7 +276,7 @@ class Publisher:
             "eventType": kind,
             "streamKey": stream,
             "sequence": self.sequence[stream],
-            "occurredAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "occurredAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "payload": payload,
         }
 
@@ -398,14 +396,14 @@ class Baseline:
             "realModelCalls": 0,
             "physicalDeviceFaultsTested": False,
             "latencyScope": "host monotonic trigger/publish to successful API observation; includes polling and request overhead",
-            "startedAt": datetime.now(timezone.utc).isoformat(),
+            "startedAt": datetime.now(UTC).isoformat(),
         }
 
     def record(self, kind, **data):
         row = {
             "kind": kind,
             "elapsedSeconds": round(self.clock() - self.started, 6),
-            "at": datetime.now(timezone.utc).isoformat(),
+            "at": datetime.now(UTC).isoformat(),
             **data,
         }
         if self.timeline:
@@ -476,7 +474,7 @@ class Baseline:
             try:
                 for publisher in self.publishers:
                     publisher.healthy()
-            except Exception as error:
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
                 self.publisher_failure = type(error).__name__
                 return
             self.stop.wait(
@@ -581,7 +579,7 @@ class Baseline:
         began = self.clock()
         fault_id = self.switch.fault("SWITCH_DEVICE_ERROR")
         try:
-            _, rows = self.offline(self.ipcs)
+            _, _rows = self.offline(self.ipcs)
             self.current["metrics"]["faultToAnomalyVisibleMs"] = (
                 self.clock() - began
             ) * 1000
@@ -946,7 +944,14 @@ class Baseline:
                             ) * 1000
                             row["elapsedMs"] = (self.clock() - began) * 1000
                             row["status"] = "PASSED"
-                        except Exception as error:
+                        except (
+                            AssertionError,
+                            OSError,
+                            RuntimeError,
+                            ValueError,
+                            KeyError,
+                            TypeError,
+                        ) as error:
                             row["failureType"] = type(error).__name__
                             if isinstance(error, ApiError):
                                 row["httpStatus"], row["errorCode"] = (
@@ -957,7 +962,14 @@ class Baseline:
                             # Retain failure, recover only our controlled injections, then continue.
                             try:
                                 self.reset()
-                            except Exception:
+                            except (
+                                AssertionError,
+                                OSError,
+                                RuntimeError,
+                                ValueError,
+                                KeyError,
+                                TypeError,
+                            ):
                                 self.report["status"] = "BLOCKED_UNHEALTHY_FIXTURE"
                                 return
                         finally:
@@ -989,9 +1001,9 @@ class Baseline:
                 p.close()
             try:
                 self.api.logout()
-            except Exception:
+            except (OSError, RuntimeError, ValueError):
                 self.report["logoutUnavailable"] = True
-            self.report["finishedAt"] = datetime.now(timezone.utc).isoformat()
+            self.report["finishedAt"] = datetime.now(UTC).isoformat()
             self.report["publishedMessages"] = sum(p.sent for p in self.publishers)
             self.report["notAttemptedTrials"] = self.report["plannedTrials"] - len(
                 self.report["trials"]
