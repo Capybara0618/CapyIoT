@@ -48,7 +48,7 @@ SCENARIOS = (
 def default_policy():
     return {
         "schemaVersion": 1,
-        "repetitions": 3,
+        "repetitions": 1,
         "publishIntervalSeconds": 1.0,
         "pollIntervalSeconds": 0.5,
         "observationDeadlineSeconds": 180,
@@ -57,8 +57,8 @@ def default_policy():
         "settleSeconds": 5,
         "pauseSeconds": 5,
         "backlogEvents": 10,
-        "querySamples": 20,
-        "queryWarmup": 3,
+        "querySamples": 1,
+        "queryWarmup": 0,
         "scenarios": list(SCENARIOS),
         "interpretation": "Local simulated scenarios; deadlines are watchdogs, not performance SLAs. Offline model only.",
     }
@@ -82,7 +82,7 @@ def validate_policy(policy):
         "settleSeconds": (3, 30),
         "pauseSeconds": (1, 10),
         "backlogEvents": (2, 30),
-        "querySamples": (10, 100),
+        "querySamples": (1, 100),
         "queryWarmup": (0, 10),
     }
     for key, (low, high) in limits.items():
@@ -111,6 +111,8 @@ def distribution(samples):
     if not samples:
         return None
     ordered = sorted(samples)
+    if len(ordered) == 1:
+        return {"samples": 1, "observedMs": round(ordered[0], 3)}
     return {
         "samples": len(ordered),
         **{
@@ -773,22 +775,10 @@ class Baseline:
             self.clock() - began
         ) * 1000
         self.current["metrics"]["backlogEvents"] = len(ids)
-        began = self.clock()
-        self.container_action("restart", "device-service")
-        self.wait(
-            lambda: all(
-                r.get("connectivityStatus") == "ONLINE" for r in self.states().values()
-            ),
-            "device service restarted with current observations",
-            recovery=True,
-        )
-        self.current["metrics"]["deviceRestartToCurrentStateMs"] = (
-            self.clock() - began
-        ) * 1000
         assert not self.anomalies()
-        self.current["checks"].update(
-            backlogComplete=True, restartDoesNotInventOffline=True
-        )
+        self.current["checks"]["backlogComplete"] = True
+        # Native-camera baseline already covers device-service restart. This lane
+        # measures only the missing ingress interruption, without repeating it.
 
     def query_samples(self):
         result = {}

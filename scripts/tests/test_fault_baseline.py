@@ -22,7 +22,7 @@ from fault_baseline import (
 class PolicyTests(unittest.TestCase):
     def test_defaults_are_bounded_and_do_not_shorten_business_detection_window(self):
         policy = validate_policy(default_policy())
-        self.assertEqual(policy["repetitions"], 3)
+        self.assertEqual(policy["repetitions"], 1)
         self.assertEqual(len(policy["scenarios"]), 7)
         self.assertNotIn("heartbeatTimeoutSeconds", policy)
 
@@ -65,6 +65,9 @@ class PolicyTests(unittest.TestCase):
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_one_observation_does_not_claim_percentiles(self):
+        self.assertEqual(distribution([12.3456]), {"samples": 1, "observedMs": 12.346})
+
     def test_empty_observations_are_not_fabricated_zero_latencies(self):
         self.assertIsNone(distribution([]))
 

@@ -199,6 +199,8 @@ Redis 使用独立 Secret、内部网络和 `noeviction`，不对宿主机暴露
 
 `scripts/fault_baseline.py` 的虚拟设备场景只补充实机不便覆盖的关联、乱序、重放与并发边界。两类结果分别保留，模拟规模不能作为真实接入规模，单台实机的观测也不代表系统容量。
 
+故障基线默认每类只运行一轮，已完成的场景通过本地策略的 `scenarios` 排除，不重复制造故障。单次延迟只报告观测值，不生成 P95 等分位数；附带读取也仅采样一次、不额外预热。补充场景中的 `pipeline-recovery` 只验证消息接入暂停后的积压处理，设备服务重启使用实机报告中的既有结果。
+
 先完成源码后统一执行验证；浏览器读取基础用例通过 `npm exec -- playwright test --config playwright.reads.config.ts` 使用独立Vite开发服务器，其余业务用例对已启动的隔离环境执行。`playwright.large-scope.config.ts` 需要先准备大范围测试数据，显式设置 `CAPYIOT_LARGE_SCOPE_TESTS=true`；不会默认把测试数据写入体验库。
 
 `measure_supervisor.py` 要求 `capyiot-ms-verify-*` 离线目标和新的本地报告目录，采集0/120/1000设备的API p50/p95、错误、缓存计数和采样窗口内的应用SQL数。只有显式 `--seed` 才写入专属园区的惰性测试资产，测试资产不能接入；不会从开发 `.env` 读取凭据。`frontend/scripts/measure-supervisor.mjs` 分别采集页面完整读取和刷新反馈，要求回环URL、凭据文件和新的 `var/` 报告目录。旧新版串行测量，同一数据与资源，原始失败和无改善结果均保留；页面、接口和生产容量指标分别解释。
