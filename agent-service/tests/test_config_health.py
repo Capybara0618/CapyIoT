@@ -64,3 +64,11 @@ def test_readiness_never_calls_model_or_downstream(settings):
         client.app.state.internal_http._transport = httpx.MockTransport(forbidden)
         assert client.get("/health/ready").status_code == 200
         assert client.get("/.well-known/agent-jwks.json").status_code == 200
+
+
+def test_failed_local_mcp_transport_marks_process_unhealthy_without_upstream_calls(settings):
+    with TestClient(create_app(settings)) as client:
+        client.app.state.database.ready = lambda: None
+        client.app.state.query_mcp.available = False
+        assert client.get("/health/live").status_code == 503
+        assert client.get("/health/ready").status_code == 503

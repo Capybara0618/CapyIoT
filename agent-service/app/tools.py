@@ -157,9 +157,9 @@ def bounded_projection(value, limit=100):
     return visit(value), lambda: truncated
 
 
-class ToolRunner:
-    def __init__(self, settings, repository):
-        self.settings, self.repository = settings, repository
+class BusinessQueries:
+    def __init__(self, settings):
+        self.settings = settings
 
     async def fetch(self, name, raw_arguments, principal, business, correlation):
         if name not in CONTRACTS:
@@ -262,6 +262,17 @@ class ToolRunner:
         if isinstance(arguments, s.TimeRange):
             effective.update({key: value for key, value in values.items() if key in {"from", "to"}})
         return projected, completeness, freshness, cut, effective
+
+class ToolRunner(BusinessQueries):
+    def __init__(self, settings, repository, *, gateway=None):
+        super().__init__(settings)
+        self.repository, self.gateway = repository, gateway
+
+    async def fetch(self, name, raw_arguments, principal, business, correlation):
+        if self.gateway is not None:
+            return await self.gateway.fetch(name, raw_arguments, principal, correlation)
+        # Direct transport is retained for isolated domain tests and the MCP server only.
+        return await super().fetch(name, raw_arguments, principal, business, correlation)
 
     async def execute(self, name, raw_arguments, deps):
         if name not in CONTRACTS:

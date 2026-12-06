@@ -4,7 +4,7 @@ import re
 import ssl
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -22,6 +22,7 @@ from app.delegation import DelegationSigner
 from app.dispatcher import Dispatcher
 from app.drafts import DraftRepository, DraftService
 from app.errors import ServiceError
+from app.mcp_client import connect_query_mcp
 from app.runtime import QueryRuntime
 from app.service_identity import ServiceIdentity
 from app.tools import ToolRunner
@@ -32,75 +33,77 @@ LOG = logging.getLogger("capyiot.agent")
 def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
-        logging.basicConfig(
-            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
-        )
-        LOG.setLevel(logging.INFO)
-        config = settings or load_settings()
-        app.state.settings = config
-        app.state.database = Database(config)
-        app.state.http = httpx.AsyncClient(
-            timeout=config.http_timeout_seconds,
-            trust_env=False,
-            follow_redirects=False,
-            limits=httpx.Limits(max_connections=20),
-        )
-        service_tls = (
-            ssl.create_default_context(cafile=config.service_ca_file)
-            if not config.internal_http_test_only
-            else True
-        )
-        app.state.internal_http = httpx.AsyncClient(
-            verify=service_tls,
-            timeout=3,
-            trust_env=False,
-            follow_redirects=False,
-            limits=httpx.Limits(max_connections=20),
-        )
-        app.state.service_identity = ServiceIdentity(config.service_key_file)
-        app.state.model_health = None
-        app.state.business = BusinessApiClient(
-            app.state.internal_http, config, app.state.service_identity
-        )
-        app.state.auth = UserAuthenticator(app.state.internal_http, config, app.state.business)
-        app.state.repository = DraftRepository(app.state.database.sessions)
-        app.state.tools = ToolRunner(config, app.state.repository)
-        app.state.drafts = DraftService(
-            config, app.state.repository, app.state.tools, app.state.business
-        )
-        app.state.ops_agent = OpsAgent(
-            config, tools=(*app.state.tools.tools(), app.state.drafts.tool())
-        )
-        app.state.runtime = QueryRuntime(
-            config,
-            app.state.repository,
-            app.state.tools,
-            app.state.business,
-            app.state.auth,
-            app.state.ops_agent,
-        )
-        app.state.signer = DelegationSigner(config.delegation_key_file, config.delegation_keys_generate)
-        app.state.dispatcher = None
-        recovery = asyncio.create_task(app.state.runtime.recover_expired())
-        if config.dispatch_enabled:
-            app.state.dispatcher = Dispatcher(
-                config, app.state.repository, app.state.business, app.state.signer
+        async with AsyncExitStack() as resources:
+            logging.basicConfig(
+                level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s"
             )
-            app.state.dispatcher.start()
-        logging.getLogger("httpx").setLevel(logging.WARNING)
-        logging.getLogger("httpcore").setLevel(logging.WARNING)
-        try:
-            yield
-        finally:
-            recovery.cancel()
-            await asyncio.gather(recovery, return_exceptions=True)
-            if app.state.dispatcher:
-                await app.state.dispatcher.close()
-            await app.state.runtime.close()
-            await app.state.ops_agent.close()
-            await app.state.http.aclose()
-            await app.state.internal_http.aclose()
-            await asyncio.to_thread(app.state.database.close)
+            LOG.setLevel(logging.INFO)
+            config = settings or load_settings()
+            app.state.settings = config
+            app.state.database = Database(config)
+            app.state.http = httpx.AsyncClient(
+                timeout=config.http_timeout_seconds,
+                trust_env=False,
+                follow_redirects=False,
+                limits=httpx.Limits(max_connections=20),
+            )
+            service_tls = (
+                ssl.create_default_context(cafile=config.service_ca_file)
+                if not config.internal_http_test_only
+                else True
+            )
+            app.state.internal_http = httpx.AsyncClient(
+                verify=service_tls,
+                timeout=3,
+                trust_env=False,
+                follow_redirects=False,
+                limits=httpx.Limits(max_connections=20),
+            )
+            app.state.service_identity = ServiceIdentity(config.service_key_file)
+            app.state.model_health = None
+            app.state.business = BusinessApiClient(
+                app.state.internal_http, config, app.state.service_identity
+            )
+            app.state.auth = UserAuthenticator(app.state.internal_http, config, app.state.business)
+            app.state.repository = DraftRepository(app.state.database.sessions)
+            app.state.query_mcp = await resources.enter_async_context(connect_query_mcp(config))
+            app.state.tools = ToolRunner(config, app.state.repository, gateway=app.state.query_mcp)
+            app.state.drafts = DraftService(
+                config, app.state.repository, app.state.tools, app.state.business
+            )
+            app.state.ops_agent = OpsAgent(
+                config, tools=(*app.state.tools.tools(), app.state.drafts.tool())
+            )
+            app.state.runtime = QueryRuntime(
+                config,
+                app.state.repository,
+                app.state.tools,
+                app.state.business,
+                app.state.auth,
+                app.state.ops_agent,
+            )
+            app.state.signer = DelegationSigner(config.delegation_key_file, config.delegation_keys_generate)
+            app.state.dispatcher = None
+            recovery = asyncio.create_task(app.state.runtime.recover_expired())
+            if config.dispatch_enabled:
+                app.state.dispatcher = Dispatcher(
+                    config, app.state.repository, app.state.business, app.state.signer
+                )
+                app.state.dispatcher.start()
+            logging.getLogger("httpx").setLevel(logging.WARNING)
+            logging.getLogger("httpcore").setLevel(logging.WARNING)
+            try:
+                yield
+            finally:
+                recovery.cancel()
+                await asyncio.gather(recovery, return_exceptions=True)
+                if app.state.dispatcher:
+                    await app.state.dispatcher.close()
+                await app.state.runtime.close()
+                await app.state.ops_agent.close()
+                await app.state.http.aclose()
+                await app.state.internal_http.aclose()
+                await asyncio.to_thread(app.state.database.close)
 
     app = FastAPI(
         title="CapyIoT Agent",
@@ -187,15 +190,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return request.app.state.signer.jwks()
 
     @app.get("/health/live")
-    def live():
-        return {"status": "UP", "service": "agent-service"}
+    def live(request: Request):
+        # A failed local MCP transport needs a process replacement; remote/model
+        # failures remain tool errors and do not affect this liveness check.
+        healthy = request.app.state.query_mcp.available
+        return JSONResponse(status_code=200 if healthy else 503,
+                            content={"status": "UP" if healthy else "DOWN", "service": "agent-service"})
 
     @app.get("/health/ready")
     async def ready(request: Request):
         state = request.app.state
         try:
             await asyncio.to_thread(state.database.ready)
-            healthy = not Path(state.settings.drain_file).exists()
+            healthy = not Path(state.settings.drain_file).exists() and state.query_mcp.available
         except Exception:
             healthy = False
         return JSONResponse(status_code=200 if healthy else 503,
