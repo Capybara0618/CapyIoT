@@ -25,19 +25,19 @@ def reviewed_draft_matches(saved, current):
         and saved["payload"] == current["payload"]
         and current["status"] == "PENDING_CONFIRMATION"
         and current["execution"] is None
-        and current["payload"]["sourceType"] == "INCIDENT"
+        and current["payload"]["sourceType"] in {"INCIDENT", "MANUAL"}
     )
 
 
-def verify(target, folder, saved, devices):
+def verify(target, folder, saved, devices, existing_order=None):
     folder.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "RUNNING",
         "project": target.project,
-        "draftId": saved["draftId"],
+        "draftId": saved["draftId"] if saved else None,
         "startedAt": datetime.now(UTC).isoformat(),
         "modelGenerationRequests": 0,
-        "scope": "isolated workflow with existing recovered simulated fault; automated role checks, no onsite repair claim",
+        "scope": "isolated role workflow; explicitly selected existing order or reviewed Agent draft; no onsite repair claim",
         "checks": {},
     }
     stop = threading.Event()
@@ -74,53 +74,52 @@ def verify(target, folder, saved, devices):
         technician = repairer.login("repairer")
         if supervisor["userId"] == technician["userId"]:
             raise ValueError("Repairer and acceptor must be different users")
-        draft_path = "/agent/drafts/" + saved["draftId"]
-        current = api.call(draft_path)
-        if not reviewed_draft_matches(saved, current):
-            raise ValueError("Draft differs from reviewed pending content")
-        incident_id = current["payload"]["incidentId"]
-        ids = {item["deviceId"] for item in current["payload"]["deviceItems"]}
-        if not ids <= {d["deviceId"] for d in devices}:
-            raise ValueError(
-                "Draft device is outside the explicitly selected virtual fixture"
-            )
-        if any(
-            api.call("/devices/" + identity).get("managedSource") != "SIMULATOR"
-            for identity in ids
-        ):
-            raise ValueError(
-                "Virtual fixture publishing cannot target physical devices"
-            )
-        linked = api.call("/incidents/" + incident_id)
-        if linked["status"] not in {"OPEN", "PROCESSING"}:
-            raise ValueError("Use the reviewed existing confirmed fault")
-        if api.call("/workorders?incidentId=" + incident_id + "&size=100")["total"]:
-            raise ValueError(
-                "Selected incident already has an order; reconcile it instead of creating another"
-            )
-        transport.login()
-        publishers = [
-            Publisher(transport, device, int(target.values["MS_MQTT_PORT"]))
-            for device in devices
-        ]
-        for publisher in publishers:
-            publisher.connect()
-            publisher.healthy()
-        worker = threading.Thread(target=healthy_loop, daemon=True)
-        worker.start()
+        if existing_order:
+            if not existing_order.isdigit():
+                raise ValueError("Explicit numeric existing order ID required")
+            order = api.call("/workorders/" + existing_order)
+            if order["status"] != "OPEN":
+                raise ValueError("Reconcile the existing order state before continuing")
+            payload = order
+            draft_path = None
+        else:
+            draft_path = "/agent/drafts/" + saved["draftId"]
+            current = api.call(draft_path)
+            if not reviewed_draft_matches(saved, current):
+                raise ValueError("Draft differs from reviewed pending content")
+            payload = current["payload"]
+        incident_id = payload.get("incidentId")
+        ids = {item["deviceId"] for item in payload["deviceItems"]}
+        if incident_id:
+            linked = api.call("/incidents/" + incident_id)
+            if linked["status"] not in {"OPEN", "PROCESSING"}:
+                raise ValueError("Use the existing confirmed fault before pending closure")
+            if not existing_order and api.call("/workorders?incidentId=" + incident_id + "&size=100")["total"]:
+                raise ValueError("Existing incident order must be reconciled, not duplicated")
+        if devices:
+            if not ids <= {d["deviceId"] for d in devices}:
+                raise ValueError("Order device is outside the selected virtual fixture")
+            for device in devices:
+                if api.call("/devices/" + device["deviceId"]).get("managedSource") != "SIMULATOR":
+                    raise ValueError("Virtual publishing cannot target physical devices")
+            transport.login()
+            publishers = [Publisher(transport, device, int(target.values["MS_MQTT_PORT"])) for device in devices]
+            for publisher in publishers:
+                publisher.connect()
+                publisher.healthy()
+            worker = threading.Thread(target=healthy_loop, daemon=True)
+            worker.start()
+            report["observationScope"] = "SIMULATED_HEALTHY_FIXTURE"
+        else:
+            from physical_baseline import healthy
+            if not all(healthy(api.call("/devices/" + identity)) for identity in ids):
+                raise ValueError("Physical evidence must be fresh and available before confirmation")
+            report["observationScope"] = "PHYSICAL_CAMERA_RTP"
         before = api.call("/workorders?size=1")["total"]
-        body = {"draftRevision": saved["revision"], "contentHash": saved["contentHash"]}
-        current = api.call(
-            draft_path + "/confirm",
-            body,
-            expected=(202,),
-            key="evaluation-confirm-" + saved["draftId"],
-        )
-        report["confirmation"] = {
-            "revision": saved["revision"],
-            "contentHash": saved["contentHash"],
-            "actorUserId": supervisor["userId"],
-        }
+        if not existing_order:
+            body = {"draftRevision": saved["revision"], "contentHash": saved["contentHash"]}
+            current = api.call(draft_path + "/confirm", body, expected=(202,), key="evaluation-confirm-" + saved["draftId"])
+            report["confirmation"] = {"revision": saved["revision"], "contentHash": saved["contentHash"], "actorUserId": supervisor["userId"]}
         write_json(folder / "report.json", report)
 
         def dispatched():
@@ -135,8 +134,11 @@ def verify(target, folder, saved, devices):
                 else None
             )
 
-        current = wait(dispatched, "one confirmed draft execution", 90)
-        workorder_id = current["execution"]["workOrderId"]
+        if existing_order:
+            workorder_id = existing_order
+        else:
+            current = wait(dispatched, "one confirmed draft execution", 90)
+            workorder_id = current["execution"]["workOrderId"]
         prefix = "/workorders/" + workorder_id
         order = api.call(prefix)
         if (
@@ -144,15 +146,14 @@ def verify(target, folder, saved, devices):
             or {d["deviceId"] for d in order["deviceItems"]} != ids
         ):
             raise AssertionError("Formal order differs from reviewed draft")
-        if api.call("/workorders?size=1")["total"] != before + 1:
-            raise AssertionError("Expected exactly one newly confirmed order")
+        if api.call("/workorders?size=1")["total"] != before + (0 if existing_order else 1):
+            raise AssertionError("Unexpected work order count change")
         report.update(workOrderId=workorder_id, incidentId=incident_id)
-        report["checks"]["oneReviewedDraftCreatesOneOrder"] = True
-        if api.call("/incidents/" + incident_id + "/closure-check")["eligible"]:
-            raise AssertionError(
-                "Unfinished work order unexpectedly permits fault closure"
-            )
-        report["checks"]["unfinishedOrderBlocksClosure"] = True
+        report["checks"]["existingOrderReused" if existing_order else "oneReviewedDraftCreatesOneOrder"] = True
+        if incident_id:
+            if api.call("/incidents/" + incident_id + "/closure-check")["eligible"]:
+                raise AssertionError("Unfinished work order unexpectedly permits fault closure")
+            report["checks"]["unfinishedOrderBlocksClosure"] = True
         order_command(
             "/assign",
             {
@@ -168,7 +169,7 @@ def verify(target, folder, saved, devices):
             prefix + "/repair-records",
             {
                 "recordType": "DIAGNOSIS",
-                "content": "隔离流程验证：复核既有模拟故障、恢复观测及工单设备范围；未执行现场维修或更换设备。",
+                "content": "隔离流程验证：通过平台复核既有观测及工单设备范围；未执行现场维修或更换设备。",
                 "evidenceReferenceIds": [],
                 "expectedVersion": value["version"],
             },
@@ -177,9 +178,9 @@ def verify(target, folder, saved, devices):
         repairer.call(
             prefix + "/submit-completion",
             {
-                "completionSummary": "隔离流程验证：确认模拟设备持续上报健康观测，提交独立验收；不代表现场维修。",
+                "completionSummary": "隔离流程验证：确认所选设备当前观测可用，提交独立角色复核；不代表现场维修。",
                 "deviceResults": [
-                    {"deviceId": identity, "result": "隔离验证：模拟恢复观测持续可见"}
+                    {"deviceId": identity, "result": "隔离验证：平台当前观测已复核"}
                     for identity in sorted(ids)
                 ],
                 "expectedVersion": value["version"],
@@ -188,7 +189,7 @@ def verify(target, folder, saved, devices):
         value = api.call(prefix)
         acceptance = {
             "result": "PASS",
-            "comment": "独立角色核对既有故障、模拟恢复观测与工单设备；仅作隔离流程验证。",
+            "comment": "独立角色核对既有观测与工单设备；仅作隔离流程验证，不代表录像或现场维修验收。",
             "checkItems": [
                 {"name": "设备范围与故障一致", "passed": True},
                 {"name": "恢复观测已复核", "passed": True},
@@ -202,6 +203,10 @@ def verify(target, folder, saved, devices):
             raise AssertionError("Independent acceptance did not close the work order")
         report["checks"]["independentAcceptanceClosesOrder"] = True
         report["checks"]["repairerAndAcceptorDifferent"] = True
+        write_json(folder / "final-order.json", api.call(prefix))
+        if not incident_id:
+            report["status"] = "PASSED"
+            return
         write_json(folder / "report.json", report)
 
         def closable():
@@ -249,8 +254,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True)
     parser.add_argument("--env-file", type=Path, required=True)
-    parser.add_argument("--reviewed-draft", type=Path, required=True)
-    parser.add_argument("--devices", type=Path, required=True)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--reviewed-draft", type=Path)
+    selection.add_argument("--existing-order")
+    parser.add_argument("--devices", type=Path)
     parser.add_argument("--report-dir", type=Path, required=True)
     parser.add_argument("--execute", action="store_true", required=True)
     args = parser.parse_args()
@@ -265,14 +272,15 @@ def main():
         raise ValueError(
             "Confirm only in the explicitly isolated retained verification target"
         )
-    device_path = private_path(args.devices)
-    if device_path.parent != target.bundle:
+    device_path = private_path(args.devices) if args.devices else None
+    if device_path and device_path.parent != target.bundle:
         raise ValueError("Device credentials must belong to the selected target")
     verify(
         target,
         private_path(args.report_dir),
-        json.loads(private_path(args.reviewed_draft).read_text(encoding="utf-8")),
-        json.loads(device_path.read_text(encoding="utf-8")),
+        json.loads(private_path(args.reviewed_draft).read_text(encoding="utf-8")) if args.reviewed_draft else None,
+        json.loads(device_path.read_text(encoding="utf-8")) if device_path else [],
+        args.existing_order,
     )
 
 

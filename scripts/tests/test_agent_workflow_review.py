@@ -23,7 +23,7 @@ class ReviewBoundaryTests(unittest.TestCase):
             ("contentHash", "new"),
             ("status", "EXECUTED"),
             ("execution", {"status": "QUEUED"}),
-            ("payload", {"sourceType": "MANUAL"}),
+            ("payload", {"sourceType": "MANUAL", "title": "changed"}),
         ):
             current = copy.deepcopy(saved)
             current[key] = value
