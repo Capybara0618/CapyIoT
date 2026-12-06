@@ -92,7 +92,7 @@ async function fixture(page: Page, options: { empty?: boolean; operator?: boolea
     if (path === '/devices/summary')
       return state.overviewFailure
         ? fail('概览暂不可用')
-        : ok({ total: 29, online: 4, offline: 21, unknown: 4, stale: 0, abnormal: 10 })
+        : ok({ total: 29, online: 4, offline: 21, unknown: 4, stale: 0, abnormal: 10, inService: 27, registered: 1, outOfService: 1 })
     if (path.startsWith('/devices/'))
       return ok({
         deviceId: path.split('/').at(-1),
@@ -147,6 +147,8 @@ test('first screen bounds task and progress previews and distinguishes identical
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const state = await fixture(page)
+  await expect(page.locator('.wb-overview')).toContainText('台未退役资产')
+  await expect(page.locator('.wb-overview')).toContainText('在役 27 · 待投用 1 · 停用 1')
   await expect(page.locator('.wb-task-list > li')).toHaveCount(4)
   await expect(page.locator('.wb-progress-list > li')).toHaveCount(2)
   await expect(page.locator('.wb-task-list')).toContainText('入口门岗')

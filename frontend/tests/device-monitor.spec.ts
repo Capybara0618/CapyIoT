@@ -279,6 +279,7 @@ test('physical camera shows access and video evidence separately and hides expir
   old = true
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
   await expect(panel).toContainText('监测中断')
+  await expect(panel).toContainText('不代表录像已写入、完整或可回放')
   await expect(panel).not.toContainText('取流认证失败')
   await expect(panel.getByText('状态待核实', { exact: true })).toHaveCount(2)
 })
