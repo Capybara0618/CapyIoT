@@ -112,9 +112,19 @@ public class DeviceStateService {
     public int expire(Instant now,long heartbeatSeconds,long freshnessSeconds) {
         if(heartbeatSeconds<1||freshnessSeconds<1)throw new IllegalArgumentException("Invalid state timeout");
         int changed=0;
-        for(var item:store.db.queryForList("SELECT s.device_id FROM device_runtime_state s JOIN device d ON d.id=s.device_id WHERE d.asset_status='IN_SERVICE' ORDER BY s.device_id")) {
+        // Read only possibly expired rows; lock and recheck each candidate below against concurrent reports.
+        for(var item:store.db.queryForList("""
+            SELECT s.device_id FROM device_runtime_state s JOIN device d ON d.id=s.device_id
+            WHERE d.asset_status='IN_SERVICE' AND (
+              (d.managed_source='HIKVISION' AND s.data_freshness<>'STALE' AND s.last_business_data_received_at<?)
+              OR (d.managed_source<>'HIKVISION' AND (
+                (s.connectivity_status='ONLINE' AND s.last_heartbeat_received_at<?)
+                OR (s.data_freshness='FRESH' AND s.last_business_data_received_at<?))))
+            ORDER BY s.device_id
+            """,ts(now.minusSeconds(60)),ts(now.minusSeconds(heartbeatSeconds)),ts(now.minusSeconds(freshnessSeconds)))) {
             boolean result=Boolean.TRUE.equals(store.tx.execute(status->{
-                String id=item.get("device_id").toString();var d=store.db.queryForMap("SELECT campus_id,managed_source FROM device WHERE id=? FOR UPDATE",id);
+                String id=item.get("device_id").toString();var d=store.db.queryForMap("SELECT campus_id,managed_source,asset_status FROM device WHERE id=? FOR UPDATE",id);
+                if(!"IN_SERVICE".equals(d.get("asset_status")))return false;
                 var s=store.db.queryForMap("SELECT * FROM device_runtime_state WHERE device_id=? FOR UPDATE",id);long version=((Number)s.get("version")).longValue();long original=version;
                 Instant hb=DbTime.instant(s.get("last_heartbeat_received_at")),business=DbTime.instant(s.get("last_business_data_received_at"));
                 if("HIKVISION".equals(d.get("managed_source"))) {

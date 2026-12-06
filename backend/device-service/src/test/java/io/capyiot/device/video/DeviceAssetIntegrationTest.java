@@ -200,6 +200,27 @@ class DeviceAssetIntegrationTest {
     assertEquals("HEALTHY", evaluated.detail(supervisor, stopped).get("healthStatus"));
   }
 
+  @Test
+  void healthyFleetSweepUsesOneCandidateReadWithoutPerDeviceLocks() {
+    Instant now = Instant.now();
+    for (int i=0;i<12;i++) {
+      String id = device("FRESH-SWEEP-" + i, DeviceType.IPC);
+      store.db.update("UPDATE device SET asset_status='IN_SERVICE' WHERE id=?",id);
+      store.db.update("UPDATE device_runtime_state SET connectivity_status='ONLINE',data_freshness='FRESH',last_heartbeat_received_at=?,last_business_data_received_at=? WHERE device_id=?", DbTime.sql(now),DbTime.sql(now),id);
+    }
+    var reads = new AtomicInteger();
+    var counted = new org.springframework.jdbc.core.JdbcTemplate(store.db.getDataSource()) {
+      @Override public List<Map<String,Object>> queryForList(String sql,Object... args) { reads.incrementAndGet(); return super.queryForList(sql,args); }
+      @Override public Map<String,Object> queryForMap(String sql,Object... args) { reads.incrementAndGet(); return super.queryForMap(sql,args); }
+    };
+    var measured = new DeviceStateService(new AssetStore(counted,store.tx), sessions,json);
+    assertEquals(0,measured.expire(now,45,120));
+    assertEquals(1,reads.get()); // Old full sweep issued one candidate read plus two locked reads per device: 25.
+    store.db.update("UPDATE device_runtime_state SET last_heartbeat_received_at=?",DbTime.sql(now.minusSeconds(60)));
+    assertEquals(12,measured.expire(now,45,120));
+    assertEquals(26,reads.get()); // One selection plus two locked authoritative rechecks per expired device.
+  }
+
   AuthorizationContext actor(String role, String scope, String park, List<String> roots) {
     return new AuthorizationContext(
         "fixture-user",
