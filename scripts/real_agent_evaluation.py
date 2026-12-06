@@ -277,6 +277,13 @@ def main():
     report = {
         "status": "RUNNING",
         "project": target.project,
+        "sourceCommit": run(["git", "rev-parse", "HEAD"]).decode().strip(),
+        "runnerSha256": sha(Path(__file__)),
+        "runtimeImages": [
+            {"service": item["service"], "image": item["image"]}
+            for item in containers(target.project)
+            if item["running"]
+        ],
         "providerMode": "REAL",
         "providerHost": urlsplit(args.base_url).hostname,
         "model": args.model,

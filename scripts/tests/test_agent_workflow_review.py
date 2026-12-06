@@ -8,6 +8,17 @@ from complete_agent_workflow import reviewed_draft_matches
 
 
 class ReviewBoundaryTests(unittest.TestCase):
+    def test_reviewed_manual_inspection_draft_does_not_require_a_fake_incident(self):
+        saved = {
+            "draftId": "manual",
+            "revision": 1,
+            "contentHash": "hash",
+            "payload": {"sourceType": "MANUAL", "incidentId": None},
+            "status": "PENDING_CONFIRMATION",
+            "execution": None,
+        }
+        self.assertTrue(reviewed_draft_matches(saved, saved))
+
     def test_changed_revision_payload_execution_or_status_cannot_reuse_review(self):
         saved = {
             "draftId": "id",

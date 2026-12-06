@@ -93,17 +93,34 @@ def verify(target, folder, saved, devices, existing_order=None):
         if incident_id:
             linked = api.call("/incidents/" + incident_id)
             if linked["status"] not in {"OPEN", "PROCESSING"}:
-                raise ValueError("Use the existing confirmed fault before pending closure")
-            if not existing_order and api.call("/workorders?incidentId=" + incident_id + "&size=100")["total"]:
-                raise ValueError("Existing incident order must be reconciled, not duplicated")
+                raise ValueError(
+                    "Use the existing confirmed fault before pending closure"
+                )
+            if (
+                not existing_order
+                and api.call("/workorders?incidentId=" + incident_id + "&size=100")[
+                    "total"
+                ]
+            ):
+                raise ValueError(
+                    "Existing incident order must be reconciled, not duplicated"
+                )
         if devices:
             if not ids <= {d["deviceId"] for d in devices}:
                 raise ValueError("Order device is outside the selected virtual fixture")
             for device in devices:
-                if api.call("/devices/" + device["deviceId"]).get("managedSource") != "SIMULATOR":
-                    raise ValueError("Virtual publishing cannot target physical devices")
+                if (
+                    api.call("/devices/" + device["deviceId"]).get("managedSource")
+                    != "SIMULATOR"
+                ):
+                    raise ValueError(
+                        "Virtual publishing cannot target physical devices"
+                    )
             transport.login()
-            publishers = [Publisher(transport, device, int(target.values["MS_MQTT_PORT"])) for device in devices]
+            publishers = [
+                Publisher(transport, device, int(target.values["MS_MQTT_PORT"]))
+                for device in devices
+            ]
             for publisher in publishers:
                 publisher.connect()
                 publisher.healthy()
@@ -112,14 +129,29 @@ def verify(target, folder, saved, devices, existing_order=None):
             report["observationScope"] = "SIMULATED_HEALTHY_FIXTURE"
         else:
             from physical_baseline import healthy
+
             if not all(healthy(api.call("/devices/" + identity)) for identity in ids):
-                raise ValueError("Physical evidence must be fresh and available before confirmation")
+                raise ValueError(
+                    "Physical evidence must be fresh and available before confirmation"
+                )
             report["observationScope"] = "PHYSICAL_CAMERA_RTP"
         before = api.call("/workorders?size=1")["total"]
         if not existing_order:
-            body = {"draftRevision": saved["revision"], "contentHash": saved["contentHash"]}
-            current = api.call(draft_path + "/confirm", body, expected=(202,), key="evaluation-confirm-" + saved["draftId"])
-            report["confirmation"] = {"revision": saved["revision"], "contentHash": saved["contentHash"], "actorUserId": supervisor["userId"]}
+            body = {
+                "draftRevision": saved["revision"],
+                "contentHash": saved["contentHash"],
+            }
+            current = api.call(
+                draft_path + "/confirm",
+                body,
+                expected=(202,),
+                key="evaluation-confirm-" + saved["draftId"],
+            )
+            report["confirmation"] = {
+                "revision": saved["revision"],
+                "contentHash": saved["contentHash"],
+                "actorUserId": supervisor["userId"],
+            }
         write_json(folder / "report.json", report)
 
         def dispatched():
@@ -146,13 +178,21 @@ def verify(target, folder, saved, devices, existing_order=None):
             or {d["deviceId"] for d in order["deviceItems"]} != ids
         ):
             raise AssertionError("Formal order differs from reviewed draft")
-        if api.call("/workorders?size=1")["total"] != before + (0 if existing_order else 1):
+        if api.call("/workorders?size=1")["total"] != before + (
+            0 if existing_order else 1
+        ):
             raise AssertionError("Unexpected work order count change")
         report.update(workOrderId=workorder_id, incidentId=incident_id)
-        report["checks"]["existingOrderReused" if existing_order else "oneReviewedDraftCreatesOneOrder"] = True
+        report["checks"][
+            "existingOrderReused"
+            if existing_order
+            else "oneReviewedDraftCreatesOneOrder"
+        ] = True
         if incident_id:
             if api.call("/incidents/" + incident_id + "/closure-check")["eligible"]:
-                raise AssertionError("Unfinished work order unexpectedly permits fault closure")
+                raise AssertionError(
+                    "Unfinished work order unexpectedly permits fault closure"
+                )
             report["checks"]["unfinishedOrderBlocksClosure"] = True
         order_command(
             "/assign",
@@ -278,7 +318,9 @@ def main():
     verify(
         target,
         private_path(args.report_dir),
-        json.loads(private_path(args.reviewed_draft).read_text(encoding="utf-8")) if args.reviewed_draft else None,
+        json.loads(private_path(args.reviewed_draft).read_text(encoding="utf-8"))
+        if args.reviewed_draft
+        else None,
         json.loads(device_path.read_text(encoding="utf-8")) if device_path else [],
         args.existing_order,
     )
