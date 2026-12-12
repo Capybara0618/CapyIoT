@@ -16,9 +16,10 @@ import java.util.UUID;
 final class PlatformPublisher implements AutoCloseable {
   private static final ObjectMapper JSON = new ObjectMapper();
   // Leave ten seconds of the platform's thirty-second admission window for transport and ingestion.
-  private static final int MAX_AGE_SECONDS = 20;
+  static final int MAX_AGE_SECONDS = 20;
   private static final int RENEW_BEFORE_SECONDS = 60;
-  // At the minimum configured delay (5 seconds), at most four unexpired samples can coexist.
+  // A quick follow-up requires a current ACK (empty queue). With pending deliveries the
+  // normal delay of at least five seconds bounds the queue to four unexpired samples.
   static final int MAX_PENDING = 4;
 
   private static final class Pending {

@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 public final class CameraCollector {
   private static final ObjectMapper JSON =
@@ -70,7 +71,7 @@ public final class CameraCollector {
     var released = new CountDownLatch(1);
     try {
       var failures = new AtomicInteger();
-      var tasks = new ArrayList<Runnable>();
+      var tasks = new ArrayList<LongSupplier>();
       var ids = new HashSet<String>();
       // Validate every camera before the first task can send an observation.
       for (var node : root.path("cameras")) {
@@ -78,6 +79,7 @@ public final class CameraCollector {
         if (!ids.add(config.deviceId())) throw new IllegalArgumentException("DUPLICATE_DEVICE");
         var camera = new CameraProbe();
         var evidence = new CameraEvidence();
+        var cadence = new ProbeCadence(interval);
         int cameraNumber = tasks.size() + 1;
         String password = PlatformPublisher.secret(config.passwordFile());
         PlatformPublisher publisher =
@@ -93,6 +95,7 @@ public final class CameraCollector {
         tasks.add(
             () -> {
               try {
+                long started = System.nanoTime();
                 var measured = camera.measure(config, password);
                 var checkedAt = Instant.now();
                 if (mode == Mode.DIAGNOSE) {
@@ -104,26 +107,36 @@ public final class CameraCollector {
                       .put("access", result.access()).put("stream", result.stream())
                       .put("phase", measured.phase()).put("rtspStatus", measured.status())
                       .put("isapiMs", measured.isapiMs()).put("rtspMs", measured.rtspMs()));
-                  return;
+                  return interval;
                 }
                 if (mode == Mode.PROBE) {
                   printLocalIdentity(config, measured.result());
-                  return;
+                  return interval;
                 }
-                publish(publisher, evidence, measured, checkedAt, cameraNumber, telemetry);
+                if (TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started)
+                    >= PlatformPublisher.MAX_AGE_SECONDS) {
+                  evidence.reset();
+                  throw new IOException("STALE_CAMERA_PROBE");
+                }
+                var confirmed = publish(publisher, evidence, measured, checkedAt, cameraNumber, telemetry);
+                long finished = System.nanoTime();
+                return cadence.after(measured.result(), confirmed,
+                    TimeUnit.NANOSECONDS.toMillis(finished - started),
+                    TimeUnit.NANOSECONDS.toMillis(finished));
               } catch (Exception failure) {
                 if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
                 failures.incrementAndGet();
                 System.err.println("采集或平台上报未完成，请核查监测链路。");
+                return cadence.incomplete();
               }
             });
       }
       if (mode == Mode.PROBE || mode == Mode.DIAGNOSE || mode == Mode.ONCE) {
-        tasks.forEach(Runnable::run);
+        tasks.forEach(LongSupplier::getAsLong);
         if (failures.get() > 0) throw new IOException("COLLECTION_INCOMPLETE");
         return;
       }
-      for (var task : tasks) workers.scheduleWithFixedDelay(task, 0, interval, TimeUnit.SECONDS);
+      for (int i = 0; i < tasks.size(); i++) ProbeCadence.start(workers, tasks.get(i), i);
       var done = new CountDownLatch(1);
       Runtime.getRuntime()
           .addShutdownHook(
@@ -166,7 +179,7 @@ public final class CameraCollector {
             .put("serialNumber", sample.serial()));
   }
 
-  static void publish(
+  static CameraProbe.Result publish(
       PlatformPublisher publisher,
       CameraEvidence evidence,
       CameraProbe.Measurement measured,
@@ -181,6 +194,7 @@ public final class CameraCollector {
       var cycle = publisher.cycle();
       if (!Objects.equals(cycle.lastAckSample, cycle.sample))
         throw new IOException("CURRENT_SAMPLE_UNACKNOWLEDGED");
+      return confirmed;
     } finally {
       if (telemetry != null) {
         long publishMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);

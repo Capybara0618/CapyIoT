@@ -43,7 +43,7 @@ final class CameraEvidence {
         sample.serial());
   }
 
-  private void reset() {
+  void reset() {
     access.reset();
     stream.reset();
     identity = null;
