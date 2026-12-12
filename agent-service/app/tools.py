@@ -104,9 +104,13 @@ def source_objects(data, arguments):
 
 
 class ToolRunner(BusinessQueries):
+    _RECHECK_LIMIT = 4
+
     def __init__(self, settings, repository, *, gateway=None):
         super().__init__(settings)
         self.repository, self.gateway = repository, gateway
+        # Shared across conversations, history reads and live responses. Never cache grants.
+        self._recheck_slots = asyncio.Semaphore(self._RECHECK_LIMIT)
 
     async def fetch(self, name, raw_arguments, principal, business, correlation):
         if self.gateway is not None:
@@ -290,14 +294,16 @@ class ToolRunner(BusinessQueries):
         if len(evidence) > self.settings.max_tool_calls:
             return denied
 
+        if any(
+            item["authorizationVersion"] != principal.authorization_version
+            or item["toolName"] not in CONTRACTS
+            for item in evidence
+        ):
+            return denied
+
         async def check(item):
-            if (
-                item["authorizationVersion"] != principal.authorization_version
-                or item["toolName"] not in CONTRACTS
-            ):
-                return denied
             try:
-                async with asyncio.timeout(self.settings.tool_timeout_seconds):
+                async with asyncio.timeout(self.settings.tool_timeout_seconds), self._recheck_slots:
                     data, *_ = await self.fetch(
                         item["toolName"], item["arguments"], principal, business, correlation
                     )
@@ -307,9 +313,15 @@ class ToolRunner(BusinessQueries):
             except (ValidationError, ValueError, TimeoutError):
                 return "RECHECK_UNAVAILABLE"
 
-        # Bound current permission rechecks, including old queries that covered multiple resources.
-        for item in evidence:
-            status = await check(item)
-            if status != "VISIBLE":
-                return status
+        # Recheck independent read-only sources in bounded batches. A failed batch
+        # suppresses the entire answer and no subsequent batch is submitted.
+        for offset in range(0, len(evidence), self._RECHECK_LIMIT):
+            batch = evidence[offset : offset + self._RECHECK_LIMIT]
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(check(item)) for item in batch]
+            statuses = {task.result() for task in tasks}
+            if denied in statuses:
+                return denied
+            if statuses != {"VISIBLE"}:
+                return "RECHECK_UNAVAILABLE"
         return "VISIBLE"

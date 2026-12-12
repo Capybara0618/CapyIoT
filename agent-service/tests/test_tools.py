@@ -554,3 +554,48 @@ def test_offline_model_budget_notice_does_not_reset_completed_query_sequence():
         response["choices"][0]["message"]["tool_calls"][0]["function"]["name"]
         == "query_work_orders"
     )
+
+
+async def test_rechecks_share_limit_and_fail_closed_across_reads(settings, monkeypatch):
+    from app.tools import visibility_hash
+
+    runner = ToolRunner(settings.model_copy(update={"max_tool_calls": 12}), ToolRepository())
+    rows = [
+        dict(toolName="get_device_detail", arguments={"deviceId": str(i)},
+             resultHash=visibility_hash({"deviceId": str(i)}), authorizationVersion=1)
+        for i in range(9)
+    ]
+    active = peak = 0
+    visited = []
+
+    async def fetch(name, args, actor, business, trace):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        visited.append((trace, args["deviceId"]))
+        try:
+            await asyncio.sleep(0)
+            if args["deviceId"] == "1":
+                if trace == "denied":
+                    return ({"deviceId": "different"},)
+                if trace == "timeout":
+                    raise TimeoutError
+            return (args,)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(runner, "fetch", fetch)
+
+    async def check(trace):
+        return await runner.visibility_status(rows, principal(), None, trace)
+
+    assert await asyncio.gather(check("ok"), check("denied"), check("timeout")) == [
+        "VISIBLE", "REDACTED_BY_CURRENT_AUTHORIZATION", "RECHECK_UNAVAILABLE",
+    ]
+    assert 1 < peak <= 4 and active == 0
+    assert ("ok", "8") in visited
+    assert all(trace == "ok" or int(i) < 4 for trace, i in visited)
+    visited.clear()
+    rows[-1]["authorizationVersion"] = 0
+    assert await check("revoked") == "REDACTED_BY_CURRENT_AUTHORIZATION"
+    assert not visited
