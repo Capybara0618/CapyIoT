@@ -25,6 +25,13 @@ let reset: ReturnType<typeof setTimeout> | undefined
 onBeforeUnmount(() => clearTimeout(reset))
 const copied = ref(false),
   copyError = ref('')
+// The saved answer describes the draft at proposal time. The current execution receipt takes precedence.
+const historicalAdvice = computed(
+  () =>
+    Boolean(props.run.draftId) &&
+    (props.run.executionStatus !== 'NOT_EXECUTED' || props.run.status !== 'WAITING_CONFIRMATION'),
+)
+const adviceTitle = computed(() => (historicalAdvice.value ? '拟单时的建议' : '建议操作'))
 const answer = computed(() =>
   props.run.contentStatus === 'VISIBLE'
     ? visibleAnswer(props.run.answer, props.run.evidenceReferences)
@@ -71,7 +78,9 @@ async function copy() {
                 )
                 .join('\n'),
           ),
-        value.recommendations.length ? '建议操作\n' + value.recommendations.join('\n') : '',
+        value.recommendations.length
+          ? adviceTitle.value + '\n' + value.recommendations.join('\n')
+          : '',
         value.unknowns.length ? '仍需核查\n' + value.unknowns.join('\n') : '',
         ...props.run.evidenceReferences.map(
           (source, index) =>
@@ -126,12 +135,15 @@ async function copy() {
       </ul>
     </section>
     <section v-if="answer.recommendations.length">
-      <h3>建议操作</h3>
-      <ol>
-        <li v-for="(item, index) in answer.recommendations" :key="index">
-          <AgentMarkdown :text="item" :aliases="aliases" />
-        </li>
-      </ol>
+      <component :is="historicalAdvice ? 'details' : 'div'">
+        <summary v-if="historicalAdvice" class="agent-prior-advice">查看{{ adviceTitle }}</summary>
+        <h3 v-else>{{ adviceTitle }}</h3>
+        <ol>
+          <li v-for="(item, index) in answer.recommendations" :key="index">
+            <AgentMarkdown :text="item" :aliases="aliases" />
+          </li>
+        </ol>
+      </component>
     </section>
     <section v-if="answer.unknowns.length" class="agent-unknowns">
       <h3>仍需核查</h3>

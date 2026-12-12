@@ -393,7 +393,7 @@ async function draftUpdated(runId: string, draft: AgentDraft) {
   }
 }
 function draftHint(status: string) {
-  if (status === 'SUCCEEDED') return '已有执行回执，点击核查'
+  if (status === 'SUCCEEDED') return '正式工单已创建，已有执行回执'
   if (status === 'NOT_EXECUTED') return '暂无建单回执，请核对草稿内容和状态'
   if (['QUEUED', 'EXECUTING', 'FAILED', 'RECONCILIATION_REQUIRED'].includes(status))
     return draftStatus(status)

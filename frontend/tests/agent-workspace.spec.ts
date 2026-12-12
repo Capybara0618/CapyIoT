@@ -258,6 +258,27 @@ async function fixture(
   return { state, draft }
 }
 
+test('建单后不再把拟单时的操作提示当作当前建议', async ({ page }) => {
+  const { state } = await fixture(page, { draft: true })
+  const run = state.runs[0]!
+  run.answer!.recommendations = ['请核对设备、内容和版本后再确认。']
+  await page.goto('/assistant/c1')
+  const advice = page.getByText('请核对设备、内容和版本后再确认。')
+  await expect(advice).toBeVisible()
+  run.executionStatus = 'RECONCILIATION_REQUIRED'
+  await page.reload()
+  await expect(page.getByRole('log')).toContainText('执行结果待核对')
+  await expect(advice).not.toBeVisible()
+  await expect(page.getByRole('log')).not.toContainText('正式工单已创建')
+  run.executionStatus = 'SUCCEEDED'
+  await page.reload()
+  await expect(page.getByRole('log')).toContainText('正式工单已创建')
+  await expect(advice).not.toBeVisible()
+  await page.getByText('查看拟单时的建议').click()
+  await expect(advice).toBeVisible()
+  expect(state.decisions).toEqual([])
+})
+
 test('已保存草稿后模型总结失败，历史记录仍可审阅且不自动提交', async ({ page }) => {
   const { state } = await fixture(page, { draft: true })
   const run = state.runs[0]!

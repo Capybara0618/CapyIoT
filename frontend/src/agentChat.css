@@ -356,6 +356,11 @@
 .agent-activity > p {
   padding: 0 12px 12px;
 }
+.agent-prior-advice {
+  cursor: pointer;
+  font-size: 0.9em;
+  color: var(--text-muted);
+}
 .agent-answer section {
   margin: 0 0 20px;
 }
