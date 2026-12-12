@@ -36,6 +36,14 @@ final class ProbeCadenceTest {
     assertThat(cadence.after(OK, PENDING, 100, 13_000)).isEqualTo(5);
   }
 
+  @Test void aBusyCameraDoesNotAccumulateAdditionalDeferral() {
+    var cadence = new ProbeCadence(6);
+    for (int i = 0; i < 3; i++)
+      assertThat(cadence.after(LOST, PENDING, 2000, 5000L * i)).isLessThan(6);
+    assertThat(cadence.after(LOST, PENDING, 2000, 15_000)).isEqualTo(6);
+    assertThat(cadence.after(LOST, PENDING, 5100, 25_000)).isEqualTo(6);
+  }
+
   @Test void aBrokerOutageCannotOverrideAuthenticationBackoff() {
     var cadence = new ProbeCadence(10);
     assertThat(cadence.incomplete(AUTH)).isEqualTo(10);

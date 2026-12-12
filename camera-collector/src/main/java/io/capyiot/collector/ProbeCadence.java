@@ -41,7 +41,9 @@ final class ProbeCadence {
     while (!accelerated.isEmpty() && nowMs - accelerated.getFirst() >= 60_000)
       accelerated.removeFirst();
     if (accelerated.size() >= FAST_SLOTS_PER_MINUTE) {
-      if (!recovering) return normal;
+      // Do not add more waiting when the probe and transport already account for
+      // a quarter or more of the normal cycle (elapsed / (elapsed + delay)).
+      if (!recovering || 3 * elapsedMs >= normal * 1000L) return normal;
       // Flapping can exhaust the fast budget. A fixed cadence then repeatedly samples
       // the same phase of a periodic outage. Rotate only positive offsets so that
       // inconclusive negative observations cost no extra probes. A positive
