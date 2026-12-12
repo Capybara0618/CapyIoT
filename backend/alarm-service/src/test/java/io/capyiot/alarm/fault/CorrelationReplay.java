@@ -187,8 +187,9 @@ final class CorrelationReplay {
       body.put("sessionEpoch", 1).put("sequence", offset + 1000);
       var payload = body.putObject("payload").put("resourceType", "DEVICE").put("resourceKey","device");
       if (op.equals("r")) {
-        body.put("eventType","STATUS_OBSERVATION").put("streamKey","STATUS/DEVICE/device/RECORDING_STATUS");
-        payload.put("observationType","RECORDING_STATUS").put("quality","GOOD").put("value","NOT_RECORDING");
+        body.put("eventType","STATUS_OBSERVATION").put("streamKey","STATUS/VIDEO_CHANNEL/channel:1/RECORDING_STATUS");
+        payload.put("resourceType","VIDEO_CHANNEL").put("resourceKey","channel:1")
+            .put("observationType","RECORDING_STATUS").put("quality","GOOD").put("value","NOT_RECORDING");
       } else if (op.equals("e") || op.equals("h")) {
         body.put("eventType","DEVICE_FAULT").put("streamKey","EVENT/DEVICE/device");
         payload.put("faultCode",op.equals("e") ? "SWITCH_DEVICE_ERROR" : "SWITCH_OVERHEAT");
