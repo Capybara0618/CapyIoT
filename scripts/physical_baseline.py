@@ -417,18 +417,11 @@ class PhysicalBaseline:
         return self.report["status"] == "PASSED"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project", required=True)
-    parser.add_argument("--env-file", type=Path, required=True)
-    parser.add_argument("--camera-config", type=Path, required=True)
-    parser.add_argument("--build-report", type=Path, required=True)
-    parser.add_argument("--report-dir", type=Path, required=True)
-    args = parser.parse_args()
+def verified_target(project, env_file, build_report):
     target = Target(
-        args.project,
+        project,
         ROOT / "compose.microservices.yml",
-        args.env_file,
+        env_file,
         verification=True,
     )
     target.preflight()
@@ -436,7 +429,7 @@ def main():
         raise ValueError("Baseline requires the offline model fixture")
     commit = run(["git", "rev-parse", "HEAD"]).decode().strip()
     validate_build(
-        json.loads(private_path(args.build_report).read_text()), target.project, commit
+        json.loads(private_path(build_report).read_text()), target.project, commit
     )
     images = candidate_images(target)
     running = set()
@@ -451,6 +444,20 @@ def main():
             running.add(item["service"])
     if not set(images) <= running:
         raise ValueError("Start the complete isolated candidate before measuring")
+    return target, commit, images
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--env-file", type=Path, required=True)
+    parser.add_argument("--camera-config", type=Path, required=True)
+    parser.add_argument("--build-report", type=Path, required=True)
+    parser.add_argument("--report-dir", type=Path, required=True)
+    args = parser.parse_args()
+    target, commit, images = verified_target(
+        args.project, args.env_file, args.build_report
+    )
     folder = private_path(args.report_dir)
     folder.mkdir(parents=True, exist_ok=False)
     baseline = PhysicalBaseline(
