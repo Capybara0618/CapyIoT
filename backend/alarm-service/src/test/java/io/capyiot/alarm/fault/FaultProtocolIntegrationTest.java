@@ -649,6 +649,106 @@ class FaultProtocolIntegrationTest {
     assertNotEquals("CLOSED", gate.incident(id).get("status"));
   }
 
+  private void cameraSnapshot(
+      JsonNode observation, String connectivity, String freshness, DeviceApi.CameraRecovery recovery) {
+    var position = new DeviceApi.ObservationPosition(
+        observation.path("eventId").asText(), io.capyiot.contract.CameraReport.STREAM,
+        1, observation.path("body").path("sequence").asLong());
+    doAnswer(inv -> {
+      outside();
+      var state = new DeviceApi.RuntimeState("ipc-1", connectivity, "UNKNOWN", freshness,
+          3, Instant.now(), Instant.now(), List.of(position), recovery);
+      return new DeviceApi.RuntimeResult(List.of(state), Instant.now(), true);
+    }).when(devices).runtime(List.of("ipc-1"));
+  }
+
+  private void assertRecoveryBlocked(String id, String reason) {
+    var preview = gate.closureCheck(actor(), id);
+    assertEquals(false, preview.get("eligible"));
+    assertTrue(preview.get("checks").toString().contains(reason), preview::toString);
+    var failure = assertThrows(ApiProblem.class, () -> faults.close(
+        actor(), key(), id, new FaultModels.Close("REPAIRED", "重新核查", version(id))));
+    assertEquals("CAMERA_RECOVERY_UNVERIFIED", failure.code());
+    assertTrue(failure.getMessage().contains(reason));
+    assertNotEquals("CLOSED", gate.incident(id).get("status"));
+    assertEquals("OPEN", store.db.queryForObject(
+        "SELECT gate_status FROM incident_work_order_gate WHERE incident_id=?", String.class, id));
+  }
+
+  @Test
+  void physicalCameraCannotCloseOnConnectivityAloneOrAfterLosingFreshEvidence() {
+    String id = open();
+    recovered(id);
+    var observation = cameraReport(1, "VERIFYING");
+    faults.observation(observation);
+    var now = Instant.now();
+    cameraSnapshot(observation, "ONLINE", "FRESH", null);
+    assertRecoveryBlocked(id, "缺少摄像头当前采集结果");
+    cameraSnapshot(observation, "UNKNOWN", "NO_DATA",
+        new DeviceApi.CameraRecovery(true, true, null, null, null));
+    assertRecoveryBlocked(id, "尚未收到当前采集会话");
+    cameraSnapshot(observation, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "VERIFYING", now));
+    assertRecoveryBlocked(id, "尚未确认视频取流恢复");
+    cameraSnapshot(observation, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "AVAILABLE", now.minusSeconds(61)));
+    assertRecoveryBlocked(id, "已过期");
+    cameraSnapshot(observation, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "AVAILABLE", now.plusSeconds(600)));
+    assertRecoveryBlocked(id, "时间异常");
+    cameraSnapshot(observation, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "AVAILABLE", now.minusSeconds(20)));
+    assertRecoveryBlocked(id, "本次故障后");
+    cameraSnapshot(observation, "UNKNOWN", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AUTH_FAILED", "NOT_CHECKED", now));
+    assertRecoveryBlocked(id, "尚未确认摄像头可访问");
+    cameraSnapshot(observation, "UNKNOWN", "NO_DATA",
+        new DeviceApi.CameraRecovery(true, false, null, null, null));
+    assertRecoveryBlocked(id, "采集未启用");
+    cameraSnapshot(observation, "UNKNOWN", "NO_DATA",
+        new DeviceApi.CameraRecovery(false, true, null, null, null));
+    assertRecoveryBlocked(id, "未在役");
+
+    var restored = cameraReport(2, "AVAILABLE");
+    faults.observation(restored);
+    var success = new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "AVAILABLE", Instant.now());
+    cameraSnapshot(restored, "ONLINE", "FRESH", success);
+    assertEquals(true, gate.closureCheck(actor(), id).get("eligible"));
+    // The collector stopped between preview and submit. Even an unchanged watermark
+    // and a previously successful observation cannot replace a fresh command check.
+    cameraSnapshot(restored, "UNKNOWN", "STALE", success);
+    assertRecoveryBlocked(id, "已过期");
+    cameraSnapshot(restored, "ONLINE", "FRESH", success);
+    assertEquals("CLOSED", faults.close(actor(), key(), id,
+        new FaultModels.Close("REPAIRED", "最新采集已核查", version(id))).path("status").asText());
+  }
+
+  @Test
+  void aNewerCameraReportInvalidatesTheOldRecoverySnapshotForAStreamIncident() {
+    faults.observation(cameraReport(1, "UNAVAILABLE"));
+    String anomaly = store.db.queryForObject("SELECT anomaly_id FROM anomaly", String.class);
+    String id = faults.create(actor(), key(), new FaultModels.Create(
+        "摄像头取流中断", List.of(anomaly), FaultModels.Priority.P2, "检查视频"))
+        .path("incidentId").asText();
+    faults.review(actor(), key(), id,
+        new FaultModels.Review(FaultModels.Decision.CONFIRM, "确认故障", 0L));
+    var restored = cameraReport(2, "AVAILABLE");
+    faults.observation(restored);
+    faults.processReviews();
+    cameraSnapshot(restored, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "AVAILABLE", Instant.now()));
+    assertEquals(true, gate.closureCheck(actor(), id).get("eligible"));
+    var checking = cameraReport(3, "VERIFYING");
+    faults.observation(checking);
+    assertEquals(false, gate.closureCheck(actor(), id).get("eligible"));
+    var failure = assertThrows(ApiProblem.class, () -> faults.close(
+        actor(), key(), id, new FaultModels.Close("REPAIRED", "重新核查", version(id))));
+    assertEquals("FAULT_EVIDENCE_INCOMPLETE", failure.code());
+    cameraSnapshot(checking, "ONLINE", "FRESH",
+        new DeviceApi.CameraRecovery(true, true, "AVAILABLE", "VERIFYING", Instant.now()));
+    assertRecoveryBlocked(id, "尚未确认视频取流恢复");
+  }
+
   @Test
   void oldClosingThreadCannotCrossARecoveredAndRefrozenGate() throws Exception {
     String id = open();
@@ -908,25 +1008,26 @@ class FaultProtocolIntegrationTest {
     }
   }
 
-  @Test
-  void cameraCollectorEvidenceDoesNotRecoverAStreamFaultOnAuthenticationOrUnknownResults() {
-    java.util.function.BiFunction<Long,String,JsonNode> report=(sequence,stream)->{
+  private JsonNode cameraReport(long sequence, String stream) {
       var e=(com.fasterxml.jackson.databind.node.ObjectNode)connection("ipc-1","DeviceObservationAccepted",0);
       var body=(com.fasterxml.jackson.databind.node.ObjectNode)e.path("body");
       body.put("eventType","CAMERA_REPORT").put("streamKey",io.capyiot.contract.CameraReport.STREAM).put("sessionEpoch",1).put("sequence",sequence);
       body.putObject("payload").put("resourceType","DEVICE").put("resourceKey","device").put("collectorId","camera-local")
           .put("deviceAccess",stream.equals("NOT_CHECKED")?"AUTH_FAILED":"AVAILABLE").put("streamStatus",stream);
       return e;
-    };
-    var failed=report.apply(1L,"UNAVAILABLE");faults.observation(failed);faults.observation(failed);
+  }
+
+  @Test
+  void cameraCollectorEvidenceDoesNotRecoverAStreamFaultOnAuthenticationOrUnknownResults() {
+    var failed=cameraReport(1L,"UNAVAILABLE");faults.observation(failed);faults.observation(failed);
     assertEquals("CAMERA_STREAM_UNAVAILABLE",store.db.queryForObject("SELECT anomaly_type FROM anomaly",String.class));
     assertEquals(1,store.db.queryForObject("SELECT observation_count FROM anomaly",Integer.class));
-    faults.observation(report.apply(2L,"NOT_CHECKED"));
+    faults.observation(cameraReport(2L,"NOT_CHECKED"));
     assertEquals("ACTIVE",store.db.queryForObject("SELECT status FROM anomaly",String.class));
     assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM fault_device_observation",Integer.class));
-    faults.observation(report.apply(3L,"AVAILABLE"));
+    faults.observation(cameraReport(3L,"AVAILABLE"));
     assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
-    faults.observation(report.apply(1L,"UNAVAILABLE"));
+    faults.observation(cameraReport(1L,"UNAVAILABLE"));
     assertEquals("RECOVERED",store.db.queryForObject("SELECT status FROM anomaly",String.class));
   }
 

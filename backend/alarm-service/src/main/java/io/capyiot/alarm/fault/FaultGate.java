@@ -1,6 +1,7 @@
 package io.capyiot.alarm.fault;
 
 import com.fasterxml.jackson.databind.*;
+import io.capyiot.contract.CameraReport;
 import io.capyiot.contract.internal.*;
 import io.capyiot.service.*;
 import java.time.Instant;
@@ -502,7 +503,7 @@ final class FaultGate {
                 || !fence.attempt().equals(gate.get("close_attempt_id"))
                 || Views.version(gate) != fence.version()) throw ApiProblem.conflict("关闭操作已失效");
             unresolved(id);
-            progress.ready(ref.parkId(), snapshots);
+            verifyObservations(id, ref.parkId(), snapshots);
             if (Boolean.TRUE.equals(
                 store.db.queryForObject(
                     "SELECT COUNT(*)>0 FROM anomaly a JOIN incident_anomaly_link l ON"
@@ -624,10 +625,9 @@ final class FaultGate {
         snapshots.add(devices.runtime(ids.subList(i, Math.min(i + 100, ids.size()))));
       if (ids.isEmpty()) checks.add(check("OBSERVATIONS", "BLOCKED", "故障缺少设备证据", Instant.now()));
       else {
-        // ready() only SELECTs progress/blockers; reuse exactly the command's coverage rule.
         try {
-          progress.ready(ref.parkId(), snapshots);
-          checks.add(check("OBSERVATIONS", "PASS", "当前观测已覆盖，无待处理事实阻塞", Instant.now()));
+          String reason = verifyObservations(id, ref.parkId(), snapshots);
+          checks.add(check("OBSERVATIONS", "PASS", reason, Instant.now()));
         } catch (ApiProblem incomplete) {
           checks.add(check("OBSERVATIONS", "BLOCKED", incomplete.getMessage(), Instant.now()));
         }
@@ -646,6 +646,76 @@ final class FaultGate {
         checks.stream().allMatch(c -> "PASS".equals(c.get("status"))),
         "checks",
         checks);
+  }
+
+  // The preview is advisory. The command obtains fresh authority snapshots and runs this
+  // same check under the incident fence, without a cross-service call inside the transaction.
+  private String verifyObservations(
+      String incident, String park, List<DeviceApi.RuntimeResult> snapshots) {
+    var cameras = new HashMap<String, DeviceApi.RuntimeState>();
+    for (var snapshot : snapshots) {
+      for (var device : snapshot.devices()) {
+        if (device.cameraRecovery() != null
+            || device.requiredFaultPositions().stream()
+                .anyMatch(position -> CameraReport.STREAM.equals(position.streamKey()))) {
+          cameras.put(device.deviceId(), device);
+        }
+      }
+    }
+    String covered = "设备上报已处理，无待核查的消息";
+    if (cameras.isEmpty()) {
+      progress.ready(park, snapshots);
+      return covered;
+    }
+    // Only a camera implicated by this incident's live links needs camera evidence.
+    // For recovery use the observation time, not the arrival time of a delayed message.
+    var linked = store.db.queryForList("""
+        SELECT a.device_id, MAX(a.first_observed_at) AS last_fault,
+               MAX(e.occurred_at) AS last_recovery
+        FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id
+        LEFT JOIN anomaly_evidence e ON e.evidence_id=a.last_evidence_ref
+          AND e.anomaly_id=a.anomaly_id AND e.evidence_type='RECOVERY'
+        WHERE l.incident_id=? AND l.unlinked_at IS NULL
+          AND a.anomaly_type IN ('DEVICE_CONNECTION_LOST','CAMERA_STREAM_UNAVAILABLE','CAMERA_NO_VIDEO')
+        GROUP BY a.device_id ORDER BY a.device_id
+        """, incident);
+    var recoveryCameras = new HashSet<String>();
+    for (var row : linked) {
+      String deviceId = (String) row.get("device_id");
+      if (cameras.containsKey(deviceId)) recoveryCameras.add(deviceId);
+    }
+    progress.ready(park, snapshots, recoveryCameras);
+    var now = Instant.now();
+    boolean verified = false;
+    for (var row : linked) {
+      var device = cameras.get(row.get("device_id"));
+      if (device == null) continue;
+      var camera = device.cameraRecovery();
+      if (camera == null) throw unverified("缺少摄像头当前采集结果，请重新核查设备监控");
+      if (!camera.inService()) throw unverified("关联摄像头未在役，无法核实恢复情况");
+      if (!camera.collectionEnabled()) throw unverified("关联摄像头采集未启用，请核查采集配置");
+      var checked = camera.checkedAt();
+      if (checked == null || device.requiredFaultPositions().stream()
+          .noneMatch(position -> CameraReport.STREAM.equals(position.streamKey())))
+        throw unverified("尚未收到当前采集会话的摄像头观测，请等待下一次采集");
+      if (!"FRESH".equals(device.dataFreshness()) || !checked.plusSeconds(60).isAfter(now)
+          || checked.isAfter(now.plusSeconds(5)))
+        throw unverified("摄像头观测已过期或时间异常，请检查采集器并重新核查");
+      Instant recovery = DbTime.instant(row.get("last_recovery"));
+      if (!checked.isAfter(DbTime.instant(row.get("last_fault")))
+          || recovery != null && checked.isBefore(recovery))
+        throw unverified("缺少本次故障后的摄像头观测，请等待下一次采集");
+      if (!"ONLINE".equals(device.connectivityStatus()) || !"AVAILABLE".equals(camera.deviceAccess()))
+        throw unverified("尚未确认摄像头可访问，请核查网络和设备认证");
+      if (!"AVAILABLE".equals(camera.streamStatus()))
+        throw unverified("摄像头已可访问，尚未确认视频取流恢复，请检查视频状态后重新核查");
+      verified = true;
+    }
+    return verified ? "关联摄像头最近一次有效观测已确认设备可访问、视频取流正常" : covered;
+  }
+
+  private static ApiProblem unverified(String reason) {
+    return new ApiProblem(409, "CAMERA_RECOVERY_UNVERIFIED", reason);
   }
 
   private static Map<String, Object> check(String code, String status, String reason, Instant at) {

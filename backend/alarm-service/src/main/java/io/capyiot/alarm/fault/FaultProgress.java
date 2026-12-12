@@ -54,13 +54,13 @@ final class FaultProgress {
         id);
   }
 
-  boolean covered(DeviceApi.RuntimeResult snapshot) {
+  private boolean covered(DeviceApi.RuntimeResult snapshot, Set<String> recoveryCameras) {
     if (!snapshot.complete()) return false;
     for (var device : snapshot.devices())
       for (var required : device.requiredFaultPositions()) {
         var rows =
             store.db.queryForList(
-                "SELECT session_epoch,sequence_no FROM fault_applied_position WHERE device_id=? AND"
+                "SELECT event_id,session_epoch,sequence_no FROM fault_applied_position WHERE device_id=? AND"
                     + " stream_key=?",
                 device.deviceId(),
                 required.streamKey());
@@ -69,11 +69,21 @@ final class FaultProgress {
             sequence = ((Number) rows.getFirst().get("sequence_no")).longValue();
         if (epoch < required.sessionEpoch()
             || epoch == required.sessionEpoch() && sequence < required.sequence()) return false;
+        // A newer camera report may invalidate the successful sample in the snapshot.
+        // Ask for another snapshot rather than trusting a superseded recovery.
+        if (recoveryCameras.contains(device.deviceId())
+            && io.capyiot.contract.CameraReport.STREAM.equals(required.streamKey())
+            && (epoch != required.sessionEpoch() || sequence != required.sequence()
+                || !required.eventId().equals(rows.getFirst().get("event_id")))) return false;
       }
     return true;
   }
 
   void ready(String park, List<DeviceApi.RuntimeResult> snapshots) {
+    ready(park, snapshots, Set.of());
+  }
+
+  void ready(String park, List<DeviceApi.RuntimeResult> snapshots, Set<String> recoveryCameras) {
     if (Boolean.TRUE.equals(
             store.db.queryForObject(
                 "SELECT COUNT(*)>0 FROM fault_consumer_blocker WHERE resolved_at IS NULL AND"
@@ -83,7 +93,7 @@ final class FaultProgress {
         || Boolean.TRUE.equals(
             store.db.queryForObject(
                 "SELECT COUNT(*)>0 FROM fault_pending_review WHERE park_id=?", Boolean.class, park))
-        || snapshots.stream().anyMatch(s -> !covered(s)))
+        || snapshots.stream().anyMatch(s -> !covered(s, recoveryCameras)))
       throw new ApiProblem(409, "FAULT_EVIDENCE_INCOMPLETE", "设备事实尚未处理完整或存在待处理消息，暂不能关闭");
   }
 
