@@ -82,3 +82,33 @@ async def test_context_rechecks_whole_pairs_and_never_uses_cancelled_user_input(
     runtime.tools.status = "VISIBLE"
     runtime.repository.rows.append({"role": "USER", "content": "cancelled", "runId": "abort"})
     assert not await runtime.context(*args)
+
+
+async def test_only_visible_history_exposes_validated_display_positions(settings):
+    fixture = turn("left", "right")
+    reference = fixture["evidenceReferences"][0]
+    reference["selection"] = [
+        *fixture["selection"],
+        {"evidenceId": "old-reference", "subjectId": "forged", "position": 0},
+        {"evidenceId": "other", "subjectId": "left", "position": 0},
+    ]
+
+    class Repo:
+        def evidence(self, *_):
+            return [reference]
+
+    class Scope:
+        status = "VISIBLE"
+
+        async def visibility_status(self, *_):
+            return self.status
+
+    runtime = QueryRuntime(settings, Repo(), Scope(), None, None, None)
+    args = principal(), "prior", "trace", fixture["answer"]
+    _, (view,) = await runtime.checked_evidence(*args)
+    assert view["displayOrder"] == [{"subjectId": "right", "position": 0}]
+    assert "arguments" not in view and "selection" not in view
+    _, (before,) = await runtime.checked_evidence(*args, stage="before_stream")
+    assert "displayOrder" not in before and "selection" not in before
+    runtime.tools.status = "RECHECK_UNAVAILABLE"
+    assert await runtime.checked_evidence(*args) == ("RECHECK_UNAVAILABLE", [])

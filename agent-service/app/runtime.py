@@ -15,6 +15,32 @@ from app.errors import ServiceError
 LOG = logging.getLogger("capyiot.agent.runtime")
 
 
+def public_reference(row, claims):
+    reference = {
+        key: value
+        for key, value in row.items()
+        if key not in {"arguments", "authorizationVersion", "resultHash", "selection"}
+    }
+    # The card order is metadata about displayed claims, never a new source.
+    subjects = {
+        item["subjectId"] for item in row.get("observations", [])
+        if item.get("subjectId") and item.get("kind") not in {"PAGE", "RESULT_COUNT"}
+    }
+    order = []
+    for item in row.get("selection", []):
+        position = item.get("position")
+        if (
+            type(position) is int and 0 <= position < len(claims)
+            and item.get("evidenceId") == row["evidenceId"]
+            and row["evidenceId"] in claims[position]["evidenceIds"]
+            and item.get("subjectId") in subjects
+        ):
+            order.append({"position": position, "subjectId": item["subjectId"]})
+    if order:
+        reference["displayOrder"] = order
+    return reference
+
+
 class QueryRuntime:
     def __init__(self, settings, repository, tools, business, auth, agent):
         self.settings, self.repository, self.tools = settings, repository, tools
@@ -54,14 +80,10 @@ class QueryRuntime:
         if stage == "context":
             # Internal only. dialogue.history_messages applies an allowlist.
             return status, evidence
-        return status, [
-            {
-                key: value
-                for key, value in row.items()
-                if key not in {"arguments", "authorizationVersion", "resultHash", "selection"}
-            }
-            for row in evidence
-        ]
+        claims = []
+        if stage == "read":
+            claims = [*answer.get("facts", []), *answer.get("inferences", [])]
+        return status, [public_reference(row, claims) for row in evidence]
 
     async def visible_run(self, principal, run_id, correlation):
         view = await run_in_threadpool(self.repository.run_view, principal.user_id, run_id)
