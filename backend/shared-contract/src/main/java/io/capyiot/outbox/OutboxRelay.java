@@ -4,7 +4,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.capyiot.contract.Telemetry;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -31,7 +34,7 @@ public final class OutboxRelay implements AutoCloseable {
     private final ObjectMapper json;
     private final TransactionTemplate claim;
     private final boolean scheduled;
-    private final int maxAttempts;
+    private final int maxAttempts, batchSize;
     private final AtomicBoolean requested = new AtomicBoolean(), workerScheduled = new AtomicBoolean();
     private volatile boolean closed;
     // One coalesced wakeup, never one queued task per event.
@@ -43,6 +46,13 @@ public final class OutboxRelay implements AutoCloseable {
 
     public OutboxRelay(JdbcTemplate jdbc, KafkaTemplate<String, String> kafka, ObjectMapper json,
             PlatformTransactionManager manager, boolean scheduled, int maxAttempts) {
+        this(jdbc, kafka, json, manager, scheduled, maxAttempts, 1);
+    }
+
+    public OutboxRelay(JdbcTemplate jdbc, KafkaTemplate<String, String> kafka, ObjectMapper json,
+            PlatformTransactionManager manager, boolean scheduled, int maxAttempts, int batchSize) {
+        if (batchSize < 1 || batchSize > 64) throw new IllegalArgumentException("Invalid outbox batch size");
+        this.batchSize = batchSize;
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.json = json;
@@ -79,66 +89,110 @@ public final class OutboxRelay implements AutoCloseable {
         dispatchBatch();
     }
 
-    // True means the batch limit was reached. A single coalesced commit notification
-    // may cover many batches, even when no further writes arrive after a burst.
-    private synchronized boolean dispatchBatch() {
-        for (int i = 0; i < 20; i++) {
-            if (io.capyiot.contract.RuntimeGate.draining() || closed) return false;
-            String lease = UUID.randomUUID().toString();
-            Delivery delivery = claim.execute(status -> {
-                // Bound the ordered locking read using only the delivery index (which includes
-                // the primary key). Otherwise LIMIT 1 can walk the entire sent history per row.
-                // This is a lower bound, not a claim: recheck eligibility and key order below.
-                var ready = jdbc.query("""
-                        SELECT candidate.id,candidate.event_id,candidate.topic,candidate.message_key,
-                            candidate.payload_json,candidate.retry_count,candidate.trace_parent
-                        FROM outbox_event candidate
-                        WHERE candidate.id >= (
-                            SELECT MIN(due.id) FROM outbox_event due FORCE INDEX (ix_outbox_delivery)
-                            WHERE due.status IN ('PENDING','RETRY') AND due.next_retry_at<=CURRENT_TIMESTAMP(3))
-                          AND candidate.status IN ('PENDING','RETRY') AND candidate.next_retry_at<=CURRENT_TIMESTAMP(3)
-                          AND NOT EXISTS (
-                            SELECT 1 FROM outbox_event predecessor
-                            WHERE predecessor.topic=candidate.topic AND predecessor.message_key=candidate.message_key
-                              AND predecessor.status IN ('PENDING','RETRY') AND predecessor.id<candidate.id)
-                        ORDER BY candidate.id LIMIT 1 FOR UPDATE SKIP LOCKED
-                        """, (rs, row) -> new Delivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                        rs.getString(5), rs.getInt(6), rs.getString(7)));
-                if (ready.isEmpty()) return null;
-                var item = ready.getFirst();
-                jdbc.update("""
+    // Never claim two records of the same topic/key, even if the first is leased
+    // or in backoff. Different keys can be in flight at the same time.
+    private List<Delivery> reserve(String lease, int limit) {
+        return claim.execute(status -> {
+            var ready = jdbc.query("""
+                SELECT candidate.id,candidate.event_id,candidate.topic,candidate.message_key,
+                    candidate.payload_json,candidate.retry_count,candidate.trace_parent
+                FROM outbox_event candidate
+                WHERE candidate.id >= (
+                    SELECT MIN(due.id) FROM outbox_event due FORCE INDEX (ix_outbox_delivery)
+                    WHERE due.status IN ('PENDING','RETRY') AND due.next_retry_at<=CURRENT_TIMESTAMP(3))
+                  AND candidate.status IN ('PENDING','RETRY') AND candidate.next_retry_at<=CURRENT_TIMESTAMP(3)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM outbox_event predecessor
+                    WHERE predecessor.topic=candidate.topic AND predecessor.message_key=candidate.message_key
+                      AND predecessor.status IN ('PENDING','RETRY') AND predecessor.id<candidate.id)
+                ORDER BY candidate.id LIMIT %d FOR UPDATE SKIP LOCKED
+                """.formatted(limit), (rs, row) -> new Delivery(rs.getLong(1), rs.getString(2),
+                    rs.getString(3), rs.getString(4), rs.getString(5), rs.getInt(6), rs.getString(7)));
+            if (!ready.isEmpty()) {
+                var args = new ArrayList<Object>();
+                args.add(lease);
+                ready.forEach(item -> args.add(item.id()));
+                int updated = jdbc.update("""
                         UPDATE outbox_event SET delivery_token=?,next_retry_at=TIMESTAMPADD(SECOND,60,CURRENT_TIMESTAMP(3))
-                        WHERE id=?
-                        """, lease, item.id());
-                return item;
-            });
-            if (delivery == null) return false;
-            try (var scope = Telemetry.parent(delivery.traceParent())) {
-                kafka.send(delivery.topic(), delivery.key(), delivery.json()).get(15, TimeUnit.SECONDS);
-            } catch (Exception failure) {
-                if (failure instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                    return false; // The lease expires and another process reclaims it.
-                }
-                int attempts = delivery.attempts() + 1;
-                String error = failure.getCause() == null ? failure.getClass().getSimpleName()
-                        : failure.getCause().getClass().getSimpleName();
-                jdbc.update("""
-                        UPDATE outbox_event SET status=?,retry_count=?,last_error=?,delivery_token=NULL,
-                            next_retry_at=TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(3))
-                        WHERE id=? AND delivery_token=?
-                        """, attempts >= maxAttempts ? "DEAD" : "RETRY", attempts, error,
-                        Math.min(60, 1 << Math.min(attempts, 6)), delivery.id(), lease);
-                LOG.log(System.Logger.Level.WARNING, "Outbox delivery failed for event {0} (attempt {1}, {2})",
-                        delivery.eventId(), attempts, error);
-                return false;
+                        WHERE id IN (%s)
+                        """.formatted(parameters(ready.size())), args.toArray());
+                if (updated != ready.size()) throw new IllegalStateException("Incomplete outbox lease");
             }
+            return ready;
+        });
+    }
+
+    private static String parameters(int size) {
+        return String.join(",", Collections.nCopies(size, "?"));
+    }
+
+    private record Pending(Delivery item, CompletableFuture<?> ack) {}
+
+    // Kafka calls and acknowledgement waits must not hold the SQL locks. Keep
+    // the sequential mode for other service domains unless explicitly opted in.
+    private synchronized boolean dispatchBatch() {
+        int budget = Math.max(20, batchSize);
+        while (budget > 0 && !closed && !io.capyiot.contract.RuntimeGate.draining()) {
+            String lease = UUID.randomUUID().toString();
+            var ready = reserve(lease, Math.min(batchSize, budget));
+            if (ready.isEmpty()) return false;
+            if (!deliver(ready, lease)) return false;
+            budget -= ready.size();
+        }
+        return budget == 0;
+    }
+
+    private boolean deliver(List<Delivery> ready, String lease) {
+        var pending = new ArrayList<Pending>(ready.size());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        for (var item : ready) {
+            if (closed || Thread.currentThread().isInterrupted()
+                    || io.capyiot.contract.RuntimeGate.draining() || System.nanoTime() >= deadline) {
+                break; // Never send the remainder of an old lease. Unsent rows are reclaimable.
+            }
+            try (var scope = Telemetry.parent(item.traceParent())) {
+                pending.add(new Pending(item, kafka.send(item.topic(), item.key(), item.json())));
+            } catch (RuntimeException failedSend) {
+                pending.add(new Pending(item, CompletableFuture.failedFuture(failedSend)));
+            }
+        }
+        var sent = new ArrayList<Long>();
+        for (var result : pending) {
+            try {
+                result.ack().get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                sent.add(result.item().id());
+            } catch (InterruptedException stopping) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (Exception failure) {
+                retryLater(result.item(), lease, failure);
+            }
+        }
+        if (!sent.isEmpty()) {
+            var args = new ArrayList<Object>();
+            args.add(lease);
+            args.addAll(sent);
+            // Fence by both row and lease: a late ack cannot finish another owner's claim.
             jdbc.update("""
                     UPDATE outbox_event SET status='SENT',sent_at=CURRENT_TIMESTAMP(3),delivery_token=NULL,last_error=NULL
-                    WHERE id=? AND delivery_token=?
-                    """, delivery.id(), lease);
+                    WHERE delivery_token=? AND id IN (%s)
+                    """.formatted(parameters(sent.size())), args.toArray());
         }
-        return true;
+        return sent.size() == ready.size();
+    }
+
+    private void retryLater(Delivery delivery, String lease, Exception failure) {
+        int attempts = delivery.attempts() + 1;
+        String error = failure.getCause() == null ? failure.getClass().getSimpleName()
+                : failure.getCause().getClass().getSimpleName();
+        jdbc.update("""
+                UPDATE outbox_event SET status=?,retry_count=?,last_error=?,delivery_token=NULL,
+                    next_retry_at=TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(3))
+                WHERE id=? AND delivery_token=?
+                """, attempts >= maxAttempts ? "DEAD" : "RETRY", attempts, error,
+                Math.min(60, 1 << Math.min(attempts, 6)), delivery.id(), lease);
+        LOG.log(System.Logger.Level.WARNING, "Outbox delivery failed for event {0} (attempt {1}, {2})",
+                delivery.eventId(), attempts, error);
     }
 
     /** Best-effort latency hint; durable rows and scheduled retry remain authoritative. */

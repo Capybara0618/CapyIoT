@@ -1332,6 +1332,47 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void batchRelayPipelinesIndependentKeysAndFencesPartialFailures() throws Exception {
+    @SuppressWarnings("unchecked")
+    org.springframework.kafka.core.KafkaTemplate<String, String> sender =
+        org.mockito.Mockito.mock(org.springframework.kafka.core.KafkaTemplate.class);
+    var firstAck = new CompletableFuture<org.springframework.kafka.support.SendResult<String,String>>();
+    var keys = new java.util.ArrayList<String>();
+    org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers.eq("events"),
+        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(call -> {
+          String key = call.getArgument(1);
+          keys.add(key);
+          if (key.equals("A") && keys.size() == 1) return firstAck;
+          if (key.equals("B")) {
+            firstAck.complete(null);
+            throw new IllegalArgumentException("rejected");
+          }
+          if (key.equals("C")) return CompletableFuture.failedFuture(new java.io.IOException());
+          if (key.equals("D")) store.db.update(
+              "UPDATE outbox_event SET delivery_token='another-owner' WHERE message_key='D'");
+          return CompletableFuture.completedFuture(null);
+        });
+    try (var relay = new io.capyiot.outbox.OutboxRelay(
+        store.db, sender, json, store.tx.getTransactionManager(), false, 8, 8)) {
+      store.tx.executeWithoutResult(tx -> {
+        for (String key : List.of("A", "A", "B", "B", "C", "D"))
+          relay.enqueue("CAMPUS-A", "DEVICE", key, "changed", UUID.randomUUID().toString(),
+              "events", Map.of("key", key));
+      });
+      relay.dispatch();
+      assertEquals(List.of("A","B","C","D"), keys);
+      assertEquals(List.of("SENT","PENDING","RETRY","PENDING","RETRY","PENDING"),
+          store.db.queryForList("SELECT status FROM outbox_event ORDER BY id", String.class));
+      store.db.update("UPDATE outbox_event SET next_retry_at=TIMESTAMPADD(MINUTE,1,CURRENT_TIMESTAMP(3)) WHERE status='RETRY'");
+      relay.dispatch();
+      assertEquals(List.of("A","B","C","D","A"), keys);
+      assertEquals(2, store.db.queryForObject(
+          "SELECT COUNT(*) FROM outbox_event WHERE message_key='A' AND status='SENT'", Integer.class));
+    }
+  }
+
+  @Test
   void oneSignalDrainsMultipleOutboxBatchesInKeyOrderWithoutAnotherTick() throws Exception {
     @SuppressWarnings("unchecked")
     org.springframework.kafka.core.KafkaTemplate<String, String> sender =
@@ -1348,7 +1389,7 @@ class DeviceAssetIntegrationTest {
         });
     var events = new LocalEvents(store, json, "device");
     try (var relay = new io.capyiot.outbox.OutboxRelay(
-        store.db, sender, json, store.tx.getTransactionManager(), true, 8)) {
+        store.db, sender, json, store.tx.getTransactionManager(), true, 8, 16)) {
       store.tx.executeWithoutResult(tx -> {
         for (int i = 1; i <= 43; i++)
           events.append("DeviceRuntimeStateChanged", "burst", "CAMPUS-A", null, Map.of("stateVersion", i));

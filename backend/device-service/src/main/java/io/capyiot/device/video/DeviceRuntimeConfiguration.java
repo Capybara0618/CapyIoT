@@ -14,8 +14,9 @@ import org.springframework.beans.factory.annotation.Value;
 class DeviceRuntimeConfiguration {
     @Bean @ConditionalOnProperty(name="capyiot.domain-runtime.enabled",havingValue="true")
     OutboxRelay assetOutbox(AssetStore store,KafkaTemplate<String,String> kafka,ObjectMapper json,
-            @Value("${capyiot.outbox-commit-wakeup-enabled:true}") boolean wakeupEnabled){
-        var relay = new OutboxRelay(store.db,kafka,json,store.tx.getTransactionManager(),true,20);
+            @Value("${capyiot.outbox-commit-wakeup-enabled:true}") boolean wakeupEnabled,
+            @Value("${capyiot.outbox-batch-size:32}") int batchSize){
+        var relay = new OutboxRelay(store.db,kafka,json,store.tx.getTransactionManager(),true,20,batchSize);
         if (wakeupEnabled) store.outboxWakeup = relay::requestDispatch;
         return relay;
     }
