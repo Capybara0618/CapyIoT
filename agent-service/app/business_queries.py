@@ -23,13 +23,13 @@ CONTRACTS = {
         s.StatusHistory,
         s.Page[s.StateChange],
         "device",
-        "查询设备有意义的状态变化，区分发生时间和接收时间。",
+        "按平台收件区间查询状态变化。发生时刻取 occurredAt，设备重新上线不能证明异常记录已恢复。",
     ),
     "query_anomalies": (
         s.QueryAnomalies,
         s.Page[s.Anomaly],
         "fault",
-        "查询异常及其恢复状态，不把异常等同于已确认故障。",
+        "查询设备异常与恢复状态。核对某类异常何时恢复，使用对应记录的 recoveredAt，连接历史不能替代。",
     ),
     "get_incident_detail": (
         s.IncidentIdentity,

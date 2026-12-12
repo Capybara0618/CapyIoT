@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
@@ -23,6 +24,13 @@ DIMENSIONS = frozenset({
     "NETWORK", "POWER", "VIDEO", "COMMON_UPSTREAM", "ANOMALY", "INCIDENT",
     "DISPOSITION", "ROOT_CAUSE", "LINKED_DEVICES", "ORDER", "REPAIR", "ACCEPTANCE",
 })
+EVENT_SOURCES = {
+    "CONNECTIVITY_CHANGE": "get_device_status_history",
+    "ANOMALY": "query_anomalies",
+    "DISPOSITION": "get_incident_detail",
+    "REPAIR": "get_maintenance_history",
+    "ACCEPTANCE": "get_maintenance_history",
+}
 
 
 def _identifier(value):
@@ -32,11 +40,40 @@ def _identifier(value):
 def _scope(ref):
     args = ref.get("arguments") or {}
     scope = {key: args[key] for key in OBJECT_FIELDS if _identifier(args.get(key))}
+    window = {}
     for key in ("from", "to", "asOf"):
         value = args.get(key)
         if isinstance(value, str) and re.fullmatch(r"[0-9T:Z.+-]{10,40}", value):
-            scope[key] = value
+            window[key] = value
+    if window:
+        scope["queryWindow"] = window
     return scope
+
+
+def _selected_event(item, ref, claims):
+    """Only carry event times, never retrieval/receipt times or old state."""
+    kind, position, at = item.get("kind"), item.get("position"), item.get("at")
+    if (
+        EVENT_SOURCES.get(kind) != ref["toolName"]
+        or type(position) is not int or not 0 <= position < len(claims)
+        or ref["evidenceId"] not in claims[position].get("evidenceIds", [])
+        or not isinstance(at, str)
+        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z", at)
+    ):
+        return None
+    try:
+        datetime.fromisoformat(at)
+    except ValueError:
+        return None
+    if any(
+        obs.get("kind") == kind and obs.get("subjectId") == item["subjectId"]
+        and obs.get("at") == at
+        # Active anomalies are query snapshots. Only recovery carries an event time.
+        and (kind != "ANOMALY" or obs.get("value") == "RECOVERED")
+        for obs in ref.get("observations", [])
+    ):
+        return {"subjectId": item["subjectId"], "kind": kind, "at": at}
+    return None
 
 
 def turn_hint(turn):
@@ -56,6 +93,8 @@ def turn_hint(turn):
     queries = []
     displayed = []
     dimensions = []
+    events = []
+    claims = [*answer.get("facts", []), *answer.get("inferences", [])]
     for key in cited:
         ref = refs[key]
         name = ref.get("toolName")
@@ -76,6 +115,8 @@ def turn_hint(turn):
                 and (item["subjectId"], kind) in observed
             ):
                 dimensions.append((item["position"], kind))
+                if event := _selected_event(item, ref, claims):
+                    events.append(event)
         field = SUBJECT_FIELDS.get(name)
         if field and subjects:
             candidates = list(dict.fromkeys(subjects))
@@ -90,6 +131,8 @@ def turn_hint(turn):
     return {
         "displayOrder": [{field: subject} for field, subject in ordered],
         "dimensions": list(dict.fromkeys(kind for _, kind in sorted(dimensions))),
+        "eventTimes": events,
+        "multipleEventTimes": len({event["at"] for event in events}) > 1,
         "queries": queries,
     }
 

@@ -60,6 +60,46 @@ def test_omitted_predicate_can_reuse_only_the_checked_dimension_without_previous
     assert not any(value in str(history) for value in ("AUTH_FAILED", "OFFLINE", "UNREACHABLE", "untrusted"))
 
 
+def test_event_time_is_separate_from_query_window_and_only_displayed_events_are_eligible(settings):
+    previous = turn("pump")
+    ref = previous["evidenceReferences"][0]
+    ref["toolName"] = "get_device_status_history"
+    window = {"from": "2026-03-01T00:00:00Z", "to": "2026-03-02T00:00:00Z"}
+    ref["arguments"] = {"deviceId": "pump", **window}
+    early, late = "2026-03-01T12:40:00Z", "2026-03-01T14:20:00Z"
+    base = {"subjectId": "pump", "kind": "CONNECTIVITY_CHANGE"}
+    ref["observations"] = [{**base, "at": at, "value": "old-state"} for at in [early, late]]
+    item = {**base, "position": 0, "evidenceId": ref["evidenceId"]}
+    previous["selection"] = [{**item, "at": early}, {**item, "at": window["from"]}]
+
+    def hint():
+        return json.loads(history_messages([previous], settings)[1].parts[0].content)
+
+    assert hint()["queries"][0]["queryWindow"] == window
+    assert hint()["eventTimes"] == [{**base, "at": early}]
+    assert not hint()["multipleEventTimes"] and "old-state" not in str(hint())
+    previous["selection"].append({**item, "position": 1, "at": late})
+    assert not hint()["multipleEventTimes"]
+    previous["answer"]["facts"].append({"statement": "other", "evidenceIds": [ref["evidenceId"]]})
+    assert hint()["multipleEventTimes"]
+
+
+@pytest.mark.parametrize(("kind", "value", "retained"), [
+    ("ANOMALY", "ACTIVE", False), ("ANOMALY", "RECOVERED", True),
+    ("CONNECTIVITY_CHANGE", "RECOVERED", False), ("ACCESS", "AVAILABLE", False),
+])
+def test_only_anomaly_recovery_carries_an_event_clock_from_anomaly_queries(settings, kind, value, retained):
+    previous = turn("event")
+    ref = previous["evidenceReferences"][0]
+    ref["toolName"] = "query_anomalies"
+    item = {"subjectId": "event", "kind": kind, "at": "2026-03-01T12:40:00Z"}
+    ref["observations"] = [{**item, "value": value}]
+    previous["selection"] = [{**item, "position": 0, "evidenceId": ref["evidenceId"]}]
+    text = history_messages([previous], settings)[1].parts[0].content
+    assert json.loads(text)["eventTimes"] == ([item] if retained else [])
+    assert value not in text
+
+
 @pytest.mark.parametrize("status", ["RECHECK_UNAVAILABLE", "NO_EVIDENCE", "REDACTED_BY_CURRENT_AUTHORIZATION"])
 def test_blocked_turn_breaks_reference_chain_and_budget_never_splits_a_turn(settings, status):
     hidden = {**turn("hidden"), "contentStatus": status}

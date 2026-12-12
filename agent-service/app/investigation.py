@@ -67,6 +67,7 @@ GAPS = {
     "RECORDING": "没有录像写入、完整性或回放的直接证据。",
     "ROOT": "现场根因仍需结合业务确认记录核实。",
     "HISTORY": "当前观测不能还原事发时的状态。",
+    "CLARIFY_TIME": "请指定要核查的事件时刻，或说明对应的是哪一次变化。",
     "HANDLING": "设备恢复不能代替派修决定或维修验收。",
     "PARTIAL": "查询只覆盖部分记录，无法据此排除其他结果。",
     "AMBIGUOUS": "有多台设备符合条件，请指定要查的设备编号。",
@@ -547,6 +548,7 @@ class EvidenceBook:
                 "evidenceId": key.evidenceId,
                 "subjectId": key.subjectId,
                 "kind": key.kind,
+                "at": key.at,
                 "position": len(self.selection),
             })
         inferences.extend(self.shared_links(selected))
