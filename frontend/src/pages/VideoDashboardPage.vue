@@ -181,15 +181,46 @@ watch(
     if (priority.value && active.value) void filtered.refresh()
   },
 )
-async function refresh(initial = false) {
-  if (refreshing.value) return
+let disposed = false
+let overviewTimer: ReturnType<typeof setTimeout> | undefined
+function stopOverviewTimer() {
+  clearTimeout(overviewTimer)
+  overviewTimer = undefined
+}
+async function refreshOverview() {
+  if (
+    disposed ||
+    document.hidden ||
+    assignmentRole.value ||
+    !me.value?.permissionCodes.includes('device.read') ||
+    overview.loading.value
+  )
+    return
+  stopOverviewTimer()
+  await overview.refresh()
+  if (disposed || document.hidden) return
+  // Renew independently of the slower task queues. Only useScopedRead may expire the snapshot.
+  const deadline = Date.parse(overview.snapshot.value?.meta.validUntil ?? '')
+  const delay =
+    !overview.error.value && Number.isFinite(deadline)
+      ? Math.min(15000, Math.max(1000, deadline - Date.now() - 3000))
+      : 15000
+  overviewTimer = setTimeout(() => void refreshOverview(), delay)
+}
+async function refresh(initial = false, scheduled = false) {
+  if (disposed) return
+  if (refreshing.value) {
+    if (!scheduled) void refreshOverview()
+    return
+  }
   refreshing.value = true
+  clearTimeout(refreshTimer)
   refreshError.value = ''
   try {
     await loadMe()
-    if (assignmentRole.value) return
+    if (disposed || assignmentRole.value) return
     await Promise.allSettled([
-      ...(me.value?.permissionCodes.includes('device.read') ? [overview.refresh()] : []),
+      ...(!scheduled || overviewTimer === undefined ? [refreshOverview()] : []),
       ...visibleGroups.value.map((g) => g.read.refresh()),
       ...(priority.value && active.value ? [filtered.refresh()] : []),
     ])
@@ -210,18 +241,23 @@ function retryActive() {
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
 function schedule() {
   clearTimeout(refreshTimer)
-  if (!document.hidden) refreshTimer = setTimeout(() => void refresh(), 15000)
+  if (!disposed && !document.hidden)
+    refreshTimer = setTimeout(() => void refresh(false, true), 15000)
 }
 function visibility() {
-  if (document.hidden) clearTimeout(refreshTimer)
-  else void refresh()
+  if (document.hidden) {
+    clearTimeout(refreshTimer)
+    stopOverviewTimer()
+  } else void refresh()
 }
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   void refresh(true)
 })
 onBeforeUnmount(() => {
+  disposed = true
   clearTimeout(refreshTimer)
+  stopOverviewTimer()
   document.removeEventListener('visibilitychange', visibility)
 })
 </script>
@@ -361,7 +397,7 @@ onBeforeUnmount(() => {
           <ReadState
             :status="overview.status.value"
             :error="overview.error.value"
-            @retry="overview.refresh()"
+            @retry="refreshOverview"
           />
           <template v-if="overview.data.value"
             ><div class="wb-device-total">

@@ -205,6 +205,54 @@ test('overview and queue failures remain independent and a failed tab can be ret
   await expect(page.getByRole('tabpanel')).not.toContainText('派工列表暂不可用')
 })
 
+test('概览按剩余有效期提前续读，慢响应不能延长旧数据的硬过期时间', async ({ page }) => {
+  await page.clock.install()
+  const state = await fixture(page)
+  const clock = await page.evaluate(() => Date.now())
+  await page.clock.pauseAt(new Date(clock + 1000))
+  const overview = page.locator('.wb-device-total strong')
+  const queueReads = () => state.requests.filter((path) => path.includes('/issues?')).length
+  let requests = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/devices/summary*', async (route) => {
+    const index = ++requests
+    if (index === 2) await pending
+    const validUntil = new Date(clock + (index === 1 ? 11000 : 26000)).toISOString()
+    await route.fulfill({
+      headers: { 'X-CapyIoT-Valid-Until': validUntil },
+      json: {
+        code: 'OK',
+        data: {
+          total: 29 + index,
+          online: 25 + index,
+          offline: 3,
+          unknown: 1,
+          stale: 0,
+          abnormal: 0,
+        },
+      },
+    })
+  })
+  await page.getByRole('button', { name: '刷新概览' }).click()
+  await expect(overview).toHaveText('30')
+  await expect(page.getByRole('button', { name: '刷新概览' })).toBeEnabled()
+  const initialQueueReads = queueReads()
+  await page.clock.fastForward(8000)
+  await expect.poll(() => requests).toBe(2)
+  await expect(overview).toHaveText('30')
+  await expect(page.locator('.wb-overview .read-skeleton')).toHaveCount(0)
+  await page.clock.fastForward(2500)
+  await expect(overview).toHaveCount(0)
+  await expect(page.locator('.wb-task-list > li')).toHaveCount(4)
+  expect(queueReads()).toBe(initialQueueReads)
+  release()
+  await expect(overview).toHaveText('31')
+  expect(requests).toBe(2)
+})
+
 test('empty queues collapse into one neutral state and observer roles have no dispatch or creation actions', async ({
   page,
 }) => {
