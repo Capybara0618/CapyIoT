@@ -40,14 +40,15 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
     .getByLabel('运维问题', { exact: true })
     .fill('A 区为什么多台摄像头离线？请查询证据并区分事实和推断。')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
-  await expect(
-    page.getByText('已查询当前可见摄像机的连接状态与状态历史', { exact: true }),
-  ).toBeVisible({ timeout: 45000 })
+  const answer = page.locator('.agent-answer')
+  await expect(answer).toContainText(/查询时设备 .+ 的连接状态为/, { timeout: 45000 })
+  await expect(answer.locator('.agent-citation').first()).toBeVisible()
   expect((await api(page, '/workorders')).data.total).toBe(before)
+  if (process.env.CAPYIOT_SCREENSHOT_DIR)
+    await page.screenshot({ path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, 'answer.png') })
   await page.reload()
-  await expect(
-    page.getByText('已查询当前可见摄像机的连接状态与状态历史', { exact: true }),
-  ).toBeVisible()
+  await expect(answer).toContainText(/查询时设备 .+ 的连接状态为/)
+  await expect(answer.locator('.agent-citation').first()).toBeVisible()
   await page
     .getByLabel('运维问题', { exact: true })
     .fill('draft-fixture MANUAL 请为这些视频设备准备一份独立维修工单草稿，等我在页面确认。')

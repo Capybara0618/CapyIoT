@@ -200,7 +200,7 @@ class Park:
         if tool == "query_devices":
             return page(self.devices.values(), f)
         if tool == "get_device_status_history" and identity in self.devices:
-            return page(self.history.get(identity, []), f, "occurredAt")
+            return page(self.history.get(identity, []), f, "receivedAt")
         if tool == "get_device_detail" and identity in self.devices:
             return self.devices[identity]
         if tool == "query_incidents":
