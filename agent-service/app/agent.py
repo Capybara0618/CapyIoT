@@ -234,6 +234,8 @@ class OpsAgent:
             if any(item.evidenceId not in ctx.deps.evidence_ids for item in output.findings):
                 raise ModelRetry("请使用本轮已完成的查询引用，无法核实时请说明证据缺口。")
             reason = ctx.deps.book.reject_reason(output)
+            if not reason and ctx.deps.inquiry is not None:
+                reason = ctx.deps.inquiry.scope.reject_reason(output)
             if reason:
                 logging.getLogger("capyiot.agent").info(
                     "answer_rejected run=%s reason=UNSUPPORTED_SELECTION", ctx.deps.run_id
@@ -269,6 +271,8 @@ class OpsAgent:
         deps.draft_plan = None
         deps.time_zone = conversation_zone(content) or getattr(history, "time_zone", None)
         deps.inquiry = make_inquiry()
+        if deps.inquiry is not None:
+            deps.inquiry.scope.begin(content, history)
         usage = RunUsage()
         try:
             async with asyncio.timeout(self.settings.run_timeout_seconds):
@@ -284,6 +288,8 @@ class OpsAgent:
                             output_tokens_limit=self.settings.run_output_token_budget,
                         ),
                     )
+                    if deps.inquiry is not None:
+                        deps.inquiry.scope.access_blocked = "ACCESS" in deps.book.conditions
                     plan = deps.inquiry.finish(result) if deps.inquiry else result
                     return deps.book.render(plan)
         except (TimeoutError, ModelRequestTimeout, ModelTimeoutError):

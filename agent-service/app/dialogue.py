@@ -65,6 +65,7 @@ class DialogueHistory(list):
     """Native SDK messages with a validated time-zone preference for the run clock."""
 
     time_zone: str | None = None
+    event_options: tuple = ()
 
 
 def _identifier(value):
@@ -222,6 +223,8 @@ def history_messages(turns, settings):
             break
         if not history.time_zone:
             history.time_zone = conversation_zone(turn.get("question", ""))
+        if not pairs:
+            history.event_options = tuple(hint["eventTimes"])
         pairs.append((
             ModelRequest(parts=[UserPromptPart(label)]),
             ModelResponse(parts=[TextPart(text)]),

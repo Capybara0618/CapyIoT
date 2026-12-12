@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass, field
 
+from app.inquiry_scope import InquiryScope
 from app.investigation import Investigation
 
 _TARGETS = {
@@ -70,6 +71,7 @@ class Inquiry:
     """Keep per-subject coverage separate from the evidence book and the user's words."""
 
     completed: set[str] = field(default_factory=set)
+    scope: InquiryScope = field(default_factory=InquiryScope)
     routes: dict = field(default_factory=dict)
     subjects: dict = field(default_factory=dict)
     topology_times: dict = field(default_factory=dict)
@@ -83,6 +85,7 @@ class Inquiry:
     duplicate: bool = False
 
     def observe(self, key, tool, args, data, reference):
+        self.scope.observe(tool, args, data)
         self.last_tool = tool
         self.last_page = (len(data["items"]), data["total"]) if "items" in data else None
         self.duplicate = False
@@ -140,6 +143,8 @@ class Inquiry:
                     "networkAt": sorted(self.topology_times.get(key, ())),
                     "partial": key in self.incomplete,
                     **({"links": self.links[key]} if key in self.links else {}),
+                    **({"matchesReference": self.scope.matches(key[1])}
+                       if key[0] == "workOrderId" and self.scope.literals else {}),
                 }
                 for key in list(keys)[:12]
             ],
@@ -152,11 +157,25 @@ class Inquiry:
             return "本轮已完成相同读取，请使用该次返回的原引用，只补缺失的范围或字段。"
         if self.last_tool == "failed":
             return "本次未取得新证据，只保留独立可核实的结论。不要把失败当作无记录或继续猜测对象。"
+        if self.scope.ambiguous_time:
+            return (
+                "上一轮有多个不同的事件时刻，本次尚未指明哪一次。"
+                "只重查对应事件，列出候选变化并用 CLARIFY_TIME 请用户确认，不查任一猜测时刻的拓扑。"
+            )
+        if (
+            self.scope.order_links and self.scope.literals
+            and not any(self.scope.matches(key) for key in self.scope.order_links)
+        ):
+            return (
+                "现有工单均未匹配用户编号，不可直接引用。确认编号对应的设备或故障，"
+                "用相应过滤条件查工单，按需再查维修详情。"
+            )
         if not self.last_tool:
             return (
                 "按本轮每个子问题要核实的业务事实分别确定编号角色，不根据前缀、形状猜测。"
                 "未标类型的编号，问根因、关联设备清单或派修决定，按 incidentId 直查 get_incident_detail；"
-                "问工单验收按 workOrderId 查 get_maintenance_history；问访问、视频或上联按 deviceId 查相应工具。"
+                "已知数字工单号直接查 get_maintenance_history。若给出的是资产或故障线索，"
+                "按其 deviceId 或 incidentId 查对应工单，不可任取全量工单。问访问、视频或上联按 deviceId 查相应工具。"
                 "仅用户明确筛选优先级才填 priority。"
                 "本轮另给位置、方位或名称，即使有指代词也须按新线索 query_devices，不能沿用旧 ID。"
                 "工具返回的 investigationProgress 仅提示已查对象和可选字段，仍须引用原观察。"
@@ -168,14 +187,14 @@ class Inquiry:
                 return "名称无匹配。先核对所问业务对象，根因和当前关联设备需要按故障编号查详情。"
             return "本次筛选无记录。保留范围限定，不能用空结果代替另一种业务证据。"
         notes = {
-            "get_device_detail": "该设备已定位。按目标逐台核对所问字段，齐全才收尾。异常恢复另查异常，采集缺口不能推断离线。",
+            "get_device_detail": "已定位。只答所问字段，齐全就收尾。监测中断建议查采集，不能推断离线。用户未问的录像、网页播放或工单不列为缺口或建议。",
             "get_device_status_history": "按所问时刻选择事件发生时间，勿把窗口起点或收件时间作事发时刻。异常恢复另看异常记录。",
             "query_anomalies": "恢复仅对该异常成立。若同时问当前视频，按相应设备核对详情的 STREAM。",
             "get_topology_context": "同一时刻已覆盖目标就不重复查。逐台选 NETWORK，勿只选整组共同上联。优先用户指定时刻。查当前共同上联时按首台的 networkAt 作为其余设备的 asOf。",
             "query_work_orders": "已有工单编号和进度。仅问进度可以收尾；若问维修或验收，以对应工单 ID 查维修历史。",
             "get_maintenance_history": "按工单与 acceptedAt 核对验收。未验收不等于退回或通过。问来源故障先看 ORDER_INCIDENT，再按 incidentId 查详情，不按同设备推测。",
             "query_incidents": "已定位的故障可按编号查详情。只有问及处置、关联设备或缺失根因记录才补查。",
-            "get_incident_detail": "用当前关联设备和处置记录区分候选根因、业务确认和是否免派修。若问关联维修进度，按故障查工单。",
+            "get_incident_detail": "仅问关联对象、故障状态、根因或免派决定，直接使用对应字段即可。仅明确问其他维度才查关联设备实时状态、拓扑或维修进度。",
         }
         if self.last_tool == "query_devices":
             if self.last_page and self.last_page[1] > 1:
@@ -203,7 +222,10 @@ class Inquiry:
         ):
             actions.remove("CONFIRM_DEVICE")
         applicable = applicable_actions(findings, plan.gaps)
-        actions = [action for action in actions if action in applicable]
+        actions = [
+            action for action in actions if action in applicable
+            and (not self.scope.access_blocked or action == "REVIEW_DRAFT")
+        ]
         review = ["REVIEW_DRAFT"] if "REVIEW_DRAFT" in actions else []
         others = [action for action in actions if action != "REVIEW_DRAFT"]
         return Investigation(findings=findings, gaps=plan.gaps, actions=review + others[:2])
