@@ -11,9 +11,11 @@ export interface EvidenceReference {
   evidenceId: string
   summary: string
   retrievedAt: string
+  observedAt?: string | null
   freshnessStatus: string
   toolName: string
   completeness?: string
+  truncated?: boolean | null
   sourceObjects: EvidenceObject[]
 }
 export interface AgentClaim {

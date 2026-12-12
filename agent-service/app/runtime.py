@@ -20,32 +20,35 @@ class QueryRuntime:
         self.business, self.auth, self.agent = business, auth, agent
         self.tasks = {}
 
+    async def checked_evidence(self, principal, run_id, correlation):
+        evidence = await run_in_threadpool(self.repository.evidence, principal.user_id, run_id)
+        try:
+            async with asyncio.timeout(min(self.settings.run_timeout_seconds, 20)):
+                status = await self.tools.visibility_status(
+                    evidence, principal, self.business, correlation
+                )
+        except TimeoutError:
+            status = "RECHECK_UNAVAILABLE"
+        if status != "VISIBLE":
+            return status, []
+        return status, [
+            {
+                key: value
+                for key, value in row.items()
+                if key not in {"arguments", "authorizationVersion", "resultHash"}
+            }
+            for row in evidence
+        ]
+
     async def visible_run(self, principal, run_id, correlation):
         view = await run_in_threadpool(self.repository.run_view, principal.user_id, run_id)
+        view["contentStatus"], view["evidenceReferences"] = "VISIBLE", []
         if view["answer"] is not None:
-            evidence = await run_in_threadpool(self.repository.evidence, principal.user_id, run_id)
-            try:
-                async with asyncio.timeout(min(self.settings.run_timeout_seconds, 20)):
-                    visible = await self.tools.revalidate(
-                        evidence, principal, self.business, correlation
-                    )
-            except TimeoutError:
-                visible = False
-            if visible:
-                view["evidenceReferences"] = [
-                    {
-                        key: value
-                        for key, value in row.items()
-                        if key not in {"arguments", "authorizationVersion", "resultHash"}
-                    }
-                    for row in evidence
-                ]
-                view["contentStatus"] = "VISIBLE"
-            else:
-                view["answer"], view["contentStatus"] = None, "REDACTED_BY_CURRENT_AUTHORIZATION"
-                view["evidenceReferences"] = []
-        else:
-            view["contentStatus"], view["evidenceReferences"] = "VISIBLE", []
+            view["contentStatus"], view["evidenceReferences"] = await self.checked_evidence(
+                principal, run_id, correlation
+            )
+            if view["contentStatus"] != "VISIBLE":
+                view["answer"] = None
         return view
 
     async def history(
@@ -148,8 +151,14 @@ class QueryRuntime:
                         current, self.business, run_id, request.state.correlation_id, emit=emit
                     )
                     answer = await self.agent.run(content, deps, history=history)
-                    # Recheck the session before returning content; every tool has its own service authorization too.
-                    await self.auth.authenticate(principal.token, request.state.correlation_id)
+                    # Check access before committing the terminal state. A recheck that
+                    # exhausts the run budget must not leave a completed run and a failed SSE.
+                    current = await self.auth.authenticate(
+                        principal.token, request.state.correlation_id
+                    )
+                    visibility, _ = await self.checked_evidence(
+                        current, run_id, request.state.correlation_id
+                    )
                     serialized = answer.model_dump(mode="json")
                     status = "PARTIAL_SUCCEEDED" if deps.incomplete else "SUCCEEDED"
                     message = await run_in_threadpool(
@@ -161,11 +170,18 @@ class QueryRuntime:
                     if terminal["status"] == "CANCELLED":
                         await emit("run.cancelled", {})
                         return
-                    # Only validated structured output is streamed; hidden reasoning/raw tool payloads never leave.
+                    # Apply the same disclosure check to SSE as to history and replay.
+                    # Keep the structured event shape even when no text can be shared.
+                    released = serialized if visibility == "VISIBLE" else {
+                        "facts": [],
+                        "inferences": [],
+                        "recommendations": [],
+                        "unknowns": ["本次回答暂无可复核的来源，请刷新对话核对。"],
+                    }
                     await emit(
-                        "answer.delta", {"contentDelta": json.dumps(serialized, ensure_ascii=False)}
+                        "answer.delta", {"contentDelta": json.dumps(released, ensure_ascii=False)}
                     )
-                    if terminal["draftId"]:
+                    if terminal["draftId"] and visibility == "VISIBLE":
                         draft = await run_in_threadpool(
                             self.repository.draft, current.user_id, terminal["draftId"]
                         )

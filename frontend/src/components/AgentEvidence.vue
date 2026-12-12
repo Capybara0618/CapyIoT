@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { nextTick, watch } from 'vue'
-import type { AgentRun } from '../agentChat'
+import { toolLabels, type AgentRun } from '../agentChat'
 import { evidenceLinks } from '../agentPresentation'
 import { formatTime } from '../domain'
-import { label } from '../video'
 import { ExternalLink } from 'lucide-vue-next'
 const props = defineProps<{ run: AgentRun; selectedId?: string }>()
 watch(
@@ -30,14 +29,24 @@ watch(
       :class="{ selected: selectedId === evidence.evidenceId }"
     >
       <header>
-        <span class="agent-evidence-number">{{ index + 1 }}</span><span>{{
-          label(evidence.freshnessStatus)
-        }}</span>
+        <span class="agent-evidence-number">{{ index + 1 }}</span>
+        <strong>{{ toolLabels[evidence.toolName] ?? '业务查询' }}</strong>
+        <span v-if="evidence.freshnessStatus === 'FRESH'">查询时未过期</span>
+        <span v-else-if="evidence.freshnessStatus === 'INSUFFICIENT'">查询时数据缺失或已过期</span>
       </header>
       <p>{{ evidence.summary }}</p>
-      <time>{{ formatTime(evidence.retrievedAt) }}</time>
-      <p v-if="evidence.completeness === 'INCOMPLETE'" class="agent-evidence-incomplete">
-        此来源仅包含部分记录。
+      <time v-if="evidence.observedAt" :datetime="evidence.observedAt">
+        摄像机采样于 {{ formatTime(evidence.observedAt) }}
+      </time>
+      <time :datetime="evidence.retrievedAt">查询于 {{ formatTime(evidence.retrievedAt) }}</time>
+      <p v-if="evidence.truncated" class="agent-evidence-incomplete">
+        返回内容已截取，请缩小查询范围后核实。
+      </p>
+      <p v-else-if="evidence.completeness === 'INCOMPLETE'" class="agent-evidence-incomplete">
+        此来源仅包含部分记录或字段，需结合其他信息核实。
+      </p>
+      <p v-else-if="evidence.completeness !== 'COMPLETE'" class="agent-evidence-incomplete">
+        此次查询的完整性未知。
       </p>
       <div class="agent-evidence-links">
         <RouterLink
@@ -63,3 +72,12 @@ watch(
   </div>
   <p v-else class="agent-side-empty">当前证据正在重新核查或已不再可见。</p>
 </template>
+
+<style scoped>
+.agent-evidence-list header {
+  flex-wrap: wrap;
+}
+.agent-evidence-list strong {
+  color: var(--text);
+}
+</style>

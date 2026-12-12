@@ -90,6 +90,7 @@ class DraftView(BaseModel):
     actionType: str
     payload: dict
     devices: list[dict]
+    evidenceStatus: Literal["VERIFIED", "UNAVAILABLE"]
     relatedEvidenceReferences: list[dict]
     summary: str
     expiresAt: UtcTime

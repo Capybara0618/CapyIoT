@@ -337,12 +337,14 @@ async def test_changed_business_state_invalidates_before_confirmation(database, 
     assert repo.run_view(owner, run)["executionStatus"] == "NOT_EXECUTED"
 
 
+@pytest.mark.parametrize("missing_reference", [False, True])
 async def test_changed_evidence_cannot_hide_a_confirmed_receipt_or_bypass_current_access(
-    database, settings
+    database, settings, monkeypatch, missing_reference
 ):
     from app.business_client import Principal
     from app.draft_schemas import DraftDecision
     from app.drafts import DraftService
+    from app.schemas import DraftView
 
     repo, owner, run = running(database)
     draft = repo.propose(
@@ -350,7 +352,7 @@ async def test_changed_evidence_cannot_hide_a_confirmed_receipt_or_bypass_curren
         run,
         run + "receipt",
         PrepareWorkOrder.model_validate(payload()).command(),
-        ["evidence-one"],
+        ["evidence-one", "missing-reference"] if missing_reference else ["evidence-one"],
         "park-1",
         1800,
     )
@@ -363,9 +365,12 @@ async def test_changed_evidence_cannot_hide_a_confirmed_receipt_or_bypass_curren
                 raise ServiceError("FORBIDDEN", 403, "无当前设备访问权")
             return {"deviceId": "ipc-1", "name": "入口摄像机"}
 
+    # Reject an inaccessible source and a partial set whose remaining source is accessible.
+    monkeypatch.setattr(repo, "evidence", lambda *_: [{"evidenceId": "evidence-one"}])
+
     class Tools:
         async def revalidate(self, *_):
-            return False
+            return missing_reference
 
     principal = Principal(
         owner,
@@ -382,6 +387,7 @@ async def test_changed_evidence_cannot_hide_a_confirmed_receipt_or_bypass_curren
     confirmed = decide(repo, owner, draft)
     visible = await service.visible(principal, draft["draftId"], "trace")
     assert visible["evidenceStatus"] == "UNAVAILABLE"
+    assert DraftView.model_validate(visible).model_dump()["evidenceStatus"] == "UNAVAILABLE"
     assert visible["relatedEvidenceReferences"] == []
     assert visible["execution"]["executionId"] == confirmed["execution"]["executionId"]
     repeated = await service.decision(

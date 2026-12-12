@@ -333,6 +333,26 @@ async def test_empty_is_limited_to_current_scope_with_evidence(settings, name):
         )
         assert result["status"] == "EMPTY" and result["authorization"] == "CURRENT_USER_SCOPE"
         assert result["evidenceReferences"]
+        assert result["evidenceReferences"][0]["completeness"] == "COMPLETE"
+
+
+@pytest.mark.parametrize("page_number", [1, 3])
+async def test_single_page_does_not_claim_all_matches(settings, page_number):
+    data = {"items": [ORDER] if page_number == 1 else [], "total": 2, "page": page_number, "size": 1}
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"code": "OK", "data": data}))
+    ) as http:
+        business = BusinessApiClient(http, settings, ServiceIdentity(settings.service_key_file))
+        result = await ToolRunner(settings, ToolRepository()).execute(
+            "query_work_orders",
+            {"page": page_number, "size": 1},
+            AgentDeps(principal(), business, "run", "trace"),
+        )
+    reference = result["evidenceReferences"][0]
+    assert result["completeness"] == reference["completeness"] == "INCOMPLETE"
+    assert not reference["truncated"]
+    if page_number == 3:
+        assert result["status"] == "EMPTY" and "其他页" in reference["summary"]
 
 
 def test_inputs_forbid_identity_injection_and_bound_times_and_topology():
@@ -382,6 +402,42 @@ async def test_topology_truncation_and_stale_data_are_explicit(settings):
         )
         assert result["truncated"] and result["completeness"] == "INCOMPLETE"
         assert len(result["data"]["nodes"]) <= 100 and result["freshnessStatus"] == "INSUFFICIENT"
+        reference = result["evidenceReferences"][0]
+        assert reference["truncated"] and reference["completeness"] == "INCOMPLETE"
+
+
+@pytest.mark.parametrize("age_seconds", [10, 120])
+async def test_camera_sample_time_is_distinct_from_query_time_and_expires(settings, age_seconds):
+    sampled = datetime.now(UTC) - timedelta(seconds=age_seconds)
+    device = {
+        **DEVICE,
+        "managedSource": "HIKVISION",
+        "dataFreshness": "FRESH",
+        "completeness": "COMPLETE",
+        "cameraObservation": {
+            "checkedAt": sampled.isoformat(),
+            "monitoringStatus": "RUNNING",
+            "deviceAccess": "AVAILABLE",
+            "streamStatus": "AVAILABLE",
+        },
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"code": "OK", "data": device}))
+    ) as http:
+        business = BusinessApiClient(http, settings, ServiceIdentity(settings.service_key_file))
+        result = await ToolRunner(settings, ToolRepository()).execute(
+            "get_device_detail",
+            {"deviceId": DEVICE["deviceId"]},
+            AgentDeps(principal(), business, "run", "trace"),
+        )
+    reference = result["evidenceReferences"][0]
+    assert datetime.fromisoformat(reference["retrievedAt"]) > sampled
+    if age_seconds == 10:
+        assert datetime.fromisoformat(reference["observedAt"]) == sampled
+        assert reference["freshnessStatus"] == "FRESH"
+    else:
+        assert reference["observedAt"] is None and reference["freshnessStatus"] == "INSUFFICIENT"
+        assert result["data"]["cameraObservation"]["streamStatus"] == "UNKNOWN"
 
 
 async def test_history_evidence_rechecks_current_scope_and_authorization_version(settings):

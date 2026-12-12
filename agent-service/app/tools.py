@@ -72,6 +72,26 @@ CONTRACTS = {
 }
 
 
+def query_summary(name, data, empty, sampled):
+    if empty:
+        if data["total"]:
+            return "本页没有记录，其他页仍有匹配结果。"
+        return "本次查询未匹配到记录，仅覆盖当时可见的范围。"
+    if sampled:
+        return "摄像机观测仅反映采样时刻的状态，无法证明录像完整。"
+    return {
+        "query_devices": "设备列表反映查询时的状态，设备可能已恢复或出现新的异常。",
+        "get_device_detail": "设备详情反映查询时的状态，需结合最近一次观测判断。",
+        "get_device_status_history": "设备状态变化按历史记录核查，查询时间与状态变化时间可能不同。",
+        "query_anomalies": "异常记录仅覆盖本次筛选范围，恢复时间请以异常详情为准。",
+        "get_incident_detail": "故障详情反映查询时的处理进度和当时可见的证据。",
+        "query_incidents": "故障列表仅覆盖本次筛选范围，处理进度可能已变化。",
+        "get_topology_context": "拓扑按查询条件取值，节点状态取自查询时刻。",
+        "query_work_orders": "工单列表反映查询时的处理进度，后续可能有新的维修记录。",
+        "get_maintenance_history": "维修和验收记录仅覆盖本次查询范围。",
+    }[name]
+
+
 def visibility_hash(data):
     """Track the objects/counts actually disclosed, without requiring unchanged live heartbeat times."""
 
@@ -250,6 +270,8 @@ class BusinessQueries:
         completeness = projected.get("completeness", "COMPLETE")
         if cut or completeness not in {"COMPLETE", "INCOMPLETE"}:
             completeness = "INCOMPLETE" if cut else "UNKNOWN"
+        if "items" in projected and projected["total"] > len(projected["items"]):
+            completeness = "INCOMPLETE"
         nodes = projected.get("items", projected.get("nodes", [projected]))
         if any(row.get("healthAvailability") not in {None, "AVAILABLE"} for row in nodes):
             completeness = "INCOMPLETE"
@@ -258,6 +280,12 @@ class BusinessQueries:
             freshness = "INSUFFICIENT"
         elif nodes and all(row.get("dataFreshness") == "FRESH" for row in nodes):
             freshness = "FRESH"
+        if (
+            name == "get_device_detail"
+            and projected.get("managedSource") == "HIKVISION"
+            and (projected.get("cameraObservation") or {}).get("monitoringStatus") != "RUNNING"
+        ):
+            freshness = "INSUFFICIENT"
         effective = arguments.model_dump(mode="json", by_alias=True, exclude_none=True)
         if isinstance(arguments, s.TimeRange):
             effective.update({key: value for key, value in values.items() if key in {"from", "to"}})
@@ -299,14 +327,27 @@ class ToolRunner(BusinessQueries):
                 )
             empty = "items" in data and not data["items"] and not cut
             evidence_id = str(uuid.uuid4())
+            # Keep the original sampling time separate from the query time. A later
+            # check of the caller's access must never refresh these historical values.
+            observation = data.get("cameraObservation") or {}
+            observed_at = (
+                observation.get("checkedAt")
+                if name == "get_device_detail"
+                and data.get("managedSource") == "HIKVISION"
+                and observation.get("monitoringStatus") == "RUNNING"
+                else None
+            )
             reference = s.EvidenceView(
                 evidenceId=evidence_id,
                 sourceContext=CONTRACTS[name][2],
                 sourceId=call_id,
                 retrievedAt=datetime.now(UTC).isoformat(),
+                observedAt=observed_at,
+                completeness=completeness,
+                truncated=cut,
                 sourceVersion=data.get("version"),
                 freshnessStatus=freshness,
-                summary=f"{name}：仅当前授权范围；完整性 {completeness}；节点状态为当前查询结果",
+                summary=query_summary(name, data, empty, observed_at),
                 sourceObjects=source_objects(data, effective),
             )
             result = s.ToolResult[dict](
@@ -416,26 +457,36 @@ class ToolRunner(BusinessQueries):
         return tuple(create(name, contract) for name, contract in CONTRACTS.items())
 
     async def revalidate(self, evidence, principal, business, correlation):
-        if not evidence or len(evidence) > self.settings.max_tool_calls:
-            return False
+        return await self.visibility_status(evidence, principal, business, correlation) == "VISIBLE"
+
+    async def visibility_status(self, evidence, principal, business, correlation):
+        """Only VISIBLE permits disclosure. All other outcomes suppress the entire answer."""
+        denied = "REDACTED_BY_CURRENT_AUTHORIZATION"
+        if not evidence:
+            return "NO_EVIDENCE"
+        if len(evidence) > self.settings.max_tool_calls:
+            return denied
 
         async def check(item):
             if (
                 item["authorizationVersion"] != principal.authorization_version
                 or item["toolName"] not in CONTRACTS
             ):
-                return False
+                return denied
             try:
                 async with asyncio.timeout(self.settings.tool_timeout_seconds):
                     data, *_ = await self.fetch(
                         item["toolName"], item["arguments"], principal, business, correlation
                     )
-                return visibility_hash(data) == item["resultHash"]
-            except (ServiceError, ValidationError, ValueError, TimeoutError):
-                return False
+                return "VISIBLE" if visibility_hash(data) == item["resultHash"] else denied
+            except ServiceError as error:
+                return "RECHECK_UNAVAILABLE" if error.status >= 500 or error.status == 429 else denied
+            except (ValidationError, ValueError, TimeoutError):
+                return "RECHECK_UNAVAILABLE"
 
         # Bound current permission rechecks, including old queries that covered multiple resources.
         for item in evidence:
-            if not await check(item):
-                return False
-        return True
+            status = await check(item)
+            if status != "VISIBLE":
+                return status
+        return "VISIBLE"

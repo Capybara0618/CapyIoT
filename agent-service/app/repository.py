@@ -430,8 +430,16 @@ class Repository:
                         source_mode="CORE_API",
                         relation="FACT",
                         evidence_summary=reference.summary,
+                        retrieved_at=datetime.fromisoformat(reference.retrievedAt)
+                        .astimezone(UTC)
+                        .replace(tzinfo=None),
                         freshness_status=reference.freshnessStatus,
-                        query_json=provenance,
+                        query_json={
+                            **(provenance or {}),
+                            "completeness": reference.completeness,
+                            "truncated": reference.truncated,
+                            "observedAt": reference.observedAt,
+                        },
                         result_hash=result_hash,
                     )
                 )
@@ -452,6 +460,9 @@ class Repository:
                     if row.query_json
                     else [],
                     "retrievedAt": row.retrieved_at.replace(tzinfo=UTC).isoformat(),
+                    "observedAt": (row.query_json or {}).get("observedAt"),
+                    "completeness": (row.query_json or {}).get("completeness", "UNKNOWN"),
+                    "truncated": (row.query_json or {}).get("truncated"),
                     "sourceContext": row.source_context,
                     "sourceId": row.source_id,
                     "sourceVersion": row.source_version,

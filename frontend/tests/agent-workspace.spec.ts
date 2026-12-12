@@ -42,6 +42,7 @@ async function fixture(
     evidenceId: 'e1',
     summary: '入口交换机存在通信异常',
     retrievedAt: stamp,
+    observedAt: null as string | null,
     freshnessStatus: 'FRESH',
     completeness: 'INCOMPLETE',
     toolName: 'get_device_detail',
@@ -267,6 +268,8 @@ test('引用打开证据侧栏并收起历史，Escape 关闭并恢复焦点', a
   await expect(page.getByRole('complementary', { name: '运维对话历史' })).toHaveCount(0)
   const pane = page.getByRole('complementary', { name: '查询结果详情' })
   await expect(pane).toContainText('此来源仅包含部分记录')
+  await expect(pane).toContainText('查询于')
+  await expect(pane).not.toContainText('摄像机采样于')
   await expect(pane.getByRole('link', { name: '查看设备', exact: true })).toHaveAttribute(
     'href',
     '/devices?id=sw1',
@@ -276,6 +279,32 @@ test('引用打开证据侧栏并收起历史，Escape 关闭并恢复焦点', a
   await expect(citation).toBeFocused()
   await page.getByRole('button', { name: '查看历史对话', exact: true }).click()
   await expect(page.getByRole('navigation', { name: '会话列表' })).toBeVisible()
+})
+
+test('摄像机采样和查询分开标时，历史证据缺少完整性时不默认完整', async ({ page }) => {
+  const { state } = await fixture(page)
+  const source = state.runs[0]!.evidenceReferences[0]!
+  source.observedAt = '2026-12-05T10:11:12Z'
+  source.retrievedAt = '2026-12-05T10:11:19Z'
+  source.summary = '入口摄像机收到视频数据，录像仍需核实。'
+  source.completeness = 'UNKNOWN'
+  await page.goto('/assistant/c1')
+  await page.getByRole('button', { name: '查看证据 1', exact: true }).first().click()
+  const pane = page.getByRole('complementary', { name: '查询结果详情' })
+  await expect(pane.locator('time').first()).toHaveAttribute('datetime', source.observedAt)
+  await expect(pane.locator('time').last()).toHaveAttribute('datetime', source.retrievedAt)
+  await expect(pane).toContainText('此次查询的完整性未知')
+})
+
+test('没有来源与暂时无法复核给出不同提示，均不展示原文和引用', async ({ page }) => {
+  const { state } = await fixture(page, { count: 2 })
+  state.runs[0]!.contentStatus = 'NO_EVIDENCE'
+  state.runs[1]!.contentStatus = 'RECHECK_UNAVAILABLE'
+  await page.goto('/assistant/c1')
+  await expect(page.getByText(/本次没有取得可复核的证据/)).toBeVisible()
+  await expect(page.getByText(/暂时无法复核来源/)).toBeVisible()
+  await expect(page.getByText(/入口设备存在异常/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /查看证据/ })).toHaveCount(0)
 })
 
 test('草稿按需审阅，保留版本绑定与焦点重查期间的原确认请求', async ({ page }) => {

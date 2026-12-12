@@ -45,7 +45,16 @@ async function copy() {
 }
 </script>
 <template>
-  <div v-if="run.contentStatus !== 'VISIBLE'" class="video-notice" role="status">
+  <div v-if="run.contentStatus === 'NO_EVIDENCE'" class="video-notice" role="status">
+    本次没有取得可复核的证据，暂时无法给出结论。请核对查询对象和时间范围后重试。
+  </div>
+  <div v-else-if="run.contentStatus === 'RECHECK_UNAVAILABLE'" class="video-notice" role="status">
+    暂时无法复核来源，回答和引用已隐藏。请稍后刷新对话。
+  </div>
+  <div v-else-if="run.contentStatus === 'RECHECKING'" class="video-notice" role="status">
+    正在重新核查来源，原内容已隐藏。
+  </div>
+  <div v-else-if="run.contentStatus !== 'VISIBLE'" class="video-notice" role="status">
     当前权限或可见数据已变化，这条历史回答与引用已隐藏。可在当前授权范围内重新提问。
   </div>
   <div v-else-if="answer" class="agent-answer">

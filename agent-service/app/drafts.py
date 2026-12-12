@@ -277,7 +277,10 @@ class DraftService:
             selected = [
                 row for row in rows if row["evidenceId"] in view["relatedEvidenceReferences"]
             ]
-            if not await self.tools.revalidate(selected, principal, self.business, correlation):
+            if (
+                len(selected) != len(view["relatedEvidenceReferences"])
+                or not await self.tools.revalidate(selected, principal, self.business, correlation)
+            ):
                 if view["execution"] is None:
                     raise ServiceError("DRAFT_EVIDENCE_INVALID", 409, "草稿证据已变化或不可访问")
                 # A successful command can itself change a paged query's disclosed objects.

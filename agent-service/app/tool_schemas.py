@@ -380,6 +380,9 @@ class EvidenceView(BaseModel):
     sourceType: Literal["TOOL_RESULT"] = "TOOL_RESULT"
     sourceId: str
     retrievedAt: str
+    observedAt: str | None = None
+    completeness: Literal["COMPLETE", "INCOMPLETE", "UNKNOWN"] = "UNKNOWN"
+    truncated: bool = False
     sourceVersion: int | None = None
     sourceMode: Literal["CORE_API"] = "CORE_API"
     freshnessStatus: str
