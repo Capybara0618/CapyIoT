@@ -119,8 +119,13 @@ final class CorrelationReplay {
     }
   }
 
-  private static String id(String alias) {
-    return ("stu".contains(alias) ? "sw-" : "ipc-") + alias;
+  static String id(String alias) {
+    return ("stu".contains(alias) ? "sw-" : "mn".contains(alias) ? "nvr-" : "ipc-") + alias;
+  }
+
+  void prepare(String wiring) throws Exception {
+    f.reset();
+    topology(history(wiring));
   }
 
   private static List<Edge> history(String input) {
@@ -160,14 +165,14 @@ final class CorrelationReplay {
     }
   }
 
-  private void publish(String token) {
+  void publish(String token) {
     String[] fields = token.split(":");
     String op = fields[0].substring(0, fields[0].length() - 1);
     String device = id(fields[0].substring(op.length()));
     long offset = fields.length > 1 ? Long.parseLong(fields[1]) : 0;
     long received = fields.length > 2 ? Long.parseLong(fields[2]) : offset;
     String type = switch (op) {
-      case "h","e","v","f","q" -> "DeviceObservationAccepted";
+      case "h","e","v","f","q","y","r" -> "DeviceObservationAccepted";
       case "+" -> "DeviceConnectionRestored";
       case "", "%" -> "DeviceConnectionLost";
       default -> throw new IllegalArgumentException(token);
@@ -181,14 +186,18 @@ final class CorrelationReplay {
     if (type.equals("DeviceObservationAccepted")) {
       body.put("sessionEpoch", 1).put("sequence", offset + 1000);
       var payload = body.putObject("payload").put("resourceType", "DEVICE").put("resourceKey","device");
-      if (op.equals("e") || op.equals("h")) {
+      if (op.equals("r")) {
+        body.put("eventType","STATUS_OBSERVATION").put("streamKey","STATUS/DEVICE/device/RECORDING_STATUS");
+        payload.put("observationType","RECORDING_STATUS").put("quality","GOOD").put("value","NOT_RECORDING");
+      } else if (op.equals("e") || op.equals("h")) {
         body.put("eventType","DEVICE_FAULT").put("streamKey","EVENT/DEVICE/device");
         payload.put("faultCode",op.equals("e") ? "SWITCH_DEVICE_ERROR" : "SWITCH_OVERHEAT");
       } else {
         body.put("eventType", CameraReport.TYPE).put("streamKey", CameraReport.STREAM);
         payload.put("collectorId","simulation")
             .put("deviceAccess", op.equals("f") ? "AUTH_FAILED" : "AVAILABLE")
-            .put("streamStatus", op.equals("f") ? "NOT_CHECKED" : op.equals("v") ? "UNAVAILABLE" : "VERIFYING");
+            .put("streamStatus", op.equals("f") ? "NOT_CHECKED" : op.equals("v") ? "UNAVAILABLE"
+                : op.equals("y") ? "AUTH_FAILED" : "VERIFYING");
       }
     }
     f.faults.observation(event);
@@ -215,7 +224,7 @@ final class CorrelationReplay {
         + Arrays.stream(group.substring(1).split("")).sorted().reduce("",String::concat)).sorted().toList();
   }
 
-  private static Set<String> pairs(List<String> groups) {
+  static Set<String> pairs(List<String> groups) {
     var pairs = new TreeSet<String>();
     for (String group : groups) {
       char[] aliases = group.toCharArray();
@@ -226,7 +235,7 @@ final class CorrelationReplay {
     return pairs;
   }
 
-  private static String alias(Object id) {
+  static String alias(Object id) {
     return id.toString().substring(id.toString().indexOf('-') + 1);
   }
 

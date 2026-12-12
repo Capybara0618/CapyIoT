@@ -1044,6 +1044,12 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "capyiot.diagnosis.output", matches = ".+")
+  void replayDiagnosticCases() throws Exception {
+    new DiagnosticReplay(this).run(java.nio.file.Path.of(System.getProperty("capyiot.diagnosis.output")));
+  }
+
+  @Test
   void correlationUsesHistoricalTopologyAndCandidateRemainsUnconfirmed() {
     Instant observed = Instant.parse("2026-11-20T00:00:00Z");
     when(devices.networkRelations(anyString(), any()))
