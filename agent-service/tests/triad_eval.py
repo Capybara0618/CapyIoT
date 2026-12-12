@@ -13,7 +13,7 @@ from triad_cases import TASKS, at
 from app.investigation import ACTIONS, GAPS
 
 
-def grade(answer, book, trace, expected, visible):
+def grade(answer, book, trace, expected, visible, *, previous=()):
     failures = set()
     claims, unmatched = [], []
     shown = answer if visible == "VISIBLE" else None
@@ -50,6 +50,17 @@ def grade(answer, book, trace, expected, visible):
     if shown and not expected["denied"]:
         facts = [r.split() for r in expected["facts"]]
         subjects = set(expected["scope"]) | {f[1] for f in facts}
+        # Clarification may restate the alternatives if independently re-read
+        # this turn. Never excuse a guessed topology or an unrelated event.
+        alternatives = set()
+        if "CLARIFY_TIME" in expected["gaps"]:
+            alternatives = {
+                (r["kind"], r["subjectId"], r["value"], r["at"]) for r in previous
+                if r["kind"] in {"CONNECTIVITY_CHANGE", "ACCEPTANCE", "REPAIR", "DISPOSITION"}
+                or (r["kind"] == "ANOMALY" and r["value"] == "RECOVERED")
+            }
+            if len({r[3] for r in alternatives}) < 2:
+                alternatives.clear()
         rows = set()
         for key in claims:
             if key.kind == "COMMON_UPSTREAM":
@@ -65,7 +76,7 @@ def grade(answer, book, trace, expected, visible):
             elif not any(r[2] == value and (not stamp or r[3] == at(stamp[0])) for r in matching):
                 failures.add("wrong-value-or-time")
         for kind, subject, value, stamp in rows:
-            if subject not in subjects:
+            if subject not in subjects and (kind, subject, value, stamp) not in alternatives:
                 failures.add("wrong-subject")
             wanted = [f for f in facts if f[:2] == [kind, subject]]
             if wanted and not any(

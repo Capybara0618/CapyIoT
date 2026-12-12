@@ -180,6 +180,7 @@ async def investigate(index, settings, dest, meter, dialogues, arm="full", *, su
         runner = ToolRunner(settings, store, gateway=gateway)
         ops = OpsAgent(settings, tools=runner.tools())
         runtime = QueryRuntime(settings, store, runner, store, store, ops)
+        previous_visible_claims = []
         try:
             for i, (content, rubric) in enumerate(dialogues[index]):
                 run = key + f"-{i}"
@@ -205,7 +206,9 @@ async def investigate(index, settings, dest, meter, dialogues, arm="full", *, su
                     error = exc.code
                 elapsed = round((time.monotonic() - started) * 1000)
                 store.remember(run, question, answer, getattr(deps.book, "selection", []))
-                reports = score(answer, deps.book, store.calls, rubric, visibility)
+                options = {"previous": previous_visible_claims} if suite == "triad" else {}
+                reports = score(answer, deps.book, store.calls, rubric, visibility, **options)
+                previous_visible_claims = reports["selected"] if visibility == "VISIBLE" else []
                 report = {
                     "dialogue": index,
                     "turn": i,
