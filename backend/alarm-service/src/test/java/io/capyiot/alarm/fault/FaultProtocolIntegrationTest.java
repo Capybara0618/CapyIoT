@@ -938,6 +938,29 @@ class FaultProtocolIntegrationTest {
     assertEquals("TWO_HOP_UPLINK", candidate.path("rule").asText());
     assertEquals(3, candidate.path("evidencePathJson").size());
     assertEquals("COMPLETE", candidate.path("evidencePathCompleteness").asText());
+    assertEquals("UPSTREAM", detail.at("/diagnosis/kind").asText());
+    assertEquals("sw-1", detail.at("/diagnosis/priorityDeviceId").asText());
+    assertEquals(4, detail.at("/diagnosis/evidenceIds").size());
+    assertEquals(0, version(singleIncident()));
+    store.db.update("UPDATE correlation_candidate SET evidence_path_json=JSON_SET(evidence_path_json,"
+        + " '$[0].validTo','2025-01-01T00:00:00Z')");
+    JsonNode conflict = json.valueToTree(faults.detail(actor(), singleIncident()));
+    assertEquals("INSUFFICIENT", conflict.at("/diagnosis/kind").asText());
+    assertFalse(conflict.at("/diagnosis").hasNonNull("priorityDeviceId"));
+    assertEquals("UNCONFIRMED", conflict.path("rootCauseStatus").asText());
+    assertEquals(0, version(singleIncident()));
+  }
+
+  @Test
+  void rejectedCandidateCannotReturnThroughHistoricalDiagnosis() {
+    networkFixture();
+    faults.correlate("PARK-A");
+    String id = singleIncident();
+    faults.review(actor(), key(), id, new FaultModels.Review(FaultModels.Decision.REJECT, "无共同故障", version(id)));
+    var detail = json.valueToTree(faults.detail(actor(), id)).path("diagnosis");
+    assertEquals("INSUFFICIENT", detail.path("kind").asText());
+    assertTrue(detail.path("evidenceIds").isEmpty());
+    assertFalse(detail.hasNonNull("priorityDeviceId"));
   }
 
   @Test

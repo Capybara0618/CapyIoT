@@ -25,6 +25,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   private final LocalEvents events;
   private final long correlationSeconds, healthySeconds;
   private final CorrelationCoordinator correlation;
+  private final FaultDiagnosis diagnosis;
   private final CorrelationCoordinator.Mode mode;
 
   public FaultService(
@@ -60,6 +61,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             "上游交换机发生异常，至少两台直连设备在相近时段失联。请核查现场原因。",
             group, root.device(), "fault-correlation", "NETWORK/" + root.id(), null));
     this.correlation = new CorrelationCoordinator(store, devices, correlationSeconds, latenessSeconds, writer);
+    this.diagnosis = new FaultDiagnosis(correlationSeconds, latenessSeconds);
   }
 
   private Map<String, Object> anomaly(String id) {
@@ -225,17 +227,14 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     visible(actor, "anomaly.read", raw);
     var result = Views.row(raw);
     result.remove("activeDedupeKey");
-    result.put(
-        "evidenceReferences",
-        store
-            .db
-            .queryForList(
-                "SELECT * FROM anomaly_evidence WHERE anomaly_id=? ORDER BY"
-                    + " received_at,evidence_id",
-                id)
-            .stream()
-            .map(Views::row)
-            .toList());
+    var evidence = store.db.queryForList(
+        "SELECT * FROM anomaly_evidence WHERE anomaly_id=? ORDER BY received_at,evidence_id", id)
+        .stream().map(Views::row).toList();
+    result.put("evidenceReferences", evidence);
+    var symptom = new FaultDiagnosis.Symptom((String) raw.get("device_id"),
+        (String) raw.get("anomaly_type"), DbTime.instant(raw.get("first_observed_at")),
+        (String) raw.get("status"), (String) raw.get("last_evidence_ref"));
+    result.put("diagnosis", diagnosis.assess(List.of(symptom), evidence, List.of(), symptom.status(), null));
     result.put(
         "legacyMappings",
         store.db.queryForList(
@@ -367,35 +366,28 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     var raw = incident(id);
     var result = incidentSummary(raw);
     result.put("impactSnapshot", parse(raw.get("impact_snapshot_json").toString()));
-    result.put(
-        "anomalyLinks",
-        store
-            .db
-            .queryForList(
-                "SELECT l.*,a.device_id FROM incident_anomaly_link l JOIN anomaly a ON"
-                    + " a.anomaly_id=l.anomaly_id WHERE incident_id=?",
-                id)
-            .stream()
-            .map(Views::row)
-            .toList());
-    result.put(
-        "evidenceReferences",
-        store
-            .db
-            .queryForList(
-                "SELECT e.* FROM anomaly_evidence e JOIN incident_anomaly_link l ON"
-                    + " l.anomaly_id=e.anomaly_id WHERE l.incident_id=?"
-                    + " ORDER BY e.received_at",
-                id)
-            .stream()
-            .map(Views::row)
-            .toList());
+    var symptoms = new ArrayList<FaultDiagnosis.Symptom>();
+    var links = store.db.queryForList("""
+        SELECT l.*,a.device_id,a.anomaly_type,a.first_observed_at,a.status AS symptom_status,a.last_evidence_ref
+        FROM incident_anomaly_link l JOIN anomaly a ON a.anomaly_id=l.anomaly_id WHERE incident_id=?
+        ORDER BY a.first_observed_at,a.anomaly_id
+        """, id);
+    for (var link : links) {
+      var symptom = new FaultDiagnosis.Symptom((String) link.get("device_id"),
+          (String) link.remove("anomaly_type"), DbTime.instant(link.remove("first_observed_at")),
+          (String) link.remove("symptom_status"), (String) link.remove("last_evidence_ref"));
+      if (link.get("unlinked_at") == null) symptoms.add(symptom);
+    }
+    result.put("anomalyLinks", links.stream().map(Views::row).toList());
+    var evidence = store.db.queryForList("""
+        SELECT e.* FROM anomaly_evidence e JOIN incident_anomaly_link l
+        ON l.anomaly_id=e.anomaly_id WHERE l.incident_id=? ORDER BY e.received_at
+        """, id).stream().map(Views::row).toList();
+    result.put("evidenceReferences", evidence);
     var allowed = incidentDevices(id);
     var clues = raw.get("candidate_root_device_id") == null || "REJECTED".equals(raw.get("status"))
         ? List.of() : visibleClues(actor, id);
-    result.put(
-        "correlationCandidates",
-        store
+    var candidates = store
             .db
             .queryForList("SELECT * FROM correlation_candidate WHERE incident_id=?", id)
             .stream()
@@ -432,7 +424,10 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                     candidate.put("candidateRootDeviceId", null);
                   return candidate;
                 })
-            .toList());
+            .toList();
+    result.put("correlationCandidates", candidates);
+    result.put("diagnosis", diagnosis.assess(symptoms, evidence, candidates,
+        (String) raw.get("status"), (String) raw.get("root_cause_status")));
     try {
       var actual = authority.state(id);
       result.put(
