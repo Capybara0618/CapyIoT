@@ -29,6 +29,7 @@ management:
     distribution:
       percentiles-histogram:
         http.server.requests: true
+        capyiot.mqtt: true
   endpoints:
     web:
       exposure:

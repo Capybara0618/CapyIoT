@@ -3,11 +3,15 @@ package io.capyiot.ingestion;
 import com.fasterxml.jackson.databind.*;
 import io.capyiot.contract.*;
 import io.capyiot.service.ServiceFailure;
-import io.micrometer.core.instrument.*;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.*;
-import java.util.*;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.eclipse.paho.client.mqttv3.*;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,11 +30,9 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
   private final MqttAsyncClient mqtt;
   private final String clientId, ca;
   private final ScheduledExecutorService connection = Executors.newSingleThreadScheduledExecutor();
-  private final Semaphore slots = new Semaphore(128);
-  private final AtomicLong generation = new AtomicLong();
   private final AtomicBoolean reconnect = new AtomicBoolean();
-  private final Object ackLock = new Object();
-  private final Counter acknowledgments;
+  private final OrderedMqttDelivery deliveries;
+  private final Timer authorityTime, kafkaTime;
   private volatile boolean running, subscribed, stopping;
   private volatile Instant renewAt = Instant.EPOCH;
 
@@ -51,18 +53,24 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
     this.clientId = clientId;
     this.ca = ca;
     this.devices = devices;
-    acknowledgments = meters.counter("capyiot.mqtt.ack");
-    meters.gauge("capyiot.mqtt.inflight", slots, s -> 128 - s.availablePermits());
+    authorityTime = meters.timer("capyiot.mqtt.authority");
+    kafkaTime = meters.timer("capyiot.mqtt.kafka");
     mqtt = new MqttAsyncClient(url, clientId, new MemoryPersistence());
     mqtt.setManualAcks(true);
+    deliveries = new OrderedMqttDelivery(8, 128, meters, this::publish, message -> {
+      if (!mqtt.isConnected()) throw new MqttException(MqttException.REASON_CODE_CLIENT_NOT_CONNECTED);
+      mqtt.messageArrivedComplete(message.getId(), message.getQos());
+    }, () -> {
+      subscribed = false;
+      reconnect.set(true);
+      LOG.log(System.Logger.Level.WARNING, "MQTT delivery interrupted; unacknowledged messages will be retried");
+    });
     mqtt.setCallback(
         new MqttCallback() {
           @Override
           public void connectionLost(Throwable cause) {
-            synchronized (ackLock) {
-              generation.incrementAndGet();
-              subscribed = false;
-            }
+            deliveries.pause();
+            subscribed = false;
           }
 
           @Override
@@ -70,47 +78,16 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
 
           @Override
           public void messageArrived(String topic, MqttMessage message) throws Exception {
-            if (stopping) throw new MqttException(MqttException.REASON_CODE_CLIENT_DISCONNECTING);
-            long receivedGeneration = generation.get();
-            slots.acquire();
-            if (stopping) { slots.release(); throw new MqttException(MqttException.REASON_CODE_CLIENT_DISCONNECTING); }
-            try {
-              publish(topic, message)
-                  .whenComplete(
-                      (result, error) -> {
-                        try {
-                          synchronized (ackLock) {
-                            if (error != null) {
-                              reconnect.set(true);
-                              generation.incrementAndGet();
-                            } else if (receivedGeneration == generation.get()
-                                && !reconnect.get()
-                                && mqtt.isConnected()) {
-                              mqtt.messageArrivedComplete(message.getId(), message.getQos());
-                              acknowledgments.increment();
-                            }
-                          }
-                        } catch (MqttException failure) {
-                          reconnect.set(true);
-                          generation.incrementAndGet();
-                        } finally {
-                          slots.release();
-                        }
-                      });
-            } catch (Exception failure) {
-              slots.release();
-              reconnect.set(true);
-              generation.incrementAndGet();
-              LOG.log(
-                  System.Logger.Level.WARNING,
-                  "Ingress unavailable; message remains unacknowledged");
-            }
+            deliveries.receive(topic, message);
           }
         });
   }
 
   CompletableFuture<?> publish(String topic, MqttMessage message) throws Exception {
-    Instant received = Instant.now();
+    return publish(topic, message, Instant.now());
+  }
+
+  private CompletableFuture<?> publish(String topic, MqttMessage message, Instant received) throws Exception {
     VideoDeviceEvent event;
     try {
       if (message.getPayload().length > 16384 || message.getQos() != 1 || message.isRetained())
@@ -127,7 +104,7 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
         throw new IllegalArgumentException();
       // A subscriber cannot read a publisher's CONNECT password. Broker validates RS256/ACL;
       // ingestion independently reloads the authoritative live session on every message.
-      var context = devices.session(parts[3], parts[5]);
+      var context = authorityTime.record(() -> devices.session(parts[3], parts[5]));
       if (context == null) throw new IllegalStateException("Session context unavailable");
       var parsed = VideoDeviceMessage.validate(wire, topic, context.deviceType(), received);
       if (parsed.payload().has("monitoringPointId")
@@ -170,7 +147,13 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
           case "STATUS_OBSERVATION", "CAMERA_REPORT" -> VideoDeviceMessage.STATUS_TOPIC;
           default -> VideoDeviceMessage.EVENT_TOPIC;
         };
-    return kafka.send(target, event.deviceId(), json.writeValueAsString(event));
+    return send(target, event.deviceId(), json.writeValueAsString(event));
+  }
+
+  private CompletableFuture<?> send(String topic, String key, String payload) {
+    long start = System.nanoTime();
+    return kafka.send(topic, key, payload).whenComplete((result, error) ->
+        kafkaTime.record(System.nanoTime() - start, TimeUnit.NANOSECONDS));
   }
 
   private CompletableFuture<?> reject(MqttMessage message, Instant received) throws Exception {
@@ -178,7 +161,7 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
         HexFormat.of()
             .formatHex(
                 java.security.MessageDigest.getInstance("SHA-256").digest(message.getPayload()));
-    return kafka.send(
+    return send(
         "capyiot.device.rejected.v1",
         hash,
         json.writeValueAsString(
@@ -204,9 +187,12 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
     try {
       if ((reconnect.getAndSet(false) || Instant.now().isAfter(renewAt)) && mqtt.isConnected()) {
         subscribed = false;
+        deliveries.pause();
         mqtt.disconnectForcibly(1000, 1000, false);
       }
       if (!mqtt.isConnected()) {
+        // Fence the previous connection even if the transport has not yet notified connectionLost.
+        deliveries.pause();
         var identity = devices.credential(clientId);
         if (identity == null || identity.token().isBlank())
           throw new IllegalStateException("Ingestion credential unavailable");
@@ -218,15 +204,16 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
         options.setHttpsHostnameVerificationEnabled(true);
         options.setUserName("device-ingestion");
         options.setPassword(identity.token().toCharArray());
-        synchronized (ackLock) {
-          generation.incrementAndGet();
-        }
+        // Persistent messages can arrive as soon as CONNACK is processed.
+        if (stopping) return;
+        deliveries.resume();
         mqtt.connect(options).waitForCompletion(15000);
         mqtt.subscribe("capyiot/v1/devices/+/sessions/+/events", 1).waitForCompletion(15000);
         renewAt = Instant.now().plusSeconds(720);
         subscribed = true;
       }
     } catch (Exception failure) {
+      deliveries.pause();
       subscribed = false;
       reconnect.set(true);
       LOG.log(
@@ -246,8 +233,7 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
     running = false;
     connection.shutdownNow();
     // Keep the persistent subscription. Only Kafka-acknowledged callbacks may acknowledge MQTT.
-    try { slots.tryAcquire(128, 30, TimeUnit.SECONDS); }
-    catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+    deliveries.stop();
     try {
       mqtt.disconnectForcibly(1000, 1000, false);
       mqtt.close();
@@ -264,6 +250,6 @@ class VideoIngress implements SmartLifecycle, HealthIndicator {
 
   @Override
   public Health health() {
-    return subscribed && mqtt.isConnected() ? Health.up().build() : Health.down().build();
+    return subscribed && !reconnect.get() && mqtt.isConnected() ? Health.up().build() : Health.down().build();
   }
 }
