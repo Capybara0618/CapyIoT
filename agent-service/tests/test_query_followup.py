@@ -1,7 +1,8 @@
+import json
 from types import SimpleNamespace
 
 import pytest
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from test_tools import ToolRepository, principal
 
@@ -148,3 +149,63 @@ async def test_wrong_query_target_is_not_misrepresented_as_a_permission_denial(s
     assert not answer.facts and not deps.evidence_ids and len(calls) == 2
     assert deps.book.conditions == {"INVALID_QUERY"}
     assert len(answer.unknowns) == 1 and "校验" in answer.unknowns[0]
+
+
+async def test_two_sdk_runs_resolve_displayed_ordinal_but_requery_after_status_changed(settings):
+    """A deterministic SDK wiring test, not a measurement of model comprehension."""
+    calls, references = [], []
+
+    class Client:
+        async def read(self, name, *_, identity=None, **_kwargs):
+            calls.append((name, identity))
+            if name == "query_devices":
+                return {
+                    "page": 1, "size": 20, "total": 2,
+                    "items": [
+                        {"deviceId": key, "name": "一楼", "connectivityStatus": "OFFLINE"}
+                        for key in ("first-in-api", "second-in-api")
+                    ],
+                }
+            assert name == "get_device_detail"
+            return {"deviceId": identity, "connectivityStatus": "ONLINE"}
+
+    def model(messages, info):
+        replies = [
+            part.content for message in messages for part in message.parts
+            if isinstance(part, ToolReturnPart)
+        ]
+        if not replies and not calls:
+            return ModelResponse(parts=[ToolCallPart("query_devices", {"keyword": "一楼"})])
+        if not replies:
+            assert "OFFLINE" not in str(messages) and references[0]["evidenceId"] not in str(messages)
+            previous = next(message for message in messages if isinstance(message, ModelResponse))
+            selected = json.loads(previous.parts[0].content)["displayOrder"][1]
+            return ModelResponse(parts=[ToolCallPart("get_device_detail", selected)])
+        result = replies[-1]
+        ref = result["evidenceReferences"][0]
+        references.append({**ref, "toolName": result["toolName"]})
+        chosen = [
+            {**entry, "evidenceId": ref["evidenceId"]}
+            for entry in reversed(ref["observations"]) if entry["kind"] == "CONNECTIVITY"
+        ]
+        return ModelResponse(parts=[ToolCallPart(
+            info.output_tools[0].name, {"findings": chosen, "actions": [], "gaps": []}
+        )])
+
+    runner = ToolRunner(settings, ToolRepository())
+    ops = OpsAgent(settings, model=FunctionModel(model), tools=runner.tools())
+    first = AgentDeps(principal(), Client(), "first-run", "trace")
+    response = await ops.run("一楼的设备连接状态如何？", first)
+    assert "second-in-api" in response.facts[0].statement
+    history = history_messages([{
+        "contentStatus": "VISIBLE",
+        "answer": response.model_dump(),
+        "evidenceReferences": references,
+        "selection": first.book.selection,
+    }], settings)
+    second = AgentDeps(principal(), Client(), "second-run", "trace")
+    checked = await ops.run("第二台现在呢？", second, history=history)
+    assert calls == [("query_devices", None), ("get_device_detail", "first-in-api")]
+    assert len(checked.facts) == 1 and "在线" in checked.facts[0].statement
+    assert set(checked.facts[0].evidenceIds) == second.evidence_ids
+    assert not first.evidence_ids.intersection(second.evidence_ids)
