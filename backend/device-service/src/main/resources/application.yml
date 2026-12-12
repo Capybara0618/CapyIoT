@@ -21,7 +21,8 @@ spring:
     username: ${DEVICE_DB_USER:device_app}
     password: ${DEVICE_DB_PASSWORD}
     hikari:
-      maximum-pool-size: 5
+      # Leave room for session validation, polling, expiry and the outbox alongside consumers.
+      maximum-pool-size: ${DEVICE_DB_POOL_SIZE:8}
   flyway:
     locations: classpath:db/migration
     clean-disabled: true
@@ -61,6 +62,7 @@ capyiot:
     enabled: ${DEVICE_DOMAIN_RUNTIME_ENABLED:false}
   device-runtime:
     enabled: ${DEVICE_RUNTIME_ENABLED:false}
+    consumer-concurrency: ${DEVICE_CONSUMER_CONCURRENCY:4}
     heartbeat-timeout-seconds: 45
     freshness-timeout-seconds: 120
     sweep-ms: 5000
