@@ -18,6 +18,11 @@ SUBJECT_FIELDS = {
     "query_work_orders": "workOrderId",
     "get_maintenance_history": "workOrderId",
 }
+DIMENSIONS = frozenset({
+    "CONNECTIVITY", "MONITORING", "STREAM", "ACCESS", "CONNECTIVITY_CHANGE",
+    "NETWORK", "POWER", "VIDEO", "COMMON_UPSTREAM", "ANOMALY", "INCIDENT",
+    "DISPOSITION", "ROOT_CAUSE", "LINKED_DEVICES", "ORDER", "REPAIR", "ACCEPTANCE",
+})
 
 
 def _identifier(value):
@@ -50,6 +55,7 @@ def turn_hint(turn):
         return None
     queries = []
     displayed = []
+    dimensions = []
     for key in cited:
         ref = refs[key]
         name = ref.get("toolName")
@@ -57,10 +63,19 @@ def turn_hint(turn):
             return None
         query = {"tool": name, **_scope(ref)}
         subjects = []
+        observed = set()
         for obs in ref.get("observations", []):
             subject = obs["subjectId"]
             if obs["kind"] not in {"PAGE", "RESULT_COUNT"} and _identifier(subject):
                 subjects.append(subject)
+                observed.add((subject, obs["kind"]))
+        for item in turn.get("selection", []):
+            kind = item.get("kind")
+            if (
+                item["evidenceId"] == key and kind in DIMENSIONS
+                and (item["subjectId"], kind) in observed
+            ):
+                dimensions.append((item["position"], kind))
         field = SUBJECT_FIELDS.get(name)
         if field and subjects:
             candidates = list(dict.fromkeys(subjects))
@@ -74,6 +89,7 @@ def turn_hint(turn):
     ordered = dict.fromkeys((field, subject) for _, field, subject in sorted(displayed))
     return {
         "displayOrder": [{field: subject} for field, subject in ordered],
+        "dimensions": list(dict.fromkeys(kind for _, kind in sorted(dimensions))),
         "queries": queries,
     }
 

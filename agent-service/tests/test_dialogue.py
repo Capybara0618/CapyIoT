@@ -41,6 +41,25 @@ def test_visible_scope_follows_display_order_without_replaying_claims_or_instruc
         assert text not in str(messages)
 
 
+def test_omitted_predicate_can_reuse_only_the_checked_dimension_without_previous_values(settings):
+    previous = turn("loading-bay")
+    ref = previous["evidenceReferences"][0]
+    ref["toolName"] = "get_device_detail"
+    ref["observations"].extend([
+        {"subjectId": "loading-bay", "kind": "STREAM", "value": "AUTH_FAILED"},
+        {"subjectId": "loading-bay", "kind": "ACCESS", "value": "UNREACHABLE"},
+        {"subjectId": "loading-bay", "kind": "untrusted", "value": "internal"},
+    ])
+    previous["selection"] = [
+        {"evidenceId": "old-reference", "position": index, "subjectId": "loading-bay", "kind": kind}
+        for index, kind in enumerate(["STREAM", "MONITORING", "untrusted"])
+    ]
+    history = history_messages([previous], settings)
+    hint = json.loads(history[1].parts[0].content)
+    assert hint["dimensions"] == ["STREAM"]
+    assert not any(value in str(history) for value in ("AUTH_FAILED", "OFFLINE", "UNREACHABLE", "untrusted"))
+
+
 @pytest.mark.parametrize("status", ["RECHECK_UNAVAILABLE", "NO_EVIDENCE", "REDACTED_BY_CURRENT_AUTHORIZATION"])
 def test_blocked_turn_breaks_reference_chain_and_budget_never_splits_a_turn(settings, status):
     hidden = {**turn("hidden"), "contentStatus": status}

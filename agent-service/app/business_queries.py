@@ -11,13 +11,13 @@ CONTRACTS = {
         s.QueryDevices,
         s.Page[s.Device],
         "device",
-        "按设备名称、资产编码及状态查询当前可见设备；keyword 不匹配 deviceId，已知 ID 时使用 get_device_detail。空结果只表示筛选条件没有匹配记录。",
+        "按名称或资产编码定位设备，keyword 不匹配 deviceId。列表仅支持连接判断，不能核实取流、访问或监测。空结果仅表示筛选无匹配。",
     ),
     "get_device_detail": (
         s.DeviceIdentity,
         s.DeviceDetail,
         "device",
-        "核查指定设备资产、独立状态和关系；在线不代表录像正常。",
+        "已知 deviceId 时直接查详情。摄像机当前的访问、视频取流、鉴权错误、采集状态与采样时间以这里的 cameraObservation 为准。在线不能证明录像正常。",
     ),
     "get_device_status_history": (
         s.StatusHistory,

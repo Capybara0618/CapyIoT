@@ -24,7 +24,7 @@ def query_summary(name, data, empty, sampled):
     if sampled:
         return "摄像机观测仅反映采样时刻的状态，无法证明录像完整。"
     return {
-        "query_devices": "设备列表反映查询时的状态，设备可能已恢复或出现新的异常。",
+        "query_devices": "列表只核对对象与连接状态。取流、设备访问、采集是否中断需按 deviceId 查 get_device_detail。",
         "get_device_detail": "设备详情反映查询时的状态，需结合最近一次观测判断。",
         "get_device_status_history": "设备状态变化按历史记录核查，查询时间与状态变化时间可能不同。",
         "query_anomalies": "异常记录仅覆盖本次筛选范围，恢复时间请以异常详情为准。",

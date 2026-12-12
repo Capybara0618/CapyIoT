@@ -546,6 +546,7 @@ class EvidenceBook:
             self.selection.append({
                 "evidenceId": key.evidenceId,
                 "subjectId": key.subjectId,
+                "kind": key.kind,
                 "position": len(self.selection),
             })
         inferences.extend(self.shared_links(selected))
