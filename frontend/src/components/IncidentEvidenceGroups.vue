@@ -8,6 +8,7 @@ const props = defineProps<{
   evidence: Evidence[]
   links?: { anomalyId: string; deviceId: string }[]
 }>()
+const selected = defineModel<string[]>('selected')
 function payload(e: Evidence): Record<string, unknown> {
   try {
     const value = typeof e.summaryJson === 'string' ? JSON.parse(e.summaryJson) : e.summaryJson
@@ -107,6 +108,15 @@ function technical(e: Evidence) {
         :key="e.evidenceId"
         class="incident-evidence-record"
       >
+        <label v-if="selected" class="evidence-choice">
+          <input
+            v-model="selected"
+            :value="e.evidenceId"
+            type="checkbox"
+            :disabled="selected.length >= 100 && !selected.includes(e.evidenceId)"
+          />
+          选作根因依据
+        </label>
         <dl>
           <div>
             <dt>发生时间</dt>
@@ -138,3 +148,12 @@ function technical(e: Evidence) {
     </nav>
   </div>
 </template>
+<style scoped>
+.video-page label.evidence-choice {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 500;
+}
+</style>

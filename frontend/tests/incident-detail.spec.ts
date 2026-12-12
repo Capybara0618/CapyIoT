@@ -249,6 +249,58 @@ test('evidence is grouped, paged, escaped and secrets are redacted', async ({ pa
   await expect(group.locator('pre').first()).toContainText('<img src=x onerror=alert(1)>')
   await expect(d.locator('img')).toHaveCount(0)
 })
+test('关联路径说明发生顺序，根因提交仅引用主动选择且仍关联的证据', async ({ page }) => {
+  const state = await fixture(page)
+  const issue = state.issue
+  issue.devices.push({ ...issue.devices[0]!, deviceId: 'ipc-2', name: '门岗摄像机' })
+  Object.assign(issue.detail, {
+    correlationCandidates: [
+      {
+        candidateId: 'group-1',
+        candidateRootDeviceId: 'switch-1',
+        windowSeconds: 120,
+        confidence: 0.95,
+        evidencePathCompleteness: 'INCOMPLETE',
+        evidencePathJson: [
+          { upstreamSwitchId: 'switch-1', downstreamDeviceId: 'ipc-2', deltaSeconds: -8 },
+        ],
+        lateClues: [
+          {
+            deviceId: 'not-in-list',
+            observedAt: issue.openedAt,
+            reason: '已有人工决定，请重新核查',
+          },
+        ],
+      },
+    ],
+    anomalyLinks: [
+      ...issue.detail.anomalyLinks,
+      { anomalyId: 'retired', deviceId: 'ipc-2', unlinkedAt: issue.openedAt },
+    ],
+  })
+  issue.detail.evidenceReferences[0]!.anomalyId = 'retired'
+  const d = await open(page)
+  const why = d.getByRole('region', { name: '故障关联依据' })
+  await expect(why).toContainText('根因尚未确认')
+  await expect(why).toContainText('影响范围可能不完整')
+  await expect(why).toContainText('尚未计入影响范围')
+  await expect(why).not.toContainText(/0\.95|95%|not-in-list/)
+  await why.getByText(/事发时的直连关系/).click()
+  await expect(why.getByText('比上游早 8 秒')).toBeVisible()
+  await d.getByText('更多操作', { exact: true }).click()
+  await d.getByRole('button', { name: '确认根因', exact: true }).click()
+  await d.getByLabel('根因结论').fill('现场确认接入交换机故障')
+  await d.getByLabel('处理说明', { exact: true }).fill('已核对现场和失联记录')
+  const submit = d.getByRole('button', { name: '确认提交', exact: true })
+  await expect(submit).toBeDisabled()
+  const list = d.getByRole('region', { name: '选择根因证据' })
+  await expect(list.locator('.incident-evidence-group')).toHaveCount(1)
+  await list.locator('.incident-evidence-group > summary').click()
+  await list.getByLabel('选作根因依据').first().check()
+  await submit.click()
+  await expect.poll(() => state.writes.length).toBe(1)
+  expect(state.writes[0]!.body).toMatchObject({ expectedVersion: 1, evidenceReferenceIds: ['e-1'] })
+})
 test('unavailable repair authority is not empty progress and blocks disposition actions', async ({
   page,
 }) => {

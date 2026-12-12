@@ -116,6 +116,21 @@ export interface Anomaly {
   version: number
   evidenceReferences?: Evidence[]
 }
+export interface CorrelationCandidate {
+  candidateId: string
+  candidateRootDeviceId: string | null
+  evidencePathCompleteness?: 'COMPLETE' | 'INCOMPLETE'
+  evidencePathJson: {
+    upstreamSwitchId: string
+    downstreamDeviceId: string
+    downstreamObservedAt?: string
+    rootObservedAt?: string
+    deltaSeconds?: number
+  }[]
+  windowSeconds?: number
+  missingEvidence?: string[]
+  lateClues?: { deviceId: string; observedAt: string; reason: string }[]
+}
 export interface Incident {
   incidentId: string
   incidentNo: string
@@ -128,7 +143,8 @@ export interface Incident {
   confirmedRootCauseText: string | null
   openedAt: string
   impactSnapshot?: { actualDeviceIds: string[] }
-  anomalyLinks?: { anomalyId: string; deviceId: string }[]
+  anomalyLinks?: { anomalyId: string; deviceId: string; unlinkedAt?: string | null }[]
+  correlationCandidates?: CorrelationCandidate[]
   evidenceReferences?: Evidence[]
   workOrders?: { workOrderId: number; workOrderNo: string; status: string }[] | null
   workOrdersAvailability?: 'AVAILABLE' | 'INCOMPLETE' | 'UNAVAILABLE'

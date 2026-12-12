@@ -4,6 +4,7 @@ import DetailDrawer from './DetailDrawer.vue'
 import ReadState from './ReadState.vue'
 import IncidentEvidenceGroups from './IncidentEvidenceGroups.vue'
 import IncidentClosurePanel from './IncidentClosurePanel.vue'
+import IncidentCorrelation from './IncidentCorrelation.vue'
 import {
   allowed,
   command,
@@ -43,8 +44,29 @@ const value = ref<Issue | null>(null),
   acknowledge = ref(false),
   closureDirty = ref(false),
   closureBusy = ref(false)
+const selectedEvidence = ref<string[]>([])
+const eligibleEvidence = computed(() => {
+  const detail = value.value?.detail
+  const active = new Set(
+    detail?.anomalyLinks?.filter((link) => !link.unlinkedAt).map((link) => link.anomalyId),
+  )
+  return (
+    detail?.evidenceReferences?.filter((row) => row.anomalyId && active.has(row.anomalyId)) ?? []
+  )
+})
+const canConfirmCause = computed(() => {
+  const ids = new Set(eligibleEvidence.value.map((row) => row.evidenceId))
+  return (
+    selectedEvidence.value.length > 0 &&
+    selectedEvidence.value.length <= 100 &&
+    selectedEvidence.value.every((id) => ids.has(id)) &&
+    !!text.value.trim() &&
+    !!reason.value.trim()
+  )
+})
 const dirty = computed(
   () =>
+    selectedEvidence.value.length > 0 ||
     !!reason.value ||
     !!text.value ||
     acknowledge.value ||
@@ -80,6 +102,7 @@ async function load() {
 }
 function choose(next: string) {
   action.value = next
+  selectedEvidence.value = []
   reason.value = ''
   text.value = ''
   acknowledge.value = false
@@ -87,7 +110,7 @@ function choose(next: string) {
 }
 async function submit() {
   const issue = value.value
-  if (!issue || busy.value) return
+  if (!issue || busy.value || (action.value === 'cause' && !canConfirmCause.value)) return
   busy.value = true
   error.value = ''
   try {
@@ -108,7 +131,7 @@ async function submit() {
         ...body,
         rootCauseStatus: 'CONFIRMED',
         confirmedRootCauseText: text.value,
-        evidenceReferenceIds: issue.detail?.evidenceReferences?.map((e) => e.evidenceId) ?? [],
+        evidenceReferenceIds: [...selectedEvidence.value],
       }
       method = 'PATCH'
     } else if (action.value === 'dismiss') {
@@ -160,6 +183,10 @@ watch(
         {{ value.affectedCount }} 台设备 ·
         {{ [...new Set(value.devices.map((d) => d.areaPath || '位置待补充'))].join('、') }}
       </p>
+      <IncidentCorrelation
+        v-if="incident && (!action || action === 'cause' || action === 'reject')"
+        :issue="value"
+      />
       <div v-if="!action" class="video-actions issue-main-actions">
         <RouterLink
           v-if="
@@ -219,6 +246,18 @@ watch(
         <label v-if="action === 'cause'"
           >根因结论<textarea v-model="text" required maxlength="2000" />
         </label>
+        <section v-if="action === 'cause'" aria-label="选择根因证据">
+          <p v-if="eligibleEvidence.length" class="video-muted" aria-live="polite">
+            展开关联异常，勾选支持结论的观测。已选 {{ selectedEvidence.length }} / 100
+          </p>
+          <p v-else class="video-notice">暂无仍与本次故障关联的观测，暂时无法确认根因。</p>
+          <IncidentEvidenceGroups
+            v-if="eligibleEvidence.length"
+            v-model:selected="selectedEvidence"
+            :evidence="eligibleEvidence"
+            :links="value.detail?.anomalyLinks"
+          />
+        </section>
         <label
           >处理说明<textarea
             v-model="reason"
@@ -236,7 +275,9 @@ watch(
         <p v-if="action === 'reject'" class="video-notice">只解除本次关联，各设备异常仍保留。</p>
         <div class="video-actions">
           <button type="button" :disabled="busy" @click="choose('')">返回</button
-          ><button class="primary" :disabled="busy">{{ busy ? '正在提交' : '确认提交' }}</button>
+          ><button class="primary" :disabled="busy || (action === 'cause' && !canConfirmCause)">
+            {{ busy ? '正在提交' : '确认提交' }}
+          </button>
         </div>
       </form>
       <section v-else-if="action === 'close' && incident">
