@@ -5,44 +5,45 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   color-scheme: light;
-  --bg: #f3f5f9;
+  --bg: #f2f7f4;
   --panel: #ffffff;
-  --panel-soft: #f1f4f8;
-  --text: #24324b;
-  --text-muted: #64748b;
-  --border: #e1e7f0;
-  --accent: #4667c8;
-  --accent-rgb: 70 103 200;
-  --focus-border: #7e94ca;
-  --icon-muted: #7484a5;
-  --surface-hover: #f7f9fc;
-  --surface-tint: #f8f9fd;
-  --accent-hover: #3a57ae;
-  --accent-soft: #edf1fb;
-  --success: #347454;
-  --success-soft: #edf4ee;
-  --warning: #97641b;
-  --warning-soft: #faf1e2;
-  --danger: #b4483f;
-  --danger-soft: #faeeeb;
+  --panel-soft: #edf4f0;
+  --text: #19352e;
+  --text-muted: #526b63;
+  --border: #dbe8e1;
+  --accent: #067653;
+  --accent-rgb: 6 118 83;
+  --focus-border: #47a885;
+  --icon-muted: #68877b;
+  --surface-hover: #f3faf6;
+  --surface-tint: #f7fbf8;
+  --accent-hover: #005d40;
+  --accent-soft: #dff5e9;
+  --success: #17744f;
+  --success-soft: #e3f7eb;
+  --warning: #915612;
+  --warning-soft: #fff3da;
+  --danger: #b53d3a;
+  --danger-soft: #fff0ec;
   --sidebar: #ffffff;
-  --topbar: #ffffff;
+  --topbar: rgb(255 255 255 / 84%);
   --active: var(--accent-soft);
-  --radius-control: 8px;
-  --radius-panel: 12px;
+  --radius-control: 10px;
+  --radius-panel: 16px;
   --radius-feature: 24px;
   --space-unit: 4px;
   --motion-feedback: 140ms;
   --motion-panel: 220ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --shadow-float: 0 12px 36px rgb(35 60 100 / 10%);
+  --shadow-float: 0 12px 36px rgb(14 64 44 / 10%);
 }
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
-  background: var(--bg);
+  background: linear-gradient(150deg, #e7f6ec, transparent 540px), var(--bg);
+  accent-color: var(--accent);
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
@@ -122,7 +123,13 @@ svg {
   padding: 0 24px;
 }
 .brand > svg {
-  color: var(--accent);
+  width: 38px;
+  height: 38px;
+  padding: 7px;
+  border-radius: 12px;
+  color: white;
+  background: linear-gradient(140deg, #19a973, var(--accent));
+  box-shadow: 0 5px 14px rgb(var(--accent-rgb) / 17%);
 }
 .brand > span {
   font-family: var(--font-editorial);
@@ -151,10 +158,10 @@ svg {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  border-radius: 6px;
+  border-radius: 12px;
   color: var(--text-muted);
   position: relative;
-  font-size: 13px;
+  font-size: 14px;
   transition:
     background-color var(--motion-feedback),
     color var(--motion-feedback);
@@ -165,11 +172,11 @@ svg {
 }
 .sidebar nav a.active {
   background: var(--active);
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--accent-hover);
+  font-weight: 600;
 }
 .sidebar nav a.active::before {
-  content: none;
+  content: '';
   position: absolute;
   left: -12px;
   top: 10px;
@@ -208,8 +215,7 @@ svg {
   position: sticky;
   top: 0;
   z-index: 15;
-  background: rgb(255 255 255 / 94%);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(18px) saturate(140%);
 }
 .campus {
   display: flex;
@@ -247,6 +253,7 @@ svg {
 }
 .status-dot.success {
   background: var(--success);
+  box-shadow: 0 0 0 4px var(--success-soft);
 }
 .status-dot.failed {
   background: var(--danger);

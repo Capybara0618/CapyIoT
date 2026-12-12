@@ -18,7 +18,7 @@
 .skeleton-tail {
   display: block;
   border-radius: 6px;
-  background: #e9edf4;
+  background: #e6efea;
 }
 .skeleton-symbol {
   width: 30px;
@@ -341,10 +341,10 @@
   justify-content: center;
   text-align: center;
   padding: 32px;
-  border: 1px dashed #cbd5e8;
+  border: 1px dashed var(--border);
   border-radius: var(--radius-panel);
   margin-top: 20px;
-  background: #fafcff;
+  background: var(--surface-tint);
 }
 .topology-placeholder p {
   max-width: 430px;
@@ -366,7 +366,7 @@
 }
 .connection-steps li > span {
   display: block;
-  color: #8ea6c7;
+  color: var(--icon-muted);
   font-size: 12px;
   margin-bottom: 8px;
 }

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" fill="none">
+ <defs>
+  <linearGradient id="sky" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#f5fff7"/><stop offset=".55" stop-color="#c2eedb"/><stop offset="1" stop-color="#9ad6c0"/></linearGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#ebf7f3"/><stop offset="1" stop-color="#97bfb6"/></linearGradient>
+  <linearGradient id="pole"><stop stop-color="#a7cfc2"/><stop offset=".28" stop-color="#fff"/><stop offset=".48" stop-color="#e6f4ed"/><stop offset="1" stop-color="#79ada2"/></linearGradient>
+  <linearGradient id="wall" x1="0" y1="0" x2=".2" y2="1"><stop stop-color="#fcffed"/><stop offset="1" stop-color="#caebce"/></linearGradient>
+  <linearGradient id="trees" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#83c898"/><stop offset="1" stop-color="#299678"/></linearGradient>
+  <linearGradient id="shade" x1=".35" y1="0" x2=".68" y2="1"><stop stop-color="#6a938a"/><stop offset="1" stop-color="#143f3c"/></linearGradient>
+  <radialGradient id="lens" cx=".35" cy=".28" r=".72"><stop stop-color="#99eff3"/><stop offset=".25" stop-color="#4d9b9c"/><stop offset=".76" stop-color="#163b48"/><stop offset="1" stop-color="#091d2b"/></radialGradient>
+  <pattern id="windows" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="27" height="21" y="5" fill="#85cbb6"/><path d="M0 5h27v4H0zM13 5h1v21h-1z" fill="#59aa9c"/></pattern>
+  <pattern id="strips" width="21" height="42" patternUnits="userSpaceOnUse"><rect width="18" height="37" fill="#65b4a9"/><path d="M0 0h18v8H0z" fill="#489990"/></pattern>
+  <g id="tree"><path d="M0 103V54" stroke="#31826b" stroke-width="6"/><path d="M-2 85Q-42 80-24 34T3 0Q18 5 26 45T-2 85" fill="url(#trees)"/><path d="M0 84V31m0 33 16-16M0 52l-10-9" stroke="#458e73" stroke-width="2"/></g>
+  <g id="birds" stroke="#347f6e" stroke-width="2.5" stroke-linecap="round"><path d="M0 0q11 1 15 9 2-10 12-13m12 22q7 0 10 5 1-6 8-9"/></g>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h760v420H0z"/>
+ <circle cx="264" cy="157" r="121" fill="#fbfff2" opacity=".32"/><circle cx="264" cy="157" r="96" fill="#ffffed" opacity=".78"/>
+ <g fill="white" opacity=".76"><path d="M12 138q8-19 35-17 16-45 55-22 30-3 38 19 30-3 41 20Z"/><path d="M524 75q14-14 36-13 22-43 64-21 29 1 37 19 42 0 48 15Z"/></g>
+ <use href="#birds" x="137" y="79"/><use href="#birds" transform="translate(340 44) scale(.58)"/>
+ <path d="M0 228q107-73 198-21t178 3q96-66 200-16t184-40v230H0" fill="#a5debc"/>
+ <path d="M0 236q89-36 188 0t233-7q97-22 174 0t165-21v126H0" fill="#80c5aa"/>
+ <g transform="translate(49 204) skewY(-6)"><path fill="#8fcab2" d="M0 0h206v164H0z"/><path d="M-4 0h215" stroke="white" stroke-width="9"/><path fill="url(#strips)" d="M0 6h206v156H0z"/></g>
+ <g transform="translate(255 182) skewY(12)"><path fill="#b2d7bc" d="M0 0h103v160H0z"/><path fill="url(#strips)" d="M0 5h103v150H0z"/><path d="M0 0h109" stroke="#e6f6db" stroke-width="9"/></g>
+ <g transform="translate(157 245) skewY(-7)"><path fill="url(#wall)" d="M0 0h256v161H0z"/><path fill="url(#windows)" d="M3 4h250v145H3z"/><path d="M-8 0h264" stroke="#fff" stroke-width="12"/><path fill="#fff" opacity=".22" d="M60 5h40L37 126H0zm52 0h13L62 126H49z"/></g>
+ <g transform="translate(413 214) skewY(15)"><path fill="#a7ceb4" d="M0 0h168v154H0z"/><path fill="url(#strips)" d="M0 6h168v149H0z"/><path d="M0 0h175" stroke="#e8f5dd" stroke-width="12"/></g>
+ <path fill="#51ac86" d="M0 305q14-43 58-15 43-40 72 4 47 0 56 33 81 54 171-1 32-36 63-11 20-37 52-29 31-39 84 4 29-70 103-29 60-56 101-16v175H0"/>
+ <use href="#tree" transform="translate(108 248) scale(1.2)"/><use href="#tree" x="198" y="278"/><use href="#tree" x="394" y="262"/><use href="#tree" transform="translate(709 194) scale(1.65)"/>
+ <path d="M0 352Q206 299 430 365T760 315V420H0" fill="#b2df90"/><path d="M248 420Q342 381 215 342Q388 373 352 420" fill="#fcfadf"/>
+ <path d="M0 386Q101 343 263 420H0M327 420q258-105 433-92v92" fill="#72be78"/>
+ <path d="M0 325q8-64 55-30 45-73 103 7 40-16 56 29 71-9 88 89H0M465 420q3-69 66-52 55-91 117-54 24-73 112-56v162" fill="url(#trees)"/>
+ <!-- Support arm, swivel and cable -->
+ <path d="M525 192q-8 100 52 95t39-67" stroke="#23524e" stroke-width="7"/>
+ <rect x="605" y="177" width="43" height="255" rx="10" fill="url(#pole)"/>
+ <path d="M601 211h51v54h-51" fill="url(#shade)"/>
+ <path d="M481 202v28q0 22 20 22h104v-26H513v-24" fill="url(#steel)" stroke="#6c9c91" stroke-width="2"/>
+ <rect x="593" y="209" width="15" height="58" rx="4" fill="#d5e6de"/>
+ <circle cx="497" cy="201" r="30" fill="#7ba59f"/><circle cx="494" cy="199" r="26" fill="url(#steel)"/><circle cx="494" cy="200" r="10" fill="url(#shade)"/>
+ <!-- Housing and optical assembly -->
+ <g transform="translate(397 161) rotate(-17)">
+  <path d="M10-67h158c58 0 58 137 0 137H10Z" fill="url(#steel)" stroke="#9bc9be" stroke-width="2"/>
+  <path d="M140-64c49 3 49 128 0 131" stroke="#adcac1" stroke-width="3"/>
+  <path d="M153-65c50 3 50 129 0 132" stroke="#fcfffa" stroke-width="3"/>
+  <path d="M-21-54Q-5-82 24-82h137q40 0 52 44H44Q27-67-21-54" fill="#fff"/>
+  <path d="M40-37h174" stroke="#bddbd2" stroke-width="5"/>
+  <path d="M72 17h41m-41 7h41m-41 7h41" stroke="#8bb3ac" stroke-width="3" stroke-linecap="round"/>
+  <ellipse rx="58" ry="75" fill="#fafffa"/>
+  <ellipse rx="51" ry="66" fill="url(#shade)"/>
+  <ellipse rx="45" ry="60" fill="#102e31" stroke="#214b49" stroke-width="2"/>
+  <ellipse rx="35" ry="45" fill="#071f27" stroke="#5c8a83" stroke-width="2"/>
+  <ellipse rx="28" ry="36" fill="url(#lens)" stroke="#2f5559" stroke-width="4"/>
+  <ellipse rx="15" ry="19" fill="#031622"/>
+  <ellipse cx="-10" cy="-14" rx="7" ry="8" fill="#ecfffd" opacity=".82"/>
+  <circle cx="10" cy="12" r="4" fill="#7ee4e5" opacity=".55"/>
+  <circle cy="53" r="3" fill="#77efbd"/>
+  <path d="M-24-46Q0-63 24-46" stroke="#8bada6" stroke-dasharray="3 7" stroke-width="5"/>
+ </g>
+ <path d="M0 397q31-100 112-29 44-6 86 52H0M519 420q24-41 72-16 27-53 74-33 28-70 95-38v87" fill="#19795d"/>
+</svg>

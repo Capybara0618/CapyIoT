@@ -10,6 +10,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   padding: 24px;
+  box-shadow: 0 3px 10px rgb(24 71 55 / 3%);
   min-width: 0;
 }
 .video-panel h2 {
@@ -278,8 +279,8 @@
   display: none;
 }
 .detail-drawer::backdrop {
-  background: rgb(25 43 70 / 24%);
-  backdrop-filter: blur(2px);
+  background: rgb(9 44 34 / 26%);
+  backdrop-filter: blur(5px);
   animation: backdrop-arrive var(--motion-panel) var(--ease-out);
 }
 .detail-drawer > * {
@@ -293,7 +294,8 @@
   align-items: center;
   gap: 16px;
   padding: 16px 0;
-  background: var(--panel);
+  background: rgb(255 255 255 / 90%);
+  backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
   z-index: 2;
 }
@@ -422,7 +424,7 @@
 }
 .video-page button:hover:not(:disabled):not(.primary):not(.link) {
   background: var(--panel-soft);
-  border-color: #c6d4e5;
+  border-color: var(--focus-border);
 }
 .video-page button:active:not(:disabled) {
   translate: 0 1px;
@@ -444,7 +446,7 @@
 .video-page .video-tabs button.primary {
   background: var(--panel);
   color: var(--accent);
-  box-shadow: 0 1px 4px rgb(35 60 100 / 7%);
+  box-shadow: 0 1px 4px rgb(19 84 65 / 7%);
 }
 .panel-heading {
   display: flex;

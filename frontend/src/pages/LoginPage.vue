@@ -7,9 +7,6 @@ import {
   LoaderCircle,
   Eye,
   EyeOff,
-  Cctv,
-  Network,
-  ClipboardCheck,
   UserRound,
   LockKeyhole,
 } from 'lucide-vue-next'
@@ -46,42 +43,16 @@ async function submit() {
 
 <template>
   <main class="login-page">
-    <div class="login-atmosphere" aria-hidden="true">
-      <span class="login-light login-light-blue"></span>
-      <span class="login-light login-light-sky"></span>
-      <span class="login-light login-light-pearl"></span>
-    </div>
-    <header class="login-header">
-      <div class="login-brand">
-        <span class="login-brand-mark"><Layers3 :size="25" :stroke-width="1.6" /></span>
-        <span>CapyIoT</span>
-      </div>
-    </header>
     <div class="login-layout">
       <section class="login-intro">
-        <div class="login-intro-copy">
-          <p class="login-eyebrow"><span></span>让园区运维，清晰有序</p>
-          <h1>连接每一处设备，<br />从容响应每一次变化。</h1>
-        </div>
-        <div class="login-glass-scene" aria-hidden="true">
-          <div class="glass-halo"></div>
-          <div class="glass-orbit glass-orbit-outer"></div>
-          <div class="glass-orbit glass-orbit-inner"></div>
-          <div class="glass-pane glass-pane-back"></div>
-          <div class="glass-pane glass-pane-middle"></div>
-          <div class="glass-pane glass-pane-front">
-            <span class="glass-pane-heading">CAPYIOT</span>
-            <Layers3 class="glass-emblem" :size="100" :stroke-width="0.9" />
-            <span class="glass-pane-caption"><ArrowRight :size="17" /></span>
-          </div>
-          <span class="glass-node glass-node-device"><Cctv :size="19" />感知</span>
-          <span class="glass-node glass-node-network"><Network :size="19" />连接</span>
-          <span class="glass-node glass-node-work"><ClipboardCheck :size="19" />协同</span>
-        </div>
+        <div class="login-brand"><Layers3 :size="31" :stroke-width="1.8" />CapyIoT</div>
+        <h1>园区智能物联运维平台</h1>
+        <p>查看设备与视频状态，跟进异常、派修和验收。</p>
+        <img src="/campus.svg" alt="" width="760" height="420" />
       </section>
       <section class="login-card" aria-labelledby="login-title">
-        <span class="login-welcome">欢迎回来</span>
         <h2 id="login-title">登录 CapyIoT</h2>
+        <p class="login-guide">请使用园区分配的账号登录</p>
         <p v-if="route.query.reason === 'expired'" class="video-notice" role="status">
           会话已失效，请重新登录。成功后将重新核验权限并返回原任务。
         </p>

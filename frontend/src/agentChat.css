@@ -80,7 +80,7 @@
   width: 208px;
   padding: 18px 12px;
   border-right: 1px solid var(--border);
-  background: #f8fafd;
+  background: var(--surface-tint);
   overflow-y: auto;
 }
 .agent-page .agent-new-session {
@@ -408,7 +408,7 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px 15px 10px;
-  box-shadow: 0 3px 12px rgb(36 50 75 / 4%);
+  box-shadow: 0 3px 12px rgb(15 65 48 / 4%);
   background: var(--panel);
   transition:
     border-color var(--motion-feedback),
