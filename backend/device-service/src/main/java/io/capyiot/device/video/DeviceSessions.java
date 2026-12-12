@@ -5,6 +5,7 @@ import java.sql.Timestamp;
 import java.util.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.capyiot.contract.VideoDeviceEvent;
 import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -78,19 +79,55 @@ public class DeviceSessions {
                         Map.of("permission","allow","action","publish","topic",topic,"qos",List.of(1),"retain",false),
                         Map.of("permission","deny","action","all","topic","#"))).build());
     }
-    public SessionContext current(String device,String session) {
-        var rows=store.db.queryForList("""
+    private static final String SESSION_COLUMNS = """
             SELECT d.campus_id,d.device_type,d.managed_source,d.session_epoch,d.credential_version,
                    s.expires_at,b.monitoring_point_id
+            """;
+    private static final String SESSION_TABLES = """
             FROM device d JOIN device_session s ON s.device_id=d.id
              AND s.session_id=d.active_session_id AND s.session_epoch=d.session_epoch AND s.credential_version=d.credential_version
             LEFT JOIN monitoring_point_binding b ON b.ipc_device_id=d.id AND b.active_marker=1
+            """;
+    private static final String SESSION_FILTER = """
             WHERE d.id=? AND s.session_id=? AND s.status='ACTIVE' AND s.expires_at>CURRENT_TIMESTAMP(3)
              AND d.asset_status='IN_SERVICE' AND NOT d.legacy_only
-            """,device,session);
-        if(rows.isEmpty())throw denied(); var d=rows.getFirst();
+            """;
+
+    public SessionContext current(String device,String session) {
+        var rows=store.db.queryForList(SESSION_COLUMNS + SESSION_TABLES + SESSION_FILTER,device,session);
+        if(rows.isEmpty())throw denied();
+        return context(device,session,rows.getFirst());
+    }
+
+    private SessionContext context(String device,String session,Map<String,Object> d) {
         return new SessionContext(device,d.get("campus_id").toString(),d.get("device_type").toString(),d.get("managed_source").toString(),session,
                 ((Number)d.get("session_epoch")).longValue(),((Number)d.get("credential_version")).longValue(),DbTime.instant(d.get("expires_at")),(String)d.get("monitoring_point_id"));
+    }
+
+    record ObservationContext(SessionContext session, String receiptHash, Long sequence,
+                              String collectorId, String expectedSerial, Instant checkedAt,
+                              String deviceAccess, String streamStatus) {}
+
+    // Read after the device write fence. Every join is on a full unique key. In particular,
+    // receipt identity is source-wide. Do not take gap locks for new receipts or cursors.
+    ObservationContext observation(VideoDeviceEvent e) {
+        boolean camera="HIKVISION".equals(e.source());
+        String fields=camera ? ",k.collector_id,k.expected_serial,o.checked_at,o.device_access,o.stream_status " : "";
+        String bindings=camera ? """
+            LEFT JOIN camera_connection k ON k.device_id=d.id AND k.enabled=TRUE
+            LEFT JOIN camera_collection_state o ON o.device_id=d.id
+            """ : "";
+        var rows=store.db.queryForList(SESSION_COLUMNS + ",r.envelope_hash,c.last_sequence " + fields
+            + SESSION_TABLES + """
+            LEFT JOIN device_event_receipt r ON r.source=? AND r.event_id=?
+            LEFT JOIN device_stream_cursor c ON c.device_id=d.id AND c.session_epoch=d.session_epoch AND c.stream_key=?
+            """ + bindings + SESSION_FILTER,e.source(),e.eventId(),e.streamKey(),e.deviceId(),e.sessionId());
+        if(rows.isEmpty())throw denied();
+        var row=rows.getFirst();
+        return new ObservationContext(context(e.deviceId(),e.sessionId(),row),
+            (String)row.get("envelope_hash"),row.get("last_sequence") instanceof Number n?n.longValue():null,
+            (String)row.get("collector_id"),(String)row.get("expected_serial"),DbTime.instant(row.get("checked_at")),
+            (String)row.get("device_access"),(String)row.get("stream_status"));
     }
     public JsonNode rotate(AuthorizationContext actor,String key,String id,Rotate c) {
         var device=assets.requireVisibleDevices(actor,"device.manage",List.of(id)).getFirst();

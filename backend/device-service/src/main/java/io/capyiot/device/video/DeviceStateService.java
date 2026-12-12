@@ -18,25 +18,27 @@ public class DeviceStateService {
     private final Instant monitoringSince = Instant.now();
     public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store,json,"device");}
     public String accept(VideoDeviceEvent e,int partition,long offset) {
+        // Validate keys before using them in the indexed lookup. Authentication, ordering and
+        // the real-time freshness check remain inside the transaction after lock acquisition.
+        String topic="capyiot/v1/devices/"+e.deviceId()+"/sessions/"+e.sessionId()+"/events";
+        var wire=new VideoDeviceMessage(e.eventId(),e.schemaVersion(),e.deviceId(),e.sessionId(),e.eventType(),e.streamKey(),e.sequence(),e.occurredAt(),e.payload());
+        VideoDeviceMessage.validate(json.valueToTree(wire),topic,e.deviceType(),e.receivedAt());
+        String hash=hash(wire);
         return store.tx.execute(status->{
             var state=lockState(e.deviceId());
-            var context=sessions.current(e.deviceId(),e.sessionId());
+            var prior=sessions.observation(e);
+            var context=prior.session();
             if(e.sessionEpoch()!=context.sessionEpoch()||e.credentialVersion()!=context.credentialVersion()||!e.parkId().equals(context.parkId())||!e.deviceType().equals(context.deviceType())||!e.source().equals(context.source()))throw ApiProblem.invalid("事件会话上下文已失效");
-            String topic="capyiot/v1/devices/"+e.deviceId()+"/sessions/"+e.sessionId()+"/events";
-            var wire=new VideoDeviceMessage(e.eventId(),e.schemaVersion(),e.deviceId(),e.sessionId(),e.eventType(),e.streamKey(),e.sequence(),e.occurredAt(),e.payload());
-            VideoDeviceMessage.validate(json.valueToTree(wire),topic,e.deviceType(),e.receivedAt());
             boolean physical="HIKVISION".equals(context.source());
             if(physical!=e.eventType().equals(CameraReport.TYPE))throw ApiProblem.invalid("接入来源与上报协议不一致");
-            var prior=priorObservation(e,physical);
             if(physical) {
-                if(!e.payload().path("collectorId").asText().equals(prior.get("collector_id")))throw ApiProblem.invalid("采集器未绑定或已停用");
+                if(!e.payload().path("collectorId").asText().equals(prior.collectorId()))throw ApiProblem.invalid("采集器未绑定或已停用");
                 if(!CameraReport.fresh(e.occurredAt(),Instant.now()))throw ApiProblem.invalid("采集结果已过期或设备时钟无效");
-                if("AVAILABLE".equals(e.payload().path("deviceAccess").asText())&&!e.payload().path("serialNumber").asText().equals(prior.get("expected_serial")))throw ApiProblem.invalid("摄像机序列号与绑定不一致");
+                if("AVAILABLE".equals(e.payload().path("deviceAccess").asText())&&!e.payload().path("serialNumber").asText().equals(prior.expectedSerial()))throw ApiProblem.invalid("摄像机序列号与绑定不一致");
             }
             if(e.payload().has("monitoringPointId")&&!Objects.equals(context.monitoringPointId(),e.payload().path("monitoringPointId").asText()))throw ApiProblem.invalid("观察点位与当前 IPC 绑定不一致");
-            String hash=hash(wire);
-            if(prior.get("envelope_hash")!=null){
-                if(!hash.equals(prior.get("envelope_hash")))throw new ApiProblem(409,"EVENT_ID_CONFLICT","同一事件 ID 内容不同");
+            if(prior.receiptHash()!=null){
+                if(!hash.equals(prior.receiptHash()))throw new ApiProblem(409,"EVENT_ID_CONFLICT","同一事件 ID 内容不同");
                 return "DUPLICATE";
             }
             // Registration normally creates the runtime row. Only older incomplete assets need this repair.
@@ -44,9 +46,9 @@ public class DeviceStateService {
                 store.db.update("INSERT INTO device_runtime_state(device_id) VALUES(?)",e.deviceId());
                 state=lockState(e.deviceId());
             }
-            boolean stale=prior.get("last_sequence") instanceof Number last && last.longValue()>=e.sequence();
-            if(physical && prior.get("checked_at")!=null)
-                stale|=!e.occurredAt().isAfter(DbTime.instant(prior.get("checked_at")));
+            boolean stale=prior.sequence()!=null && prior.sequence()>=e.sequence();
+            if(physical && prior.checkedAt()!=null)
+                stale|=!e.occurredAt().isAfter(prior.checkedAt());
             String result=stale?"IGNORED_STALE":"APPLIED";
             store.db.update("INSERT INTO device_event_receipt(source,event_id,envelope_hash,device_id,processing_status,received_at) VALUES(?,?,?,?,?,?)",e.source(),e.eventId(),hash,e.deviceId(),result,ts(e.receivedAt()));
             if(!e.eventType().equals("HEARTBEAT"))store.db.update("""
@@ -55,7 +57,7 @@ public class DeviceStateService {
                 """,e.eventId(),e.parkId(),e.deviceId(),e.eventType(),e.sessionEpoch(),e.sequence(),ts(e.occurredAt()),ts(e.receivedAt()),e.traceId(),e.source(),result,serialize(e.payload()),hash,partition,offset,Integer.toString(e.schemaVersion()),e.streamKey(),e.sequence());
             if(stale)return result;
             store.db.update("INSERT INTO device_stream_cursor(device_id,session_epoch,stream_key,last_sequence,last_event_id,last_envelope_hash,received_at) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE last_sequence=VALUES(last_sequence),last_event_id=VALUES(last_event_id),last_envelope_hash=VALUES(last_envelope_hash),received_at=VALUES(received_at)",e.deviceId(),e.sessionEpoch(),e.streamKey(),e.sequence(),e.eventId(),hash,ts(e.receivedAt()));
-            if(physical)return acceptCamera(e,state);
+            if(physical)return acceptCamera(e,state,prior);
             long version=((Number)state.get("version")).longValue();boolean changed=false;
             if(e.eventType().equals("HEARTBEAT")) {
                 var previous=DbTime.instant(state.get("last_heartbeat_received_at"));
@@ -95,7 +97,7 @@ public class DeviceStateService {
         // Establish the per-device write fence before the first consistent read. MySQL locks
         // both the asset and its runtime row, in the same order as expiry and reconfiguration.
         var rows=store.db.queryForList("""
-            SELECT s.device_id,s.version,s.connectivity_status,s.data_freshness,s.operating_mode,
+            SELECT s.device_id,s.version,s.session_epoch,s.connectivity_status,s.data_freshness,s.operating_mode,
                    s.last_heartbeat_received_at,s.last_business_data_received_at
             FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id
             WHERE d.id=? FOR UPDATE
@@ -104,25 +106,15 @@ public class DeviceStateService {
         return rows.getFirst();
     }
 
-    private Map<String,Object> priorObservation(VideoDeviceEvent event, boolean camera) {
-        // Each join uses its table's full unique key. Keep receipt/cursor reads outside the
-        // locking SELECT so new IDs cannot acquire unrelated InnoDB gap locks.
-        String fields=camera ? ",k.collector_id,k.expected_serial,o.checked_at" : "";
-        String bindings=camera ? """
-            LEFT JOIN camera_connection k ON k.device_id=d.id AND k.enabled=TRUE
-            LEFT JOIN camera_collection_state o ON o.device_id=d.id
-            """ : "";
-        return store.db.queryForMap("SELECT r.envelope_hash,c.last_sequence"+fields+" FROM device d " + """
-            LEFT JOIN device_event_receipt r ON r.source=? AND r.event_id=?
-            LEFT JOIN device_stream_cursor c ON c.device_id=d.id AND c.session_epoch=? AND c.stream_key=?
-            """ + bindings + " WHERE d.id=?",
-            event.source(),event.eventId(),event.sessionEpoch(),event.streamKey(),event.deviceId());
-    }
-
-    private String acceptCamera(VideoDeviceEvent e,Map<String,Object> state) {
+    private String acceptCamera(VideoDeviceEvent e, Map<String,Object> state, DeviceSessions.ObservationContext prior) {
         var p=e.payload();
         String access=p.path("deviceAccess").asText();
+        String stream=p.path("streamStatus").asText();
         String connection=switch(access){case "AVAILABLE"->"ONLINE";case "UNREACHABLE"->"OFFLINE";default->"UNKNOWN";};
+        boolean changed=!connection.equals(state.get("connectivity_status"))
+            || !"FRESH".equals(state.get("data_freshness")) || !"UNKNOWN".equals(state.get("operating_mode"))
+            || ((Number)state.get("session_epoch")).longValue()!=e.sessionEpoch()
+            || !access.equals(prior.deviceAccess()) || !stream.equals(prior.streamStatus());
         long version=((Number)state.get("version")).longValue()+1;
         if(!connection.equals(state.get("connectivity_status"))) {
             transition(e,"CONNECTIVITY",state.get("connectivity_status").toString(),connection,version);
@@ -130,11 +122,45 @@ public class DeviceStateService {
             // physical sample cannot masquerade as an immediate observation during correlation.
             if(!connection.equals("UNKNOWN"))events.append(connection.equals("ONLINE")?"DeviceConnectionRestored":"DeviceConnectionLost",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.occurredAt(),"occurredAt",e.occurredAt(),"ingestedAt",e.receivedAt()));
         }
-        store.db.update("INSERT INTO camera_collection_state(device_id,collector_id,device_access,stream_status,checked_at,received_at,model,firmware,serial_number) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE collector_id=VALUES(collector_id),device_access=VALUES(device_access),stream_status=VALUES(stream_status),checked_at=VALUES(checked_at),received_at=VALUES(received_at),model=VALUES(model),firmware=VALUES(firmware),serial_number=VALUES(serial_number)",e.deviceId(),p.path("collectorId").asText(),access,p.path("streamStatus").asText(),ts(e.occurredAt()),ts(e.receivedAt()),p.path("model").asText(null),p.path("firmware").asText(null),p.path("serialNumber").asText(null));
-        store.db.update("UPDATE device_runtime_state SET connectivity_status=?,operating_mode='UNKNOWN',data_freshness='FRESH',last_business_data_received_at=?,last_heartbeat_received_at=?,session_epoch=?,version=?,updated_at=? WHERE device_id=?",connection,ts(e.occurredAt()),connection.equals("ONLINE")?ts(e.occurredAt()):state.get("last_heartbeat_received_at"),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
+        advanceCamera(e, prior, connection, access, stream, version);
+        // Every accepted sample advances the alarm cursor, even when two consecutive failures
+        // look alike. Only the extra state-change notification is conditional.
         events.append("DeviceObservationAccepted",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"eventType",e.eventType(),"payload",p,"streamKey",e.streamKey(),"sequence",e.sequence(),"sessionEpoch",e.sessionEpoch(),"occurredAt",e.occurredAt(),"receivedAt",e.occurredAt(),"ingestedAt",e.receivedAt(),"stateVersion",version));
-        events.append("DeviceRuntimeStateChanged",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"connectivityStatus",connection,"receivedAt",e.occurredAt()));
+        if(changed)events.append("DeviceRuntimeStateChanged",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"connectivityStatus",connection,"receivedAt",e.occurredAt()));
         return "APPLIED";
+    }
+
+    private void advanceCamera(VideoDeviceEvent e, DeviceSessions.ObservationContext prior,
+                               String connection, String access, String stream, long version) {
+        var p=e.payload();
+        var checked=ts(e.occurredAt());
+        var received=ts(e.receivedAt());
+        // Provision once under the same device lock. Subsequent samples need a single write
+        // for both projections. Keep the previous successful heartbeat when access fails.
+        if(prior.checkedAt()==null) {
+            store.db.update("""
+                INSERT INTO camera_collection_state(device_id,collector_id,device_access,stream_status,
+                  checked_at,received_at,model,firmware,serial_number) VALUES(?,?,?,?,?,?,?,?,?)
+                """,e.deviceId(),prior.collectorId(),access,stream,checked,received,
+                p.path("model").asText(null),p.path("firmware").asText(null),p.path("serialNumber").asText(null));
+            store.db.update("""
+                UPDATE device_runtime_state SET connectivity_status=?,operating_mode='UNKNOWN',data_freshness='FRESH',
+                  last_business_data_received_at=?,last_heartbeat_received_at=COALESCE(?,last_heartbeat_received_at),
+                  session_epoch=?,version=?,updated_at=? WHERE device_id=?
+                """,connection,checked,"ONLINE".equals(connection)?checked:null,e.sessionEpoch(),version,received,e.deviceId());
+            return;
+        }
+        int updated=store.db.update("""
+            UPDATE device_runtime_state s JOIN camera_collection_state o ON o.device_id=s.device_id
+            SET s.connectivity_status=?,s.operating_mode='UNKNOWN',s.data_freshness='FRESH',
+                s.last_business_data_received_at=?,s.last_heartbeat_received_at=COALESCE(?,s.last_heartbeat_received_at),
+                s.session_epoch=?,s.version=?,s.updated_at=?,o.collector_id=?,o.device_access=?,o.stream_status=?,
+                o.checked_at=?,o.received_at=?,o.model=?,o.firmware=?,o.serial_number=?
+            WHERE s.device_id=?
+            """,connection,checked,"ONLINE".equals(connection)?checked:null,e.sessionEpoch(),version,received,
+            prior.collectorId(),access,stream,checked,received,p.path("model").asText(null),
+            p.path("firmware").asText(null),p.path("serialNumber").asText(null),e.deviceId());
+        if(updated==0)throw new IllegalStateException("Camera projection disappeared while locked");
     }
     private void transition(VideoDeviceEvent e,String dimension,String old,String next,long version) {
         store.db.update("INSERT INTO device_status_history(device_id,state_dimension,old_value,new_value,source_event_id,occurred_at,received_at,stream_key,stream_sequence,state_version) VALUES(?,?,?,?,?,?,?,?,?,?)",e.deviceId(),dimension,old,next,e.eventId(),ts(e.occurredAt()),ts(e.receivedAt()),e.streamKey(),e.sequence(),version);

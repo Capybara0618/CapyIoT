@@ -141,7 +141,8 @@ final class DeviceStateReplay {
     for (var event : events) counts.merge(event.get("event_type").toString(),1,Integer::sum);
     assertEquals(camera
         ? Map.of("DeviceConnectionLost",1,"DeviceConnectionRestored",3,
-            "DeviceRuntimeStateChanged",140,"DeviceObservationAccepted",140)
+            // First sample, stream loss/recheck/recovery, offline/online and auth loss/recovery.
+            "DeviceRuntimeStateChanged",8,"DeviceObservationAccepted",140)
         : Map.of("DeviceRuntimeStateChanged",1,"DeviceConnectionRestored",1), counts);
     facts.put("eventCounts",counts);
     facts.put("orderedEvents",hash(events.stream().map(Object::toString).toList()));

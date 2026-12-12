@@ -269,6 +269,61 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void unchangedCameraEvidenceSurvivesRollbackReplayAndStreamRecovery() {
+    var created=create("CAMERA-WINDOW",DeviceType.IPC,"AREA-1-1",Map.of());
+    String id=created.path("device").path("deviceId").asText();
+    cameras.configure(supervisor,id,key(),new CameraConnections.Configure("fixture","SERIAL",true,0L));
+    assets.updateDevice(supervisor,key(),id,
+        new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.IN_SERVICE,1L));
+    var session=sessions.create(new DeviceSessions.SessionCommand(
+        id,created.path("deviceSecret").asText(),"camera"));
+    Instant at=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS).minusSeconds(1);
+    java.util.function.BiFunction<Integer,String,io.capyiot.contract.VideoDeviceEvent> report=(seq,stream)->{
+      var time=at.plusMillis(seq);
+      var p=json.createObjectNode().put("collectorId","fixture").put("resourceType","DEVICE")
+          .put("resourceKey","device").put("deviceAccess","AVAILABLE").put("streamStatus",stream)
+          .put("serialNumber","SERIAL").put("firmware","v"+seq);
+      return new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"camera","CAMERA_REPORT",
+          io.capyiot.contract.CameraReport.STREAM,seq,time,p,"CAMPUS-A","IPC","HIKVISION",
+          session.sessionEpoch(),session.credentialVersion(),time.plusMillis(10),key(),"device-ingestion");
+    };
+    assertEquals("APPLIED",states.accept(report.apply(1,"AVAILABLE"),0,1));
+    assertEquals("APPLIED",states.accept(report.apply(2,"UNAVAILABLE"),0,2));
+    var next=report.apply(3,"UNAVAILABLE");
+    store.tx.executeWithoutResult(tx->{
+      assertEquals("APPLIED",states.accept(next,0,3));
+      tx.setRollbackOnly();
+    });
+    assertEquals("v2",store.db.queryForObject(
+        "SELECT firmware FROM camera_collection_state WHERE device_id=?",String.class,id));
+    assertEquals("APPLIED",states.accept(next,0,3));
+    assertEquals("DUPLICATE",states.accept(next,0,4));
+    assertEquals(3L,store.db.queryForObject("""
+        SELECT p.sequence_no FROM device_fault_position p JOIN outbox_event o
+          ON p.event_id=o.event_id AND p.source_outbox_id=o.id
+        WHERE p.device_id=? AND o.event_type='DeviceObservationAccepted'
+        """, Long.class,id));
+    assertEquals("APPLIED",states.accept(report.apply(4,"AVAILABLE"),0,5));
+    assertEquals("APPLIED",states.accept(report.apply(5,"AVAILABLE"),0,6));
+    var state=store.db.queryForMap("""
+        SELECT c.firmware,c.checked_at,c.received_at,s.last_heartbeat_received_at,s.last_business_data_received_at
+        FROM device_runtime_state s JOIN camera_collection_state c ON c.device_id=s.device_id WHERE s.device_id=?
+        """,id);
+    assertEquals("v5",state.get("firmware"));
+    assertEquals(at.plusMillis(15),DbTime.instant(state.get("received_at")));
+    for (String column:List.of("checked_at","last_heartbeat_received_at","last_business_data_received_at"))
+      assertEquals(at.plusMillis(5),DbTime.instant(state.get(column)));
+    assertEquals(5,store.db.queryForObject("""
+        SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceObservationAccepted'
+        """,Integer.class,id));
+    assertEquals(3,store.db.queryForObject("""
+        SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceRuntimeStateChanged'
+        """,Integer.class,id));
+    assertEquals(0,states.expire(at.plusSeconds(60).plusMillis(4),45,120));
+    assertEquals(1,states.expire(at.plusSeconds(60).plusMillis(6),45,120));
+  }
+
+  @Test
   void physicalCameraReportsAreBoundFreshAndDoNotConfuseCollectorLossWithCameraLoss() throws Exception {
     var created=create("REAL-CAMERA",DeviceType.IPC,"AREA-1-1",Map.of());
     String id=created.path("device").path("deviceId").asText();
