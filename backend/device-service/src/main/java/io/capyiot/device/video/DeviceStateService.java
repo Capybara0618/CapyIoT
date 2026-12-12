@@ -74,18 +74,35 @@ public class DeviceStateService {
                         events.append("DeviceConnectionRestored",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.receivedAt()));
                         connectivity="ONLINE";
                     }
-                    store.db.update("UPDATE device_runtime_state SET connectivity_status=?,last_heartbeat_received_at=?,heartbeat_generation=heartbeat_generation+1,session_epoch=?,version=?,updated_at=? WHERE device_id=?",connectivity,ts(e.receivedAt()),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
+                    store.db.update("UPDATE device_runtime_state SET connectivity_status=?,last_heartbeat_received_at=?,heartbeat_generation=heartbeat_generation+1,session_epoch=?,version=?,updated_at=GREATEST(updated_at,?) WHERE device_id=?",connectivity,ts(e.receivedAt()),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
                 }
             } else {
                 var previous=DbTime.instant(state.get("last_business_data_received_at"));
                 boolean fresh=previous==null||e.receivedAt().isAfter(previous);
-                if(fresh) {
-                    if(!state.get("data_freshness").equals("FRESH")){version++;transition(e,"DATA_FRESHNESS",state.get("data_freshness").toString(),"FRESH",version);changed=true;}
-                    String mode=state.get("operating_mode").toString();
-                    if(e.eventType().equals("STATUS_OBSERVATION")&&e.payload().path("observationType").asText().equals("OPERATING_MODE")&&e.payload().path("quality").asText().equals("GOOD")) {
-                        String value=e.payload().path("value").asText();if(!mode.equals(value)){version++;transition(e,"OPERATING_MODE",mode,value,version);mode=value;changed=true;}
+                String freshness=state.get("data_freshness").toString();
+                if(fresh && !freshness.equals("FRESH")) {
+                    version++;transition(e,"DATA_FRESHNESS",freshness,"FRESH",version);
+                    freshness="FRESH";changed=true;
+                }
+                // The stream cursor above orders mode samples. Another stream can have a
+                // later receipt time (or share the same millisecond) without superseding mode.
+                String mode=state.get("operating_mode").toString();
+                if(e.eventType().equals("STATUS_OBSERVATION")
+                    && e.payload().path("observationType").asText().equals("OPERATING_MODE")
+                    && e.payload().path("quality").asText().equals("GOOD")) {
+                    String value=e.payload().path("value").asText();
+                    if(!mode.equals(value)){
+                        version++;transition(e,"OPERATING_MODE",mode,value,version);
+                        mode=value;changed=true;
                     }
-                    store.db.update("UPDATE device_runtime_state SET operating_mode=?,data_freshness='FRESH',last_business_data_received_at=?,session_epoch=?,version=?,updated_at=? WHERE device_id=?",mode,ts(e.receivedAt()),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
+                }
+                if(fresh || changed) {
+                    store.db.update("""
+                        UPDATE device_runtime_state SET operating_mode=?,data_freshness=?,
+                          last_business_data_received_at=?,session_epoch=?,version=?,
+                          updated_at=GREATEST(updated_at,?) WHERE device_id=?
+                        """,mode,freshness,ts(fresh?e.receivedAt():previous),e.sessionEpoch(),
+                        version,ts(e.receivedAt()),e.deviceId());
                 }
                 events.append("DeviceObservationAccepted",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"eventType",e.eventType(),"payload",e.payload(),"streamKey",e.streamKey(),"sequence",e.sequence(),"sessionEpoch",e.sessionEpoch(),"occurredAt",e.occurredAt(),"receivedAt",e.receivedAt(),"stateVersion",version));
             }
@@ -203,7 +220,7 @@ public class DeviceStateService {
                     version++;serverTransition(id,"DATA_FRESHNESS","FRESH","STALE",now,version);
                     store.db.update("UPDATE device_runtime_state SET data_freshness='STALE' WHERE device_id=?",id);
                 }
-                if(version!=original)store.db.update("UPDATE device_runtime_state SET version=?,updated_at=? WHERE device_id=?",version,ts(now),id);
+                if(version!=original)store.db.update("UPDATE device_runtime_state SET version=?,updated_at=GREATEST(updated_at,?) WHERE device_id=?",version,ts(now),id);
                 return version!=original;
             }));if(result)changed++;
         }

@@ -965,6 +965,61 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void operatingModeFollowsItsStreamEvenWhenAnotherTopicArrivesFirst() {
+    var created = activeDevice("IPC-CROSS-STREAM");
+    String id = created.path("device").path("deviceId").asText();
+    var session = sessions.create(
+        new DeviceSessions.SessionCommand(id, created.path("deviceSecret").asText(), "mode"));
+    var last = Instant.ofEpochMilli(System.currentTimeMillis()).plusSeconds(10);
+    var fault = event(id, session, "mode", "DEVICE_FAULT", "EVENT/DEVICE/device", 17, last,
+        Map.of("resourceType", "DEVICE", "resourceKey", "device", "faultCode", "CAMERA_OVERHEAT"));
+    String stream = "STATUS/DEVICE/device/OPERATING_MODE";
+    var low = event(id, session, "mode", "STATUS_OBSERVATION", stream, 1, last.minusSeconds(5),
+        Map.of("resourceType", "DEVICE", "resourceKey", "device", "observationType",
+            "OPERATING_MODE", "quality", "GOOD", "value", "LOW_POWER"));
+    var normal = event(id, session, "mode", "STATUS_OBSERVATION", stream, 2, last,
+        Map.of("resourceType", "DEVICE", "resourceKey", "device", "observationType",
+            "OPERATING_MODE", "quality", "GOOD", "value", "NORMAL"));
+    String query = "SELECT * FROM device_runtime_state WHERE device_id=?";
+    assertEquals("APPLIED", states.accept(fault, 2, 0));
+    var before = store.db.queryForMap(query, id);
+    assertEquals("APPLIED", states.accept(low, 2, 1));
+    var delayed = store.db.queryForMap(query, id);
+    assertEquals("LOW_POWER", delayed.get("operating_mode"));
+    assertEquals(last, DbTime.instant(delayed.get("last_business_data_received_at")));
+    assertEquals(before.get("updated_at"), delayed.get("updated_at"));
+
+    assertEquals("APPLIED", states.accept(normal, 2, 2));
+    assertEquals("DUPLICATE", states.accept(normal, 2, 2));
+    var old = event(id, session, "mode", "STATUS_OBSERVATION", stream, 1, last.plusSeconds(5),
+        Map.of("resourceType", "DEVICE", "resourceKey", "device", "observationType",
+            "OPERATING_MODE", "quality", "GOOD", "value", "LOW_POWER"));
+    assertEquals("IGNORED_STALE", states.accept(old, 2, 3));
+    var current = store.db.queryForMap(query, id);
+    assertEquals("NORMAL", current.get("operating_mode"));
+    assertEquals(last, DbTime.instant(current.get("last_business_data_received_at")));
+    assertEquals(((Number) before.get("version")).longValue() + 2,
+        ((Number) current.get("version")).longValue());
+    assertEquals(2, store.db.queryForObject("""
+        SELECT COUNT(*) FROM device_status_history WHERE device_id=? AND state_dimension='OPERATING_MODE'
+        """, Integer.class, id));
+    assertEquals(2L, store.db.queryForObject("""
+        SELECT sequence_no FROM device_fault_position WHERE device_id=? AND stream_key=?
+        """, Long.class, id, stream));
+
+    states.expire(last.plusSeconds(121), 45, 120);
+    var late = event(id, session, "mode", "STATUS_OBSERVATION", stream, 3, last.minusSeconds(1),
+        Map.of("resourceType", "DEVICE", "resourceKey", "device", "observationType",
+            "OPERATING_MODE", "quality", "GOOD", "value", "LOW_POWER"));
+    assertEquals("APPLIED", states.accept(late, 2, 4));
+    var expired = store.db.queryForMap(query, id);
+    assertEquals("LOW_POWER", expired.get("operating_mode"));
+    assertEquals("STALE", expired.get("data_freshness"));
+    assertEquals(last, DbTime.instant(expired.get("last_business_data_received_at")));
+    assertEquals(last.plusSeconds(121), DbTime.instant(expired.get("updated_at")));
+  }
+
+  @Test
   void independentStreamsRejectDuplicatesAndOldSequencesWithoutExtendingHeartbeat() {
     var d = activeDevice("IPC-STREAM");
     String id = d.path("device").path("deviceId").asText();
