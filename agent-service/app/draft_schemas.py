@@ -26,7 +26,7 @@ class PrepareWorkOrder(BaseModel):
     evidenceReferenceIds: list[ID] = Field(
         default_factory=list,
         max_length=20,
-        description="填写本轮覆盖所有目标的 evidenceId。手工草稿引用设备列表或详情，故障草稿引用对应故障详情。businessEvidenceId 不能代替查询引用。",
+        description="填写本轮覆盖所有目标的 evidenceId。手工草稿逐台引用设备详情，故障草稿引用对应故障详情。列表和 businessEvidenceId 不能代替详情查询引用。",
     )
 
     @model_validator(mode="after")

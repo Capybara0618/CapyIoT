@@ -426,6 +426,12 @@ class DraftService:
 
     def tool(self):
         async def invoke(ctx, **arguments):
+            if not ctx.deps.draft_requested or ctx.deps.book.draft_ready:
+                return {
+                    "status": "REJECTED",
+                    "errorCode": "DRAFT_NOT_REQUESTED_OR_ALREADY_PREPARED",
+                    "safeMessage": "只有本轮明确提出派修请求才能准备一份待确认草稿。",
+                }
             try:
                 return await self.prepare(arguments, ctx.deps, ctx.tool_call_id)
             except ValidationError:

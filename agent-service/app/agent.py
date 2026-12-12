@@ -32,6 +32,7 @@ from pydantic_ai.usage import RunUsage
 
 from app.business_client import BusinessApiClient, Principal
 from app.config import Settings
+from app.draft_intent import requested_proposal
 from app.errors import ServiceError
 from app.investigation import Answer, EvidenceBook, Investigation
 
@@ -66,6 +67,7 @@ class AgentDeps:
     emit: Callable[[str, dict], Awaitable[None]] = field(default=no_event, repr=False)
     book: EvidenceBook = field(default_factory=EvidenceBook, repr=False)
     query_fingerprints: set[str] = field(default_factory=set, repr=False)
+    draft_requested: bool = False
 
 
 @dataclass(kw_only=True)
@@ -79,6 +81,14 @@ class QueryNotice(InstructionCapabilityPart, namespace="capyiot_query"):
 
 
 class QueryGuidance(AbstractCapability[AgentDeps]):
+    async def prepare_tools(self, ctx, tool_defs):
+        if (
+            ctx.deps.draft_requested and not ctx.deps.book.draft_ready
+            and {"agent.draft.prepare", "workorder.create"} <= ctx.deps.principal.permissions
+        ):
+            return tool_defs
+        return [tool for tool in tool_defs if tool.name != "prepare_work_order"]
+
     async def before_model_request(self, ctx, request_context):
         if guidance := ctx.deps.book.guidance():
             ctx.enqueue(
@@ -224,6 +234,7 @@ class OpsAgent:
         deps.principal.require("agent.use")
         if not content.strip() or len(content) > self.settings.max_input_chars:
             raise ServiceError("INVALID_ARGUMENT", 400, "消息为空或超出输入上限")
+        deps.draft_requested = requested_proposal(content)
         usage = RunUsage()
         try:
             async with asyncio.timeout(self.settings.run_timeout_seconds):
