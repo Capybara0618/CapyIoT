@@ -249,6 +249,65 @@ test('evidence is grouped, paged, escaped and secrets are redacted', async ({ pa
   await expect(group.locator('pre').first()).toContainText('<img src=x onerror=alert(1)>')
   await expect(d.locator('img')).toHaveCount(0)
 })
+test('先展示排查对象和反证，进一步核查只显示当前可见依据', async ({ page }) => {
+  const state = await fixture(page, true)
+  Object.assign(state.issue.detail, {
+    diagnosis: {
+      kind: 'UPSTREAM',
+      priorityDeviceId: 'switch-1',
+      summary: '多台设备同时失联',
+      supportingEvidence: ['两条支路在同一时间中断'],
+      counterEvidence: ['缺少供电记录'],
+      nextSteps: ['核查上联端口'],
+      evidenceIds: ['e-0', 'missing'],
+      observedAt: state.issue.openedAt,
+    },
+  })
+  Object.assign(state.issue.devices[0]!, {
+    healthReason: '上联状态待查',
+    healthObservedAt: state.issue.openedAt,
+  })
+  const dialog = await open(page)
+  const block = dialog.getByRole('region', { name: '排查建议' })
+  await expect(block.getByRole('link')).toHaveAttribute('href', '/devices?id=switch-1')
+  await expect(block).toContainText('缺少供电记录')
+  await expect(dialog).toContainText('上联状态待查')
+  await block.getByText('查看判断依据').click()
+  await expect(block.getByText('两条支路在同一时间中断')).toBeVisible()
+  await expect(block).not.toContainText('hidden-secret')
+  await expect(block.getByRole('checkbox')).toHaveCount(0)
+  expect(state.writes).toEqual([])
+})
+
+test('证据不足时不推荐具体设备，已确认根因优先于旧建议', async ({ page }) => {
+  const state = await fixture(page)
+  Object.assign(state.issue.detail, {
+    diagnosis: {
+      kind: 'INSUFFICIENT',
+      priorityDeviceId: 'switch-1',
+      summary: '缺少现场记录',
+      supportingEvidence: [],
+      counterEvidence: [],
+      nextSteps: [],
+      evidenceIds: [],
+      observedAt: null,
+    },
+  })
+  const dialog = await open(page)
+  const block = dialog.getByRole('region', { name: '排查建议' })
+  await expect(block).toContainText('信息待补充')
+  await expect(block.getByRole('link')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  Object.assign(state.issue.detail, {
+    rootCauseStatus: 'CONFIRMED',
+    confirmedRootCauseText: '光纤折损',
+  })
+  await open(page)
+  await expect(block).toHaveCount(0)
+  await expect(dialog).toContainText('光纤折损')
+})
+
 test('关联路径说明发生顺序，根因提交仅引用主动选择且仍关联的证据', async ({ page }) => {
   const state = await fixture(page)
   const issue = state.issue

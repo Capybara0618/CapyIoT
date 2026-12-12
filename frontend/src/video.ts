@@ -105,7 +105,18 @@ export interface Evidence {
   anomalyId?: string
   summaryJson?: unknown
 }
+export interface Diagnosis {
+  kind: 'UPSTREAM' | 'DEVICE' | 'STREAM' | 'RECORDING' | 'INSUFFICIENT' | 'RECOVERED'
+  priorityDeviceId: string | null
+  summary: string
+  supportingEvidence: string[]
+  counterEvidence: string[]
+  nextSteps: string[]
+  evidenceIds: string[]
+  observedAt: string | null
+}
 export interface Anomaly {
+  diagnosis?: Diagnosis | null
   anomalyId: string
   deviceId: string
   anomalyType: string
@@ -132,6 +143,7 @@ export interface CorrelationCandidate {
   lateClues?: { deviceId: string; observedAt: string; reason: string }[]
 }
 export interface Incident {
+  diagnosis?: Diagnosis | null
   incidentId: string
   incidentNo: string
   title: string
@@ -154,6 +166,8 @@ export interface Incident {
   noDispatchAt?: string
 }
 export interface IssueDevice {
+  healthReason?: string | null
+  healthObservedAt?: string | null
   deviceId: string
   name: string
   assetCode: string

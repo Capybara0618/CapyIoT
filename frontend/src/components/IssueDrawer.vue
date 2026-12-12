@@ -5,6 +5,7 @@ import ReadState from './ReadState.vue'
 import IncidentEvidenceGroups from './IncidentEvidenceGroups.vue'
 import IncidentClosurePanel from './IncidentClosurePanel.vue'
 import IncidentCorrelation from './IncidentCorrelation.vue'
+import IssueDiagnosis from './IssueDiagnosis.vue'
 import {
   allowed,
   command,
@@ -183,6 +184,7 @@ watch(
         {{ value.affectedCount }} 台设备 ·
         {{ [...new Set(value.devices.map((d) => d.areaPath || '位置待补充'))].join('、') }}
       </p>
+      <IssueDiagnosis v-if="!action && !terminal" :key="value.issueKey" :issue="value" />
       <IncidentCorrelation
         v-if="incident && (!action || action === 'cause' || action === 'reject')"
         :issue="value"
@@ -297,7 +299,13 @@ watch(
               <RouterLink :to="{ path: '/devices', query: { id: d.deviceId } }">{{
                 d.name
               }}</RouterLink><span
-                >{{ label(d.connectivityStatus) }} · {{ label(d.healthStatus) }}</span
+                >{{ label(d.connectivityStatus) }} · {{ label(d.healthStatus) }}
+                <small v-if="d.healthReason" class="health-reason"
+                  >{{ d.healthReason
+                  }}<template v-if="d.healthObservedAt">
+                    · {{ formatTime(d.healthObservedAt) }}</template
+                  ></small
+                ></span
               >
             </li>
           </ul>
@@ -362,3 +370,10 @@ watch(
     </template>
   </DetailDrawer>
 </template>
+<style scoped>
+.health-reason {
+  display: block;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+</style>

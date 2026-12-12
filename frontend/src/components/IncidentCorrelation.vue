@@ -23,7 +23,11 @@ function interval(seconds?: number) {
 }
 </script>
 <template>
-  <section v-if="candidates.length" class="correlation" aria-label="故障关联依据">
+  <section
+    v-if="candidates.length || issue.detail?.rootCauseStatus === 'CONFIRMED'"
+    class="correlation"
+    aria-label="故障关联依据"
+  >
     <h3><Network :size="17" />关联依据</h3>
     <div v-for="item in candidates" :key="item.candidateId" class="candidate">
       <p>
@@ -38,7 +42,10 @@ function interval(seconds?: number) {
         <summary>事发时的直连关系 · {{ item.evidencePathJson.length }} 条</summary>
         <ol>
           <li v-for="(edge, i) in item.evidencePathJson" :key="i">
-            <span>{{ devices.get(edge.downstreamDeviceId) ?? '下联设备' }}</span>
+            <span
+              >{{ devices.get(edge.upstreamSwitchId) ?? '上联设备' }} →
+              {{ devices.get(edge.downstreamDeviceId) ?? '下联设备' }}</span
+            >
             <span>{{ interval(edge.deltaSeconds) }}</span>
             <small v-if="edge.downstreamObservedAt"
               >下联异常 {{ formatTime(edge.downstreamObservedAt) }}</small
