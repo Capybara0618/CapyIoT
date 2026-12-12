@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -10,66 +9,11 @@ from pydantic_ai import Tool
 from starlette.concurrency import run_in_threadpool
 
 from app import tool_schemas as s
+from app.business_queries import CONTRACTS, BusinessQueries
 from app.errors import ServiceError
 from app.repository import fingerprint
 
 LOG = logging.getLogger("capyiot.agent.tools")
-CONTRACTS = {
-    "query_devices": (
-        s.QueryDevices,
-        s.Page[s.Device],
-        "device",
-        "按设备名称、资产编码及状态查询当前可见设备；keyword 不匹配 deviceId，已知 ID 时使用 get_device_detail。空结果只表示筛选条件没有匹配记录。",
-    ),
-    "get_device_detail": (
-        s.DeviceIdentity,
-        s.DeviceDetail,
-        "device",
-        "核查指定设备资产、独立状态和关系；在线不代表录像正常。",
-    ),
-    "get_device_status_history": (
-        s.StatusHistory,
-        s.Page[s.StateChange],
-        "device",
-        "查询设备有意义的状态变化，区分发生时间和接收时间。",
-    ),
-    "query_anomalies": (
-        s.QueryAnomalies,
-        s.Page[s.Anomaly],
-        "fault",
-        "查询异常及其恢复状态，不把异常等同于已确认故障。",
-    ),
-    "get_incident_detail": (
-        s.IncidentIdentity,
-        s.IncidentDetail,
-        "fault",
-        "读取故障证据和根因状态；候选根因不等于已确认根因。",
-    ),
-    "query_incidents": (
-        s.QueryIncidents,
-        s.Page[s.Incident],
-        "fault",
-        "查询当前可见故障，按状态、优先级、设备或区域筛选。",
-    ),
-    "get_topology_context": (
-        s.TopologyQuery,
-        s.Topology,
-        "device",
-        "读取网络、供电、录像关系及历史关系时刻；节点状态仍为当前状态，拓扑只提供关联线索。",
-    ),
-    "query_work_orders": (
-        s.QueryOrders,
-        s.Page[s.Order],
-        "workorder",
-        "只读查询维修工单，不创建、不修改或关闭工单。",
-    ),
-    "get_maintenance_history": (
-        s.MaintenanceQuery,
-        s.Page[s.Maintenance],
-        "workorder",
-        "核查设备或指定工单的实际维修和独立验收记录。",
-    ),
-}
 
 
 def query_summary(name, data, empty, sampled):
@@ -158,143 +102,6 @@ def source_objects(data, arguments):
     visit(data)
     return list(found.values())[:100]
 
-
-def bounded_projection(value, limit=100):
-    truncated = False
-
-    def visit(item):
-        nonlocal truncated
-        if isinstance(item, str) and len(item) > 1000:
-            truncated = True
-            return item[:1000]
-        if isinstance(item, list):
-            if len(item) > limit:
-                truncated = True
-            return [visit(child) for child in item[:limit]]
-        if isinstance(item, dict):
-            return {key: visit(child) for key, child in item.items()}
-        return item
-
-    return visit(value), lambda: truncated
-
-
-class BusinessQueries:
-    def __init__(self, settings):
-        self.settings = settings
-
-    async def fetch(self, name, raw_arguments, principal, business, correlation):
-        if name not in CONTRACTS:
-            raise ServiceError("TOOL_NOT_ALLOWED", 403, "工具未开放")
-        arguments = CONTRACTS[name][0].model_validate(raw_arguments)
-        values = arguments.model_dump(mode="json", by_alias=True, exclude_none=True)
-        if isinstance(arguments, s.TimeRange):
-            values.pop("from", None)
-            values.pop("to", None)
-            values.update(arguments.bounded(self.settings.max_query_days))
-        identity = None
-        if name in {"get_device_detail", "get_device_status_history"}:
-            identity = values.pop("deviceId")
-        if name == "get_incident_detail":
-            identity = values.pop("incidentId")
-        if name == "get_maintenance_history":
-            device, order = values.pop("deviceId", None), values.pop("workOrderId", None)
-            if order:
-                row = await business.read("_get_work_order", principal, correlation, identity=order)
-                matches = not device or any(
-                    item.get("deviceId") == device for item in row.get("deviceItems", [])
-                )
-                date = (
-                    datetime.fromisoformat(row["createdAt"].replace("Z", "+00:00"))
-                    if row.get("createdAt")
-                    else None
-                )
-                if values.get("from") and (
-                    date is None
-                    or not datetime.fromisoformat(values["from"])
-                    <= date
-                    < datetime.fromisoformat(values["to"])
-                ):
-                    matches = False
-                rows = [row] if matches and values["page"] == 1 else []
-                raw = {
-                    "items": rows,
-                    "total": 1 if matches else 0,
-                    "page": values["page"],
-                    "size": values["size"],
-                }
-            else:
-                raw = await business.read(
-                    name, principal, correlation, identity=device, filters=values
-                )
-        else:
-            raw = await business.read(
-                name, principal, correlation, identity=identity, filters=values
-            )
-        # Validate the typed projection before it enters model context. Raw payload fields are dropped.
-        recent_evidence_cut = False
-        if name == "get_incident_detail" and isinstance(raw.get("evidenceReferences"), list):
-            # The domain returns chronological observations. Keep the newest evidence,
-            # including recovery, rather than filling model context with old repeats.
-            references = raw["evidenceReferences"]
-            recent_evidence_cut = len(references) > 100
-            raw = {**raw, "evidenceReferences": references[-100:]}
-        clipped, truncated = bounded_projection(raw)
-        projected = CONTRACTS[name][1].model_validate(clipped).model_dump(mode="json")
-        if (name == "get_device_detail" and identity != projected["deviceId"]) or (
-            name == "get_incident_detail" and identity != projected["incidentId"]
-        ):
-            raise ValueError("Business response target mismatch")
-        cut = truncated() or recent_evidence_cut
-        if len(json.dumps(projected, ensure_ascii=False)) > self.settings.max_tool_result_chars:
-            key = (
-                "items"
-                if "items" in projected
-                else "nodes"
-                if "nodes" in projected
-                else "businessEvidenceReferences"
-                if name == "get_incident_detail"
-                else None
-            )
-            if key:
-                while (
-                    projected[key]
-                    and len(json.dumps(projected, ensure_ascii=False))
-                    > self.settings.max_tool_result_chars
-                ):
-                    projected[key].pop(0 if key == "businessEvidenceReferences" else -1)
-                if key == "nodes":
-                    ids = {node["deviceId"] for node in projected["nodes"]}
-                    projected["relations"] = [
-                        r
-                        for r in projected["relations"]
-                        if r["sourceDeviceId"] in ids and r["targetDeviceId"] in ids
-                    ]
-                cut = True
-            if len(json.dumps(projected, ensure_ascii=False)) > self.settings.max_tool_result_chars:
-                raise ServiceError("TOOL_RESULT_TOO_LARGE", 502, "查询结果过大，请缩小范围")
-        completeness = projected.get("completeness", "COMPLETE")
-        if cut or completeness not in {"COMPLETE", "INCOMPLETE"}:
-            completeness = "INCOMPLETE" if cut else "UNKNOWN"
-        if "items" in projected and projected["total"] > len(projected["items"]):
-            completeness = "INCOMPLETE"
-        nodes = projected.get("items", projected.get("nodes", [projected]))
-        if any(row.get("healthAvailability") not in {None, "AVAILABLE"} for row in nodes):
-            completeness = "INCOMPLETE"
-        freshness = "UNKNOWN"
-        if any(row.get("dataFreshness") in {"STALE", "NO_DATA"} for row in nodes):
-            freshness = "INSUFFICIENT"
-        elif nodes and all(row.get("dataFreshness") == "FRESH" for row in nodes):
-            freshness = "FRESH"
-        if (
-            name == "get_device_detail"
-            and projected.get("managedSource") == "HIKVISION"
-            and (projected.get("cameraObservation") or {}).get("monitoringStatus") != "RUNNING"
-        ):
-            freshness = "INSUFFICIENT"
-        effective = arguments.model_dump(mode="json", by_alias=True, exclude_none=True)
-        if isinstance(arguments, s.TimeRange):
-            effective.update({key: value for key, value in values.items() if key in {"from", "to"}})
-        return projected, completeness, freshness, cut, effective
 
 class ToolRunner(BusinessQueries):
     def __init__(self, settings, repository, *, gateway=None):

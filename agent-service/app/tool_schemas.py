@@ -5,8 +5,6 @@ from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
-from app.investigation import Observation
-
 ID = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Text = Annotated[str, Field(max_length=1000)]
 
@@ -374,6 +372,14 @@ class Topology(Projection):
     completeness: str
     unknownRelations: bool = True
     configurationStatus: str = "UNKNOWN"
+
+
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    kind: str = Field(min_length=1, max_length=48)
+    subjectId: str = Field(min_length=1, max_length=64)
+    value: str = Field(min_length=1, max_length=500)
+    at: str = Field(min_length=1, max_length=40)
 
 
 class EvidenceView(BaseModel):

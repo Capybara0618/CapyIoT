@@ -14,11 +14,11 @@ from pydantic import ValidationError
 
 from app.auth import UserAuthenticator
 from app.business_client import BusinessApiClient
-from app.config import QueryMCPSettings
+from app.business_queries import CONTRACTS, BusinessQueries
 from app.errors import ServiceError
 from app.mcp_contract import CORRELATION_META, TOKEN_META, QueryReply
+from app.query_config import QueryMCPSettings
 from app.service_identity import ServiceIdentity
-from app.tools import CONTRACTS, BusinessQueries
 
 LOG = logging.getLogger("capyiot.mcp")
 

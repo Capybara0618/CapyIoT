@@ -4,7 +4,7 @@ import time
 
 import httpx
 import jwt
-from fastapi import Request
+from starlette.requests import Request
 
 from app.business_client import BusinessApiClient, Principal
 from app.errors import ServiceError, unavailable

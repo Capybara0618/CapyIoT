@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import subprocess
 import threading
 import time
 from contextlib import contextmanager
@@ -269,6 +270,33 @@ async def test_client_rejects_catalog_drift_and_wrong_user_results(settings):
         await QueryMCPClient(WrongIdentity(), settings).fetch(
             "query_devices", {}, principal(), "trace"
         )
+
+
+def test_mcp_server_import_does_not_load_agent_or_persistence(settings):
+    # The parent pytest process has already imported the full Agent runtime.
+    parameters = server_parameters(settings)
+    modules = subprocess.check_output(
+        [
+            parameters.command,
+            "-B",
+            "-c",
+            "import sys, app.mcp_server; print(*sys.modules, sep='\\n')",
+        ],
+        cwd=parameters.cwd,
+        text=True,
+    ).splitlines()
+    assert "app.mcp_server" in modules
+    assert not set(modules) & {
+        "app.agent",
+        "app.config",
+        "app.investigation",
+        "app.models",
+        "app.repository",
+        "app.tools",
+        "fastapi",
+        "pydantic_ai",
+        "sqlalchemy",
+    }
 
 
 def test_child_environment_excludes_database_model_and_delegation_credentials(settings):

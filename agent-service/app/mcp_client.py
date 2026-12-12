@@ -11,10 +11,10 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import ValidationError
 
-from app.config import QueryMCPSettings
+from app.business_queries import CONTRACTS
 from app.errors import ServiceError
 from app.mcp_contract import CORRELATION_META, TOKEN_META, QueryReply
-from app.tools import CONTRACTS
+from app.query_config import QueryMCPSettings
 
 
 class QueryMCPClient:

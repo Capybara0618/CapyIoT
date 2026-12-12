@@ -11,13 +11,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
-class Observation(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    kind: str = Field(min_length=1, max_length=48)
-    subjectId: str = Field(min_length=1, max_length=64)
-    value: str = Field(min_length=1, max_length=500)
-    at: str = Field(min_length=1, max_length=40)
+from app.tool_schemas import Observation
 
 
 class Finding(Observation):
