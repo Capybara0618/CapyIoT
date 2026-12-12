@@ -26,6 +26,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   private final long correlationSeconds, healthySeconds;
   private final CorrelationCoordinator correlation;
   private final FaultDiagnosis diagnosis;
+  private final ObservationIdentities observationIdentities;
   private final CorrelationCoordinator.Mode mode;
 
   public FaultService(
@@ -40,7 +41,10 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       @Value("${capyiot.faults.correlation-window-seconds:120}") long correlationSeconds,
       @Value("${capyiot.faults.correlation-lateness-seconds:300}") long latenessSeconds,
       @Value("${capyiot.faults.correlation-mode:ACTIVE}") CorrelationCoordinator.Mode mode,
-      @Value("${capyiot.faults.health-observation-seconds:120}") long healthySeconds) {
+      @Value("${capyiot.faults.health-observation-seconds:120}") long healthySeconds,
+      @Value("${capyiot.faults.identity-cache-seconds:300}") long identitySeconds) {
+    observationIdentities = new ObservationIdentities(devices, System::nanoTime, 4096,
+        java.time.Duration.ofSeconds(identitySeconds));
     this.authority = authority;
     this.gate = gate;
     this.progress = progress;
@@ -1106,14 +1110,13 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     JsonNode body = event.path("body");
     if (!Set.of("DeviceConnectionLost", "DeviceConnectionRestored", "DeviceObservationAccepted")
         .contains(type)) return;
-    var device = devices.device(deviceId);
-    if (!device.parkId().equals(park)) throw ApiProblem.invalid("观察园区不一致");
+    String deviceType = observationIdentities.type(deviceId, park);
     if (type.equals("DeviceObservationAccepted")) {
       if (!Set.of("STATUS_OBSERVATION", "DEVICE_FAULT", "DEVICE_RECOVERED", "CAMERA_REPORT")
           .contains(body.path("eventType").asText())) throw ApiProblem.invalid("观察事件类型无效");
       io.capyiot.contract.VideoDeviceMessage.validatePayload(
           body.path("payload"),
-          device.deviceType(),
+          deviceType,
           body.path("eventType").asText(),
           body.path("streamKey").asText());
     }
@@ -1123,8 +1126,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
               "INSERT INTO command_lock(scope_id) VALUES(?) ON DUPLICATE KEY UPDATE"
                   + " scope_id=VALUES(scope_id)",
               park);
-          store.db.queryForObject(
-              "SELECT scope_id FROM command_lock WHERE scope_id=? FOR UPDATE", String.class, park);
+          // InnoDB already holds the exclusive park row lock from this upsert, even
+          // on the duplicate-key path. Keep it through the inbox and progress commit.
           if (Boolean.TRUE.equals(
               store.db.queryForObject(
                   "SELECT COUNT(*)>0 FROM inbox_event WHERE consumer_group='fault-observation-v1'"

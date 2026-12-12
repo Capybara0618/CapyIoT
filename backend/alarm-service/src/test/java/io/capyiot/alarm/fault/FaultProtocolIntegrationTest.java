@@ -1034,7 +1034,7 @@ class FaultProtocolIntegrationTest {
 
   private FaultService correlationService(CorrelationCoordinator.Mode mode) {
     return new FaultService(store, devices, null, gate, progress, orders, json,
-        "stable-fault-test-fingerprint-key-over-32-chars", 120, 300, mode, 120);
+        "stable-fault-test-fingerprint-key-over-32-chars", 120, 300, mode, 120, 300);
   }
 
   @Test

@@ -32,7 +32,8 @@ class FaultRuntime {
     this.historical = historical;
   }
 
-  @KafkaListener(topics = "capyiot.domain.device.v1", groupId = "core-fault-observation-v1")
+  @KafkaListener(topics = "capyiot.domain.device.v1", groupId = "core-fault-observation-v1",
+      concurrency = "${capyiot.faults.observation-concurrency:2}")
   void consume(ConsumerRecord<String, String> record) {
     handle(record, DomainProducer.DEVICE);
   }
