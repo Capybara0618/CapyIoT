@@ -4,6 +4,29 @@ import { CheckCircle2, ChevronDown, LoaderCircle, CircleAlert } from 'lucide-vue
 import { activeRun, runStatus, type AgentRun } from '../agentChat'
 import type { AgentProgress } from '../useAgentChat'
 const props = defineProps<{ run: AgentRun; steps: AgentProgress[]; phase?: string }>()
+const emit = defineEmits<{ evidence: [id: string] }>()
+const results = computed(() =>
+  props.steps.map((step) => ({
+    ...step,
+    source: props.run.evidenceReferences.find((item) => item.sourceId === step.callId),
+  })),
+)
+function statusLabel(value: string) {
+  switch (value) {
+    case 'STARTED':
+      return running.value ? '进行中' : '未取得完成回执'
+    case 'SUCCEEDED':
+      return '已完成'
+    case 'EMPTY':
+      return '未匹配记录'
+    case 'REJECTED':
+      return '未获受理'
+    case 'TIMED_OUT':
+      return '查询超时'
+    default:
+      return '未完成'
+  }
+}
 const running = computed(() => activeRun(props.run.status))
 const successful = computed(() => ['SUCCEEDED', 'WAITING_CONFIRMATION'].includes(props.run.status))
 const count = computed(() => Math.max(props.run.toolCallCount, props.steps.length))
@@ -26,19 +49,23 @@ const text = computed(() =>
       <ChevronDown :size="14" class="agent-disclosure-chevron" aria-hidden="true" />
     </summary>
     <ol v-if="steps.length">
-      <li v-for="step in steps" :key="step.callId">
-        <span>{{ step.label }}</span><span
-          :class="{ unfinished: !['SUCCEEDED', 'EMPTY'].includes(step.status) }"
-          >{{
-            step.status === 'STARTED'
-              ? running
-                ? '进行中'
-                : '未取得完成回执'
-              : ['SUCCEEDED', 'EMPTY'].includes(step.status)
-                ? '已完成'
-                : '未完成'
-          }}</span
-        >
+      <li v-for="step in results" :key="step.callId">
+        <span>{{ step.label }}</span>
+        <small v-if="step.durationMs !== undefined">{{ step.durationMs }} ms</small>
+        <button v-if="step.source" class="link" @click="emit('evidence', step.source.evidenceId)">
+          核对来源
+        </button>
+        <small v-else-if="step.evidenceCount">{{ step.evidenceCount }} 条证据</small>
+        <span :class="{ unfinished: !['SUCCEEDED', 'EMPTY'].includes(step.status) }">{{
+          statusLabel(step.status)
+        }}</span>
+      </li>
+    </ol>
+    <ol v-else-if="!running && run.evidenceReferences.length">
+      <li v-for="(source, index) in run.evidenceReferences" :key="source.evidenceId">
+        <button class="link" @click="emit('evidence', source.evidenceId)">
+          来源 {{ index + 1 }} · {{ source.summary }}
+        </button>
       </li>
     </ol>
     <p v-else>

@@ -28,6 +28,8 @@ export interface AgentProgress {
   callId: string
   label: string
   status: string
+  durationMs?: number
+  evidenceCount?: number
 }
 const pendingKey = 'capyiot.agent.pending'
 
@@ -45,6 +47,8 @@ export function useAgentChat() {
     notice = ref(''),
     loading = ref(false),
     sending = ref(false),
+    stopping = ref(false),
+    reconciling = ref(false),
     creating = ref(false),
     loadingOlder = ref(false)
   const progress = ref<AgentProgress[]>([]),
@@ -58,6 +62,8 @@ export function useAgentChat() {
   const blocked = computed(
     () =>
       sending.value ||
+      stopping.value ||
+      reconciling.value ||
       creating.value ||
       loading.value ||
       Object.values(runs.value).some((run) => activeRun(run.status)),
@@ -71,7 +77,7 @@ export function useAgentChat() {
     disposed = false
   let answerFragment = '',
     answerLookup: Promise<AgentRun | null> | undefined
-  let retry: { content: string; key: string; conversationId: string } | undefined
+  const retry = ref<{ content: string; key: string; conversationId: string }>()
   const owner = () => session.value?.user.userId ?? ''
   const remember = (value: Pending) => sessionStorage.setItem(pendingKey, JSON.stringify(value))
   function pending(): Pending | null {
@@ -86,6 +92,8 @@ export function useAgentChat() {
     const saved = pending()
     if (!run || saved?.runId === run.runId || saved?.key === run.requestKey)
       sessionStorage.removeItem(pendingKey)
+    if (!run || retry.value?.key === run.requestKey || saved?.runId === run.runId)
+      retry.value = undefined
   }
   function clearViews() {
     messages.value = []
@@ -112,7 +120,7 @@ export function useAgentChat() {
   function startPoll(runId: string) {
     clearTimeout(poll)
     if (pollCount++ >= 90) {
-      notice.value = '暂未获得最终状态，请点击“刷新对话”核对；不会自动重发。'
+      notice.value = '暂未获得最终状态，请刷新对话核对。系统不会自动重发。'
       return
     }
     poll = setTimeout(async () => {
@@ -120,13 +128,12 @@ export function useAgentChat() {
       const current = generation
       try {
         const run = await getRun(runId)
-        if (current !== generation) return
+        if (current !== generation || !activeRun(runs.value[runId]?.status ?? '')) return
         updateRun(run)
         if (activeRun(run.status)) startPoll(runId)
         else await reload()
       } catch (e) {
         if (current === generation) {
-          runs.value = {}
           notice.value = '状态查询未完成，请恢复连接后刷新对话。'
           if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
             clearViews()
@@ -161,18 +168,21 @@ export function useAgentChat() {
           ]
         : page.messages
       messages.value = combined.sort((a, b) => a.messageSeq - b.messageSeq)
+      const saved = pending()
       if (!older) runs.value = {}
       for (const message of page.messages) if (message.run) updateRun(message.run)
       hasOlder.value = page.hasMoreBefore
       error.value = ''
-      const saved = pending()
       if (saved?.conversationId === conversationId) {
         const matched = Object.values(runs.value).find(
           (run) => run.runId === saved.runId || run.requestKey === saved.key,
         )
         if (matched) {
           currentRunId.value = matched.runId
-          if (!activeRun(matched.status)) forget(matched)
+          if (!activeRun(matched.status)) {
+            forget(matched)
+            notice.value = ''
+          }
         } else if (saved.runId) {
           const run = await getRun(saved.runId)
           if (current !== generation) return
@@ -235,11 +245,23 @@ export function useAgentChat() {
         callId,
         label: toolLabels[name] ?? '查询业务证据',
         status: event.name === 'tool.started' ? 'STARTED' : String(event.data.status ?? 'FAILED'),
+        durationMs:
+          typeof event.data.durationMs === 'number' && event.data.durationMs >= 0
+            ? event.data.durationMs
+            : undefined,
+        evidenceCount:
+          typeof event.data.evidenceCount === 'number' &&
+          Number.isSafeInteger(event.data.evidenceCount) &&
+          event.data.evidenceCount >= 0
+            ? event.data.evidenceCount
+            : undefined,
       }
       const old = progress.value.findIndex((item) => item.callId === callId)
       if (old < 0 && progress.value.length < 20) progress.value.push(row)
       else if (old >= 0) progress.value[old] = row
       runSteps.value[event.runId] = [...progress.value]
+      const active = progress.value.find((step) => step.status === 'STARTED')
+      phase.value = active ? '正在' + active.label : '正在整理查询结果'
     }
     if (event.name === 'answer.delta') {
       if (
@@ -267,8 +289,7 @@ export function useAgentChat() {
           .catch(() => null)
     }
     if (event.name === 'draft.ready') phase.value = '草稿已准备，等待你审阅确认'
-    if (event.name === 'run.failed')
-      notice.value = '本次查询未完成。请查看运行状态；查询失败不表示设备没有异常。'
+    if (event.name === 'run.failed') notice.value = '本次查询未完成，请核对已保存的结果。'
     if (event.name === 'run.cancelled') notice.value = '本次查询已停止，已保存的记录和草稿会保留。'
   }
   async function submit(
@@ -306,7 +327,7 @@ export function useAgentChat() {
       error.value = '上次消息状态尚未核实，请先刷新对话核对。'
       return
     }
-    retry = { content, key, conversationId }
+    retry.value = { content, key, conversationId }
     remember({ owner: owner(), conversationId, key })
     sending.value = true
     input.value = ''
@@ -340,15 +361,20 @@ export function useAgentChat() {
         error.value = e.message
         if ([401, 403].includes(e.status)) clearViews()
       } else {
-        notice.value = controller.signal.aborted
-          ? '消息订阅已停止，正在核对已保存状态。'
-          : '消息连接中断，正在核对状态；不会自动重发。'
+        if (
+          !stopping.value &&
+          (!currentRunId.value || activeRun(runs.value[currentRunId.value]?.status ?? ''))
+        )
+          notice.value = controller.signal.aborted
+            ? '订阅中断，服务端结果待核对。系统不会自动重发。'
+            : '消息连接中断，请核对已保存状态。系统不会自动重发。'
         if (e instanceof ApiError && typeof e.details.existingRunId === 'string')
           currentRunId.value = e.details.existingRunId
       }
     } finally {
       if (current === generation) {
         const submissionError = error.value
+        reconciling.value = true
         sending.value = false
         stream = undefined
         if (currentRunId.value) {
@@ -357,6 +383,7 @@ export function useAgentChat() {
             if (current === generation) {
               updateRun(run)
               if (activeRun(run.status)) startPoll(run.runId)
+              else notice.value = ''
             }
           } catch {
             notice.value = '运行结果暂不可查询，请恢复连接后刷新对话。'
@@ -364,27 +391,45 @@ export function useAgentChat() {
         }
         if (current === generation) {
           await reload()
-          if (submissionError) error.value = submissionError
-          void loadList().catch(() => {})
+          if (current === generation) {
+            reconciling.value = false
+            if (submissionError) error.value = submissionError
+            void loadList().catch(() => {})
+          }
         }
       }
     }
   }
   async function retryMessage() {
-    if (retry?.conversationId === id.value) await submit(retry.content, retry.key)
+    if (retry.value?.conversationId === id.value && !input.value.trim())
+      await submit(retry.value.content, retry.value.key)
   }
   async function stop() {
-    const runId = currentRunId.value
-    stream?.abort()
+    const runId = currentRunId.value,
+      current = generation
+    if (!runId || stopping.value || !activeRun(runs.value[runId]?.status ?? '')) return
+    stopping.value = true
     clearTimeout(poll)
-    if (runId) {
-      try {
-        updateRun(await cancelRun(runId))
-      } catch {
-        notice.value = '停止请求未确认，请刷新运行状态。'
+    try {
+      const result = await cancelRun(runId)
+      if (current !== generation) return
+      if (result.runId !== runId || result.conversationId !== id.value) throw new Error()
+      updateRun(result)
+      if (!activeRun(result.status)) {
+        stream?.abort()
+        notice.value = ''
+        if (!sending.value) await reload()
+      } else {
+        notice.value = '已请求停止，等待服务端确认。'
+        if (!sending.value) startPoll(runId)
       }
+    } catch {
+      if (current !== generation) return
+      notice.value = '停止请求未确认，查询可能仍在运行。请刷新对话核对。'
+      if (!sending.value) startPoll(runId)
+    } finally {
+      if (current === generation) stopping.value = false
     }
-    if (!sending.value) await reload()
   }
   async function open() {
     const current = ++generation
@@ -393,13 +438,16 @@ export function useAgentChat() {
     reading?.abort()
     clearTimeout(poll)
     sending.value = false
+    stopping.value = false
+    reconciling.value = false
+    phase.value = ''
     loading.value = true
     loadingOlder.value = false
     authorized.value = false
     clearViews()
     error.value = ''
     notice.value = ''
-    retry = undefined
+    retry.value = undefined
     pollCount = 0
     input.value = ''
     try {
@@ -431,7 +479,7 @@ export function useAgentChat() {
   function disconnected() {
     if (sending.value) {
       stream?.abort()
-      notice.value = '连接已断开，查询会停止；恢复后请核对已保存结果。'
+      notice.value = '网络已断开，服务端状态待核对。恢复后请刷新对话。'
     }
   }
   function refocus() {
@@ -480,7 +528,10 @@ export function useAgentChat() {
       )
       .map((message) => ({ message, run: message.runId ? runs.value[message.runId] : null })),
   )
-  const canRetry = computed(() => !!retry && !!pending() && !blocked.value && !currentRunId.value)
+  const canRetry = computed(
+    () =>
+      !!retry.value && !blocked.value && !currentRunId.value && pending()?.key === retry.value.key,
+  )
   return {
     id,
     list,
@@ -494,6 +545,8 @@ export function useAgentChat() {
     loading,
     loadingOlder,
     sending,
+    stopping,
+    reconciling,
     creating,
     progress,
     runSteps,

@@ -4,7 +4,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import ReadState from '../components/ReadState.vue'
 import AgentAnswer from '../components/AgentAnswer.vue'
 import AgentDraftCard from '../components/AgentDraftCard.vue'
-import { activeRun, type AgentRun } from '../agentChat'
+import { activeRun, type AgentRun, type ChatMessage } from '../agentChat'
+import { formatTime } from '../domain'
 import { useAgentChat } from '../useAgentChat'
 import type { AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
@@ -27,6 +28,8 @@ import {
   X,
   ArrowDown,
   ChevronRight,
+  Search,
+  RotateCcw,
 } from 'lucide-vue-next'
 import { core, issuePath, type Device, type Incident, type Order, type Issue } from '../video'
 import { requireIdentity } from '../authorization'
@@ -107,6 +110,7 @@ watch(
 )
 
 const historyOpen = ref(window.innerWidth >= 1280)
+const historySearch = ref('')
 const chat = useAgentChat()
 const {
   id,
@@ -119,6 +123,8 @@ const {
   loading,
   loadingOlder,
   sending,
+  stopping,
+  reconciling,
   runSteps,
   currentRunId,
   phase,
@@ -135,6 +141,15 @@ const composer = ref<HTMLTextAreaElement | null>(null),
   inputRegion = ref<HTMLElement | null>(null)
 const loadingBacklog = ref(false)
 const scroll = useChatScroll(transcript, transcriptContent, loadingBacklog)
+watch(
+  () => turns.value.at(-1)?.run?.answer,
+  async (answer, previous) => {
+    if (answer && !previous && (sending.value || reconciling.value)) {
+      await nextTick()
+      scroll.revealAnswer()
+    }
+  },
+)
 const panelRunId = ref(''),
   panelTab = ref<'draft' | 'evidence'>('draft'),
   evidenceId = ref(''),
@@ -157,6 +172,65 @@ const title = computed(() =>
 const stoppable = computed(
   () => sending.value || Object.values(runs.value).some((run) => activeRun(run.status)),
 )
+const canStop = computed(
+  () => !stopping.value && activeRun(runs.value[currentRunId.value]?.status ?? ''),
+)
+const regenerateBusy = computed(
+  () =>
+    blocked.value || !!input.value.trim() || panelBusy.value || panelDirty.value || canRetry.value,
+)
+async function verifyObject(kind: string, objectId: string) {
+  await requireIdentity()
+  const path =
+    kind === '异常'
+      ? issuePath(objectId)
+      : kind === '设备'
+        ? '/devices/' + objectId
+        : kind === '维修工单'
+          ? '/workorders/' + objectId
+          : '/incidents/' + objectId
+  await core(path)
+}
+function mayRegenerate(message: ChatMessage, run: AgentRun) {
+  return (
+    message.role === 'USER' &&
+    !!message.content &&
+    message.contentStatus === 'AVAILABLE' &&
+    message.messageId === turns.value.at(-1)?.message.messageId &&
+    !run.draftId &&
+    run.contentStatus === 'VISIBLE' &&
+    !activeRun(run.status)
+  )
+}
+async function regenerate(message: ChatMessage, run: AgentRun) {
+  if (
+    regenerateBusy.value ||
+    !mayRegenerate(message, run) ||
+    !message.content ||
+    !closePanel(false)
+  )
+    return
+  const original = message.content
+  const prefix = userParts(original).context
+  if (prefix) {
+    const match =
+      /^\[业务定位上下文：(设备|异常|故障|维修工单) .*；对象ID=([A-Za-z0-9_:-]+)。/.exec(prefix)
+    if (!match) {
+      error.value = '无法核对原问题的关联对象，请重新选择后提问。'
+      return
+    }
+    const [, kind, objectId] = match
+    try {
+      await verifyObject(kind!, objectId!)
+    } catch {
+      error.value = '原问题的关联对象暂不可见，请重新核查后发送。'
+      return
+    }
+  }
+  if (regenerateBusy.value || runs.value[run.runId] !== run || !mayRegenerate(message, run)) return
+  scroll.following.value = true
+  await chat.submit(original)
+}
 const welcome = computed(() => !turns.value.length && !loading.value && !stoppable.value)
 watch(welcome, async (value, previous) => {
   if (!previous || value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -185,6 +259,10 @@ const historyGroups = computed(() => {
     .map((name) => ({
       name,
       items: list.value.filter((item) => {
+        if (
+          !visibleTitle(item.title).toLowerCase().includes(historySearch.value.trim().toLowerCase())
+        )
+          return false
         const date = new Date(item.lastMessageAt ?? item.createdAt).toDateString()
         return (
           (date === today.toDateString()
@@ -206,7 +284,7 @@ function closePanel(restore = true) {
   panelRunId.value = ''
   panelDirty.value = false
   draftVisited.value = false
-  if (restore) panelOrigin?.focus()
+  if (restore) void nextTick(() => panelOrigin?.focus({ preventScroll: true }))
   return true
 }
 async function showResult(run: AgentRun, tab: 'draft' | 'evidence', selectedId = '') {
@@ -224,6 +302,9 @@ async function showResult(run: AgentRun, tab: 'draft' | 'evidence', selectedId =
 function toggleHistory() {
   if (!historyOpen.value && !closePanel(false)) return
   historyOpen.value = !historyOpen.value
+}
+function closeMobileHistory() {
+  if (window.innerWidth <= 760) historyOpen.value = false
 }
 function showDraftTab() {
   panelTab.value = 'draft'
@@ -246,6 +327,7 @@ async function refreshChat() {
   if (mayClosePanel()) await chat.reload()
 }
 async function newConversation() {
+  closeMobileHistory()
   if (id.value) await router.push('/assistant')
   else {
     if (!leave()) return
@@ -272,6 +354,7 @@ function userParts(content: string | null) {
   return { text: content, context: '' }
 }
 watch(id, () => {
+  closeMobileHistory()
   panelRunId.value = ''
   panelDirty.value = false
   panelBusy.value = false
@@ -310,34 +393,33 @@ async function draftUpdated(runId: string, draft: AgentDraft) {
   }
 }
 function submitKey(event: KeyboardEvent) {
-  if (event.ctrlKey && event.key === 'Enter' && !event.isComposing) {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault()
     void submitWithContext()
   }
 }
 async function submitWithContext() {
-  if (!input.value.trim()) return
+  if (!input.value.trim() || blocked.value || panelBusy.value || panelDirty.value) return
   // Recheck the pinned object under current authority before every explicit send.
-  if (context.value) {
+  const scope = context.value
+  const question = input.value.trim()
+  if (scope) {
     try {
-      await requireIdentity()
-      const c = context.value
-      await core(
-        c.type === '设备'
-          ? '/devices/' + c.id
-          : c.type === '维修工单'
-            ? '/workorders/' + c.id
-            : c.type === '异常'
-              ? issuePath(c.id)
-              : '/incidents/' + c.id,
+      await verifyObject(scope.type, scope.id)
+      if (
+        scope !== context.value ||
+        question !== input.value.trim() ||
+        panelBusy.value ||
+        panelDirty.value
       )
+        return
     } catch {
+      if (scope !== context.value) return
       context.value = null
       error.value = '原业务上下文已不可见，请重新核查后发送'
       return
     }
   }
-  const scope = context.value
   const content =
     (scope
       ? '[业务定位上下文：' +
@@ -398,10 +480,22 @@ async function submitWithContext() {
       class="agent-chat-layout"
       :class="{ 'with-history': historyOpen, 'with-result': panelRunId }"
     >
-      <aside v-if="historyOpen" class="agent-sessions" aria-label="运维对话历史">
+      <aside
+        v-if="historyOpen"
+        class="agent-sessions"
+        aria-label="运维对话历史"
+        @keydown.esc.prevent="historyOpen = false"
+      >
         <button class="agent-new-session" @click="newConversation">
           <Plus :size="15" />新对话
         </button>
+        <label class="agent-history-filter"
+          ><Search :size="14" aria-hidden="true" /><input
+            v-model="historySearch"
+            type="search"
+            placeholder="搜索对话"
+            aria-label="搜索已加载的对话"
+        /></label>
         <div class="agent-history-content">
           <nav class="agent-session-list" aria-label="会话列表">
             <section v-for="group in historyGroups" :key="group.name">
@@ -412,10 +506,20 @@ async function submitWithContext() {
                 :to="'/assistant/' + encodeURIComponent(item.conversationId)"
                 :class="{ selected: item.conversationId === id }"
                 :aria-current="item.conversationId === id ? 'page' : undefined"
-                ><MessageSquare :size="15" /><span>{{ visibleTitle(item.title) }}</span></RouterLink
+                :title="visibleTitle(item.title)"
+                @click="closeMobileHistory"
+                ><MessageSquare :size="15" /><span
+                  >{{ visibleTitle(item.title)
+                  }}<time :datetime="item.lastMessageAt ?? item.createdAt">{{
+                    formatTime(item.lastMessageAt ?? item.createdAt)
+                  }}</time></span
+                ></RouterLink
               >
             </section>
             <p v-if="!list.length && !loading" class="agent-history-empty">暂无历史对话</p>
+            <p v-else-if="historySearch && !historyGroups.length" class="agent-history-empty">
+              已加载的对话中没有匹配标题
+            </p>
           </nav>
           <button
             v-if="list.length < total"
@@ -460,7 +564,11 @@ async function submitWithContext() {
               {{ loadingOlder ? '正在读取…' : '查看更早消息' }}
             </button>
             <ReadState v-if="loading && !turns.length" status="loading" />
-            <article v-for="turn in turns" :key="turn.message.messageId" class="agent-turn">
+            <article
+              v-for="turn in turns"
+              :key="turn.message.runId || turn.message.messageId"
+              class="agent-turn"
+            >
               <div v-if="turn.message.role === 'USER'" class="agent-user-message">
                 <p>{{ userParts(turn.message.content).text }}</p>
                 <details v-if="userParts(turn.message.content).context" class="agent-sent-context">
@@ -471,14 +579,28 @@ async function submitWithContext() {
               <div v-if="turn.run" class="agent-assistant-message" :data-run-id="turn.run.runId">
                 <div class="agent-answer-heading">
                   <span class="agent-brand-mark" aria-hidden="true"></span><strong>运维助手</strong>
+                  <time :datetime="turn.run.startedAt">{{ formatTime(turn.run.startedAt) }}</time>
                 </div>
                 <AgentRunActivity
                   :run="turn.run"
                   :steps="runSteps[turn.run.runId] ?? []"
-                  :phase="turn.run.runId === currentRunId ? phase : undefined"
+                  :phase="
+                    turn.run.runId === currentRunId
+                      ? stopping
+                        ? '正在确认停止结果'
+                        : sending
+                          ? phase
+                          : undefined
+                      : undefined
+                  "
+                  @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
                 />
                 <AgentAnswer
+                  v-if="!activeRun(turn.run.status)"
                   :run="turn.run"
+                  :regenerate="mayRegenerate(turn.message, turn.run)"
+                  :busy="regenerateBusy"
+                  @regenerate="regenerate(turn.message, turn.run!)"
                   :selected="
                     panelRunId === turn.run.runId && panelTab === 'evidence'
                       ? evidenceId
@@ -487,8 +609,20 @@ async function submitWithContext() {
                   @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
                 />
                 <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">
-                  本次查询未完成，不能据此判断设备正常或没有异常。你可以调整问题后重新查询。
+                  {{
+                    turn.run.status === 'TIMED_OUT'
+                      ? '查询超时，请缩小设备范围或时间段。'
+                      : '本次查询未完成，请核对设备编号和时间范围。'
+                  }}没有返回结果，无法判断设备是否正常。
                 </p>
+                <button
+                  v-if="!turn.run.answer && mayRegenerate(turn.message, turn.run)"
+                  class="agent-copy-button"
+                  :disabled="regenerateBusy"
+                  @click="regenerate(turn.message, turn.run)"
+                >
+                  <RotateCcw :size="14" />重新生成
+                </button>
                 <p v-if="turn.run.status === 'CANCELLED'" class="video-muted">
                   查询已停止。已保存的证据和草稿仍可按当前权限核查。
                 </p>
@@ -524,7 +658,12 @@ async function submitWithContext() {
           <p v-if="notice" class="video-notice agent-notice" role="status">{{ notice }}</p>
           <p v-if="notice && !stoppable" class="agent-recovery-actions">
             <button type="button" @click="refreshChat()">核对已保存状态</button
-            ><button v-if="canRetry" type="button" @click="chat.retryMessage()">
+            ><button
+              v-if="canRetry"
+              type="button"
+              :disabled="!!input.trim()"
+              @click="chat.retryMessage()"
+            >
               按原请求重试消息
             </button>
           </p>
@@ -546,20 +685,33 @@ async function submitWithContext() {
               @keydown="submitKey"
             />
             <div class="agent-composer-actions">
-              <span>{{ stoppable ? '离开对话会停止本次查询' : 'Ctrl + Enter 发送' }}</span><button
+              <span>{{
+                stoppable
+                  ? canStop
+                    ? '查询中，可随时请求停止'
+                    : stopping
+                      ? '等待停止回执'
+                      : '正在核对请求'
+                  : reconciling
+                    ? '正在核对已保存状态'
+                    : panelDirty
+                      ? '请先完成草稿审阅'
+                      : 'Ctrl / ⌘ + Enter 发送'
+              }}</span><button
                 v-if="stoppable"
                 type="button"
                 class="agent-stop-button"
                 aria-label="停止查询"
+                :disabled="!canStop"
                 @click="chat.stop()"
               >
-                <Square :size="13" fill="currentColor" />停止</button
+                <Square :size="13" fill="currentColor" />{{ stopping ? '停止中' : '停止' }}</button
               ><button
                 v-else
                 class="primary agent-send-button"
                 aria-label="发送消息"
                 title="发送消息"
-                :disabled="!canUse || blocked || !input.trim()"
+                :disabled="!canUse || blocked || panelBusy || panelDirty || !input.trim()"
               >
                 <ArrowUp :size="19" />
               </button>

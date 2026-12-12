@@ -77,6 +77,9 @@ async function fixture(
   const state = {
     runs: Array.from({ length: options.count ?? 1 }, (_, i) => makeRun(i + 1)),
     messagePosts: 0,
+    messageKeys: [] as string[],
+    cancelFail: false,
+    longReply: false,
     decisions: [] as unknown[],
     keys: [] as string[],
     redacted: false,
@@ -144,8 +147,17 @@ async function fixture(
       return ok({ items: [conversation], total: 1, page: 1, size: 20 })
     if (path.endsWith('/messages')) {
       state.messagePosts++
+      state.messageKeys.push(request.headers()['idempotency-key']!)
       state.sent.push(request.postDataJSON().content)
       const run = makeRun(state.runs.length + 1)
+      run.requestKey = request.headers()['idempotency-key']!
+      if (state.longReply && run.answer)
+        run.answer.facts[0]!.statement = '已保存的设备记录。'.repeat(180)
+      if (state.sent.at(-1) === '帮我安排维修') {
+        run.status = 'WAITING_CONFIRMATION'
+        run.draftId = draft.draftId
+        draft.runId = run.runId
+      }
       state.runs.push(run)
       const frames = [
         ['run.started', {}],
@@ -155,7 +167,13 @@ async function fixture(
         ],
         [
           'tool.completed',
-          { toolCallId: 'call1', toolName: 'get_device_detail', status: 'SUCCEEDED' },
+          {
+            toolCallId: 'call1',
+            toolName: 'get_device_detail',
+            status: 'SUCCEEDED',
+            durationMs: 32,
+            evidenceCount: 1,
+          },
         ],
         ['run.completed', { status: run.status }],
       ]
@@ -172,6 +190,7 @@ async function fixture(
     if (path.startsWith('/agent/runs/')) {
       const run = state.runs.find((item) => item.runId === path.split('/')[3])!
       if (path.endsWith('/cancel')) {
+        if (state.cancelFail) return route.fulfill({ status: 503, json: { code: 'UNAVAILABLE' } })
         run.status = 'CANCELLED'
         run.answer = null
       }
@@ -192,7 +211,7 @@ async function fixture(
               messageId: 'u' + i,
               messageSeq: i * 2 + 1,
               role: 'USER',
-              content: '核查入口设备 ' + i,
+              content: state.sent[state.messageKeys.indexOf(run.requestKey)] ?? '核查入口设备 ' + i,
               contentStatus: 'AVAILABLE',
               createdAt: stamp,
               runId: run.runId,
@@ -238,6 +257,104 @@ async function fixture(
   })
   return { state, draft }
 }
+
+test('超时后重新生成使用新的请求号，并保留上次问题与结果', async ({ page }) => {
+  const { state } = await fixture(page)
+  state.runs[0]!.status = 'TIMED_OUT'
+  state.runs[0]!.answer = null
+  await page.goto('/assistant/c1')
+  await expect(page.getByText(/查询超时，请缩小设备范围/)).toBeVisible()
+  await page.getByRole('button', { name: '重新生成' }).click()
+  await expect(page.locator('.agent-answer')).toContainText('第 2 次核查')
+  await page.getByRole('button', { name: '重新生成' }).click()
+  await expect(page.locator('.agent-turn')).toHaveCount(3)
+  expect(state.sent).toEqual(['核查入口设备 0', '核查入口设备 0'])
+  expect(new Set([...state.messageKeys, 'key-1']).size).toBe(3)
+  expect(state.decisions).toEqual([])
+})
+
+test('停止请求未获确认时保留运行状态，收到取消回执后才显示已停止', async ({ page }) => {
+  const { state } = await fixture(page, { running: true })
+  state.cancelFail = true
+  await page.goto('/assistant/c1')
+  const stop = page.getByRole('button', { name: '停止查询' })
+  await stop.click()
+  await expect(page.getByText(/停止请求未确认/)).toBeVisible()
+  await expect(page.getByText('已停止', { exact: true })).toHaveCount(0)
+  state.cancelFail = false
+  await stop.click()
+  await expect(page.getByText('已停止', { exact: true })).toBeVisible()
+  expect(state.messagePosts).toBe(0)
+})
+
+test('受理前断网不会自动重发，主动重试复用原请求号', async ({ page }) => {
+  const { state } = await fixture(page, { count: 0 })
+  const keys: string[] = []
+  await page.route('**/api/v1/agent/conversations/c1/messages', async (route) => {
+    keys.push(route.request().headers()['idempotency-key']!)
+    if (keys.length === 1) return route.abort()
+    await route.fallback()
+  })
+  await page.goto('/assistant/c1')
+  await page.getByLabel('运维问题', { exact: true }).fill('核对设备')
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  const retry = page.getByRole('button', { name: '按原请求重试消息' })
+  await expect(retry).toBeVisible()
+  expect(keys).toHaveLength(1)
+  await retry.click()
+  await expect(page.locator('.agent-answer')).toContainText('第 1 次核查')
+  expect(keys[0]).toBeTruthy()
+  expect(keys).toEqual([keys[0], keys[0]])
+  expect(state.sent).toEqual(['核对设备'])
+})
+
+test('小屏按标题选回原会话后继续追问，维修请求只进入草稿审阅', async ({ page }) => {
+  const { state } = await fixture(page)
+  state.runs[0]!.answer!.facts[0]!.statement = '1. 北门摄像机\n2. 入口接入交换机'
+  state.runs[0]!.evidenceReferences[0]!.sourceObjects.unshift({
+    sourceType: 'DEVICE',
+    sourceId: 'cam1',
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/assistant')
+  await page.getByRole('button', { name: '查看历史对话' }).click()
+  const filter = page.getByLabel('搜索已加载的对话')
+  await filter.fill('不存在的标题')
+  await expect(page.getByText('已加载的对话中没有匹配标题')).toBeVisible()
+  await filter.fill('入口')
+  await page.getByRole('link', { name: /入口设备离线排查/ }).click()
+  await expect(page.locator('.agent-markdown li')).toHaveCount(2)
+  for (const question of ['第二台呢', '帮我安排维修']) {
+    await page.getByLabel('运维问题', { exact: true }).fill(question)
+    await page.getByRole('button', { name: '发送消息', exact: true }).click()
+    await expect(page.getByRole('log')).toContainText(question)
+  }
+  await page.getByRole('button', { name: /查看草稿/ }).click()
+  await expect(page.getByRole('button', { name: '确认创建正式工单', exact: true })).toBeDisabled()
+  expect(state.sent).toEqual(['第二台呢', '帮我安排维修'])
+  expect(state.titles).toEqual([])
+  expect(state.decisions).toEqual([])
+  await expect(page).toHaveURL(/\/assistant\/c1$/)
+})
+
+test('新收到的长答复从开头读起，不直接跳到回答末尾', async ({ page }) => {
+  const { state } = await fixture(page)
+  state.longReply = true
+  await page.goto('/assistant/c1')
+  await page.getByRole('button', { name: '重新生成' }).click()
+  const answer = page.locator('.agent-answer').last()
+  await expect(answer).toContainText('已保存的设备记录')
+  await expect(page.getByRole('button', { name: '回到最新消息' })).toBeVisible()
+  await expect
+    .poll(() =>
+      answer.evaluate((el) =>
+        Math.abs(
+          el.getBoundingClientRect().top - el.closest('[role=log]')!.getBoundingClientRect().top,
+        ),
+      ),
+    )
+    .toBeLessThan(60)
+})
 
 test('核查结果安全显示 Markdown 和对象入口，引用定位到观测记录', async ({ page }) => {
   const { state } = await fixture(page)
@@ -303,6 +420,8 @@ test('新对话居中输入，建议只填入，发送后保留真实查询过�
   await expect(page.locator('.agent-activity')).not.toHaveAttribute('open')
   await page.locator('.agent-activity summary').click()
   await expect(page.locator('.agent-activity')).toContainText('核查设备详情')
+  await expect(page.locator('.agent-activity')).toContainText('32 ms')
+  await expect(page.locator('.agent-activity')).toContainText('1 条证据')
   expect(await page.locator('body').innerText()).not.toContain('hidden-reasoning')
 })
 
