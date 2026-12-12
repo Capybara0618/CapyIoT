@@ -397,6 +397,48 @@ final class CorrelationReplay {
         "fn", cases.stream().mapToInt(Result::fn).sum());
   }
 
+  // Micro-average within scenarios, at the last checkpoint only. Pairs are unordered;
+  // a camera and its switch count the same as two cameras. Never compare across scenarios.
+  private static Map<String, Object> metrics(List<Result> rows) {
+    var data = new LinkedHashMap<>(totals(rows));
+    long positives = (int) data.get("tp");
+    long falsePositives = (int) data.get("fp");
+    long falseNegatives = (int) data.get("fn");
+    long pairs = 0, anomalies = 0, investigations = 0, labelledItems = 0;
+    for (var row : rows) {
+      if (row.outcome.startsWith("ERROR")) return data;
+      var last = row.timeline.getLast();
+      var expected = last.expected.stream().flatMapToInt(String::chars).sorted().toArray();
+      var observed = last.actual.stream().flatMapToInt(String::chars).sorted().toArray();
+      if (!Arrays.equals(expected, observed) || Arrays.stream(expected).distinct().count() != expected.length) {
+        data.put("invalidPopulation", row.scenario.name);
+        return data;
+      }
+      anomalies += expected.length;
+      pairs += (long) expected.length * (expected.length - 1) / 2;
+      investigations += last.actual.size();
+      labelledItems += last.expected.size();
+    }
+    data.put("unorderedPairs", pairs);
+    data.put("tn", pairs - positives - falsePositives - falseNegatives);
+    data.put("accuracy", ratio(pairs - falsePositives - falseNegatives, pairs));
+    data.put("precision", ratio(positives, positives + falsePositives));
+    data.put("recall", ratio(positives, positives + falseNegatives));
+    data.put("f1", ratio(2 * positives, 2 * positives + falsePositives + falseNegatives));
+    data.put("anomalies", anomalies);
+    data.put("investigations", investigations);
+    data.put("labelledInvestigations", labelledItems);
+    data.put("itemReduction", ratio(anomalies - investigations, anomalies));
+    data.put("scenariosWithFalsePairs", rows.stream().filter(r -> r.fp > 0).count());
+    data.put("scenariosWithIndependentItems", rows.stream().filter(r ->
+        r.timeline.getLast().expected.stream().anyMatch(g -> g.length() == 1)).count());
+    return data;
+  }
+
+  private static Double ratio(long numerator, long denominator) {
+    return denominator == 0 ? null : (double) numerator / denominator;
+  }
+
   void run(Path report) throws Exception {
     var scenarios = scenarios();
     var results = scenarios.stream().map(this::execute).toList();
@@ -411,14 +453,23 @@ final class CorrelationReplay {
     output.put("scenarioSha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
         .digest(f.json.writeValueAsBytes(scenarios))));
     output.put("development", totals(results.stream().filter(r -> r.scenario.suite.equals("dev")).toList()));
-    output.put("evaluation", totals(results.stream().filter(r -> !r.scenario.suite.equals("dev")).toList()));
+    output.put("evaluation", metrics(results.stream().filter(r -> !r.scenario.suite.equals("dev")).toList()));
     output.put("results", results);
+    var frozen = CorrelationHoldout.scenarios();
+    var holdout = frozen.stream().map(this::execute).toList();
+    output.put("holdoutSha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+        .digest(f.json.writeValueAsBytes(frozen))));
+    output.put("holdout", metrics(holdout));
+    output.put("holdoutResults", holdout);
     Files.createDirectories(report.toAbsolutePath().getParent());
     var writer = f.json.writerWithDefaultPrettyPrinter();
     Files.write(report, writer.writeValueAsBytes(output), StandardOpenOption.CREATE_NEW);
-    output.put("batch", List.of(batch(2, 4), batch(10, 24)));
-    Files.write(report, writer.writeValueAsBytes(output), StandardOpenOption.TRUNCATE_EXISTING);
-    if (results.stream().anyMatch(r -> r.outcome.startsWith("ERROR")))
+    if (!Boolean.getBoolean("capyiot.replay.skipBatch")) {
+      output.put("batch", List.of(batch(2, 4), batch(10, 24)));
+      Files.write(report, writer.writeValueAsBytes(output), StandardOpenOption.TRUNCATE_EXISTING);
+    }
+    if (java.util.stream.Stream.concat(results.stream(), holdout.stream())
+        .anyMatch(r -> r.outcome.startsWith("ERROR")))
       throw new AssertionError("Invalid replay, see " + report);
   }
 }
