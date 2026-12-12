@@ -20,4 +20,7 @@ public interface DeviceQueryPort {
       AuthorizationContext actor, String permission, Collection<String> ids);
 
   List<Map<String, Object>> networkRelations(String parkId, java.time.Instant asOf);
+
+  List<Map<String, Object>> networkRelations(
+      String parkId, java.time.Instant from, java.time.Instant through);
 }

@@ -97,6 +97,10 @@ final class FaultDevices implements DeviceQueryPort {
   }
 
   public List<Map<String, Object>> networkRelations(String park, Instant asOf) {
+    return networkRelations(park, asOf, null);
+  }
+
+  public List<Map<String, Object>> networkRelations(String park, Instant asOf, Instant through) {
     String cursor = null;
     var result = new ArrayList<Map<String, Object>>();
     int pages = 0;
@@ -105,9 +109,9 @@ final class FaultDevices implements DeviceQueryPort {
       var page =
           query(
               InternalEndpoint.NETWORK_HISTORY,
-              new DeviceApi.NetworkPageRequest(park, asOf, cursor),
+              new DeviceApi.NetworkPageRequest(park, asOf, cursor, through),
               DeviceApi.NetworkPage.class);
-      if (!asOf.equals(page.asOf())
+      if (!asOf.equals(page.asOf()) || !Objects.equals(through, page.through())
           || page.nextCursor() != null
               && cursor != null
               && page.nextCursor().compareTo(cursor) <= 0) throw unavailable();

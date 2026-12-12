@@ -4759,6 +4759,12 @@
       "DeviceApi.NetworkPageRequest": {
         "type": "object",
         "properties": {
+          "through": {
+            "description": "Inclusive end of the observation interval. Omit for an asOf-only query.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "parkId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,64}$"
@@ -4782,6 +4788,12 @@
       "DeviceApi.NetworkPage": {
         "type": "object",
         "properties": {
+          "through": {
+            "description": "Echo of the requested interval end on every page.",
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
           "relations": {
             "type": "array",
             "items": {

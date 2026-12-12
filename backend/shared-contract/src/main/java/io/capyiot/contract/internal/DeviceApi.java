@@ -14,10 +14,20 @@ public final class DeviceApi {
     public record VisiblePage(List<String> deviceIds,String nextCursor,Instant checkedAt) {
         public VisiblePage {deviceIds=ContractChecks.ids(deviceIds,true);ContractChecks.optionalId(nextCursor);ContractChecks.required(checkedAt);}
     }
-    public record NetworkPageRequest(String parkId,Instant asOf,String afterRelationId) {
-        public NetworkPageRequest {ContractChecks.id(parkId);ContractChecks.required(asOf);ContractChecks.optionalId(afterRelationId);}
+    /** Omit through for a point lookup. Ranges include both observation instants. */
+    public record NetworkPageRequest(String parkId,Instant asOf,String afterRelationId,Instant through) {
+        public NetworkPageRequest(String parkId,Instant asOf,String afterRelationId) {
+            this(parkId,asOf,afterRelationId,null);
+        }
+        public NetworkPageRequest {
+            ContractChecks.id(parkId);ContractChecks.required(asOf);ContractChecks.optionalId(afterRelationId);
+            if(through!=null && through.isBefore(asOf))throw new IllegalArgumentException("Reversed network history range");
+        }
     }
-    public record NetworkPage(List<Relation> relations,String nextCursor,Instant asOf) {
+    public record NetworkPage(List<Relation> relations,String nextCursor,Instant asOf,Instant through) {
+        public NetworkPage(List<Relation> relations,String nextCursor,Instant asOf) {
+            this(relations,nextCursor,asOf,null);
+        }
         public NetworkPage {relations=ContractChecks.batch(relations,true);ContractChecks.optionalId(nextCursor);ContractChecks.required(asOf);}
     }
     public record IngestionIdentity(String clientId) {

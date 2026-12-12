@@ -47,9 +47,16 @@ class DeviceInternalController {
         // Informational maximum of relation versions, never a global topology CAS token.
         return ok(new DeviceApi.TopologyResult(selected.stream().map(this::reference).toList(),relations,body.asOf(),version,complete),req);
     }
-    DeviceApi.NetworkPage network(DeviceApi.NetworkPageRequest body){var rows=store.db.queryForList("SELECT * FROM network_dependency WHERE park_id=? AND dependency_id>? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY dependency_id LIMIT 101",body.parkId(),Objects.toString(body.afterRelationId(),""),DbTime.sql(body.asOf()),DbTime.sql(body.asOf()));
+    DeviceApi.NetworkPage network(DeviceApi.NetworkPageRequest body){
+        var through = Objects.requireNonNullElse(body.through(), body.asOf());
+        // The observation interval is closed; a link's own validity is [valid_from,valid_to).
+        var rows=store.db.queryForList("""
+            SELECT * FROM network_dependency WHERE park_id=? AND dependency_id>?
+              AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)
+            ORDER BY dependency_id LIMIT 101
+            """,body.parkId(),Objects.toString(body.afterRelationId(),""),DbTime.sql(through),DbTime.sql(body.asOf()));
         var relations=rows.stream().limit(100).map(r->new DeviceApi.Relation(r.get("dependency_id").toString(),"NETWORK",r.get("upstream_switch_id").toString(),r.get("downstream_device_id").toString(),(String)r.get("upstream_port_ref"),null,DbTime.instant(r.get("valid_from")),DbTime.instant(r.get("valid_to")),((Number)r.get("version")).longValue())).toList();
-        return new DeviceApi.NetworkPage(relations,rows.size()>100?relations.getLast().relationId():null,body.asOf());
+        return new DeviceApi.NetworkPage(relations,rows.size()>100?relations.getLast().relationId():null,body.asOf(),body.through());
     }
     @PostMapping("/internal/v1/devices/runtime-snapshot") ApiResponse<?> runtime(@RequestBody DeviceApi.Batch body,HttpServletRequest req){return ok(runtime(body),req);}
     DeviceApi.RuntimeResult runtime(DeviceApi.Batch body){return store.tx.execute(status->runtimeSnapshot(body));}

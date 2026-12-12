@@ -578,6 +578,26 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void historicalNetworkPageIncludesBothSidesOfRewiringButNotAnExpiredPoint() {
+    String first = device("SW-OLD", DeviceType.SWITCH), second = device("SW-NEW", DeviceType.SWITCH);
+    String camera = device("IPC-MOVED", DeviceType.IPC);
+    var cutover = Instant.parse("2026-05-01T03:00:00Z");
+    assets.network(supervisor, key(), new Network(first, camera, "p1", null, "原线路"));
+    store.db.update("UPDATE network_dependency SET valid_from=?,valid_to=?,version=1 WHERE upstream_switch_id=?",
+        DbTime.sql(cutover.minusSeconds(20)), DbTime.sql(cutover), first);
+    assets.network(supervisor, key(), new Network(second, camera, "p2", null, "换接"));
+    store.db.update("UPDATE network_dependency SET valid_from=? WHERE upstream_switch_id=?", DbTime.sql(cutover), second);
+    var range = internal.network(new DeviceApi.NetworkPageRequest("CAMPUS-A", cutover.minusMillis(1), null, cutover));
+    assertEquals(cutover, range.through());
+    assertEquals(2, range.relations().size());
+    var current = internal.network(new DeviceApi.NetworkPageRequest("CAMPUS-A", cutover, null));
+    assertEquals(1, current.relations().size());
+    assertEquals(second, current.relations().getFirst().sourceDeviceId());
+    assertThrows(IllegalArgumentException.class,
+        () -> new DeviceApi.NetworkPageRequest("CAMPUS-A", cutover, null, cutover.minusSeconds(1)));
+  }
+
+  @Test
   void networkCyclesParentsAndPortsAreConstrained() {
     String sw1 = device("SW-1", DeviceType.SWITCH),
         sw2 = device("SW-2", DeviceType.SWITCH),
