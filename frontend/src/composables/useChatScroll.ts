@@ -9,13 +9,22 @@ export function useChatScroll(
   const following = ref(true)
   let observer: ResizeObserver | undefined,
     frame = 0
+  let automaticTop: number | undefined
+  function follow() {
+    following.value = true
+    automaticTop = view.value?.scrollTop
+  }
   function scroll() {
     if (!view.value?.clientHeight || paused.value) return
+    // A scroll event from bottom() can arrive after the next response has grown the log.
+    // Its original destination is still follow mode, even if no longer near the new bottom.
+    if (view.value.scrollTop === automaticTop) return
+    automaticTop = undefined
     following.value = view.value.scrollHeight - view.value.scrollTop - view.value.clientHeight < 48
   }
   function bottom() {
-    following.value = true
     if (view.value) view.value.scrollTop = view.value.scrollHeight
+    follow()
   }
   // A long verified answer should open at its beginning, leaving its sources below.
   function revealAnswer() {
@@ -25,9 +34,11 @@ export function useChatScroll(
       '.agent-turn:last-of-type .agent-answer',
     )
     if (!answer || answer.offsetHeight <= viewport.clientHeight) return
+    cancelAnimationFrame(frame)
     following.value = false
     viewport.scrollTop +=
       answer.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 20
+    automaticTop = viewport.scrollTop
   }
   function resized() {
     cancelAnimationFrame(frame)
@@ -45,7 +56,7 @@ export function useChatScroll(
     if (element) observer?.observe(element)
   })
   async function reset() {
-    following.value = true
+    follow()
     await nextTick()
     bottom()
   }
@@ -53,5 +64,5 @@ export function useChatScroll(
     observer?.disconnect()
     cancelAnimationFrame(frame)
   })
-  return { following, scroll, bottom, reset, revealAnswer }
+  return { following, follow, scroll, bottom, reset, revealAnswer }
 }

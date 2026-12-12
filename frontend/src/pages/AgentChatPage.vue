@@ -142,13 +142,16 @@ const composer = ref<HTMLTextAreaElement | null>(null),
 const loadingBacklog = ref(false)
 const scroll = useChatScroll(transcript, transcriptContent, loadingBacklog)
 watch(
-  () => turns.value.at(-1)?.run?.answer,
-  async (answer, previous) => {
-    if (answer && !previous && (sending.value || reconciling.value)) {
-      await nextTick()
-      scroll.revealAnswer()
-    }
+  () => {
+    const run = turns.value.at(-1)?.run
+    return run?.answer && run.runId === currentRunId.value && !activeRun(run.status)
+      ? run.runId
+      : null
   },
+  (runId) => {
+    if (runId) scroll.revealAnswer()
+  },
+  { flush: 'post' },
 )
 const panelRunId = ref(''),
   panelTab = ref<'draft' | 'evidence'>('draft'),
@@ -228,7 +231,7 @@ async function regenerate(message: ChatMessage, run: AgentRun) {
     }
   }
   if (regenerateBusy.value || runs.value[run.runId] !== run || !mayRegenerate(message, run)) return
-  scroll.following.value = true
+  scroll.follow()
   await chat.submit(original)
 }
 const welcome = computed(() => !turns.value.length && !loading.value && !stoppable.value)
@@ -443,7 +446,7 @@ async function submitWithContext() {
     error.value = '包含上下文后的消息超过12000字符，请缩短问题'
     return
   }
-  scroll.following.value = true
+  scroll.follow()
   await chat.submit(content, undefined, input.value.trim())
 }
 </script>
