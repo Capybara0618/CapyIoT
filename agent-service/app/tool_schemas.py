@@ -99,7 +99,9 @@ class QueryIncidents(TimeRange, Pagination):
         ]
         | None
     ) = None
-    priority: Literal["P1", "P2", "P3", "P4"] | None = None
+    priority: Literal["P1", "P2", "P3", "P4"] | None = Field(
+        default=None, description="仅按明确指定的故障优先级筛选。设备编号放入 deviceId。"
+    )
 
 
 class TopologyQuery(Input):
@@ -138,7 +140,9 @@ class QueryOrders(TimeRange, Pagination):
         ]
         | None
     ) = None
-    priority: Literal["P1", "P2", "P3", "P4"] | None = None
+    priority: Literal["P1", "P2", "P3", "P4"] | None = Field(
+        default=None, description="仅按明确指定的工单优先级筛选。设备编号放入 deviceId。"
+    )
     assignedRepairerId: ID | None = None
     designatedAcceptorId: ID | None = None
 

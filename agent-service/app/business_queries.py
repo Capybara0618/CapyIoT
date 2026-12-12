@@ -53,13 +53,13 @@ CONTRACTS = {
         s.QueryOrders,
         s.Page[s.Order],
         "workorder",
-        "只读查询维修工单，不创建、不修改或关闭工单。",
+        "按设备或故障查询工单进度。工单状态不能替代验收记录，验收请查维修历史。",
     ),
     "get_maintenance_history": (
         s.MaintenanceQuery,
         s.Page[s.Maintenance],
         "workorder",
-        "核查设备或指定工单的实际维修和独立验收记录。",
+        "按 deviceId 或 workOrderId 核实维修与验收。已知编号直接查，按 acceptedAt 判断最近一次验收结果。",
     ),
 }
 

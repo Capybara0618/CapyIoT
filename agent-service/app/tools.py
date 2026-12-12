@@ -140,6 +140,11 @@ class ToolRunner(BusinessQueries):
         deps.query_fingerprints.add(query_key)
         start, provenance, digest = time.monotonic(), None, None
         try:
+            if deps.inquiry is not None and query_key in deps.inquiry.completed:
+                # No cached grant, response or fabricated evidence. The SDK and
+                # repository still account for this tool call against their limits.
+                deps.inquiry.duplicate = True
+                raise ServiceError("QUERY_ALREADY_COMPLETED", 409, "本轮已完成相同查询")
             async with asyncio.timeout(self.settings.tool_timeout_seconds):
                 data, completeness, freshness, cut, effective = await self.fetch(
                     name, raw_arguments, deps.principal, deps.business, deps.correlation_id
@@ -186,6 +191,8 @@ class ToolRunner(BusinessQueries):
                 "sourceObjects": reference.sourceObjects,
             }
             digest = visibility_hash(data)
+            if deps.inquiry is not None:
+                deps.inquiry.observe(query_key, name, effective, data, reference)
         except (ValidationError, ValueError):
             result = s.ToolResult(
                 toolName=name,
@@ -214,13 +221,17 @@ class ToolRunner(BusinessQueries):
             result = s.ToolResult(
                 toolName=name,
                 status="REJECTED"
-                if denied
+                if denied or code == "QUERY_ALREADY_COMPLETED"
                 else "TIMED_OUT"
                 if code in {"TOOL_TIMEOUT", "UPSTREAM_TIMEOUT"}
                 else "FAILED",
                 authorization="DENIED" if denied else "CURRENT_USER_SCOPE",
                 errorCode=code,
-                safeMessage="查询不可用或无权限；不能据此判断没有异常",
+                safeMessage=(
+                    "本轮相同条件已查，请使用先前的本轮证据。"
+                    if code == "QUERY_ALREADY_COMPLETED"
+                    else "查询不可用或无权限，不能据此判断没有异常"
+                ),
             )
         duration = round((time.monotonic() - start) * 1000)
         await run_in_threadpool(
@@ -235,8 +246,14 @@ class ToolRunner(BusinessQueries):
         )
         for reference in result.evidenceReferences:
             deps.evidence_ids.add(reference.evidenceId)
-        if result.status in {"FAILED", "REJECTED", "TIMED_OUT"}:
+        if (
+            result.status in {"FAILED", "REJECTED", "TIMED_OUT"}
+            and result.errorCode != "QUERY_ALREADY_COMPLETED"
+        ):
             deps.incomplete = True
+            if deps.inquiry is not None:
+                deps.inquiry.last_tool = "failed"
+                deps.inquiry.duplicate = False
             if result.errorCode == "INVALID_ARGUMENT_OR_RESPONSE":
                 deps.book.conditions.add("INVALID_QUERY")
             elif result.authorization == "DENIED":
@@ -270,7 +287,10 @@ class ToolRunner(BusinessQueries):
     def tools(self):
         def create(name, contract):
             async def invoke(ctx, **arguments):
-                return await self.execute(name, arguments, ctx.deps)
+                result = await self.execute(name, arguments, ctx.deps)
+                if ctx.deps.inquiry is not None and result["status"] in {"SUCCEEDED", "EMPTY"}:
+                    result["investigationProgress"] = ctx.deps.inquiry.progress()
+                return result
 
             return Tool.from_schema(
                 invoke,

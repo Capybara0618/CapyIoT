@@ -34,6 +34,7 @@ from app.business_client import BusinessApiClient, Principal
 from app.config import Settings
 from app.draft_intent import requested_proposal
 from app.errors import ServiceError
+from app.inquiry import Inquiry, make_inquiry
 from app.investigation import Answer, EvidenceBook, Investigation
 
 ALLOWLIST = frozenset(
@@ -68,6 +69,7 @@ class AgentDeps:
     book: EvidenceBook = field(default_factory=EvidenceBook, repr=False)
     query_fingerprints: set[str] = field(default_factory=set, repr=False)
     draft_requested: bool = False
+    inquiry: Inquiry | None = field(default=None, repr=False)
 
 
 @dataclass(kw_only=True)
@@ -90,7 +92,10 @@ class QueryGuidance(AbstractCapability[AgentDeps]):
         return [tool for tool in tool_defs if tool.name != "prepare_work_order"]
 
     async def before_model_request(self, ctx, request_context):
-        if guidance := ctx.deps.book.guidance():
+        guidance = ctx.deps.book.guidance()
+        if ctx.deps.inquiry is not None:
+            guidance = " ".join(filter(None, [guidance, ctx.deps.inquiry.guidance()]))
+        if guidance:
             ctx.enqueue(
                 QueryNotice(
                     content=OperatorText("本轮查询限制，按实际问题取舍。" + guidance),
@@ -151,7 +156,8 @@ class QueryBudget(AbstractCapability[AgentDeps]):
                         f"运行剩余预算：模型响应 {requests} 次，业务工具 {tools} 次，输出 Token {tokens}。"
                         "请及时完成结构化最终回答。查询工具不可用时使用已有证据作答，缺失或未查询信息放入 gaps，"
                         "不要重复查询相同事实或宣称未经查询的结论。每次响应的工具调用总数不能超过剩余业务工具次数；"
-                        "次数不足时只选择最必要的缺失证据，已有设备列表、故障或工单列表无需重新查询。"
+                        "保留最后一次模型响应用来作答。尚有查询机会时优先补能回答用户原问题的直接证据，"
+                        "同条件已有设备列表、故障或工单列表无需重新查询。"
                     ),
                     source=OperatorSource(),
                     scope="request",
@@ -235,6 +241,7 @@ class OpsAgent:
         if not content.strip() or len(content) > self.settings.max_input_chars:
             raise ServiceError("INVALID_ARGUMENT", 400, "消息为空或超出输入上限")
         deps.draft_requested = requested_proposal(content)
+        deps.inquiry = make_inquiry()
         usage = RunUsage()
         try:
             async with asyncio.timeout(self.settings.run_timeout_seconds):
@@ -250,7 +257,8 @@ class OpsAgent:
                             output_tokens_limit=self.settings.run_output_token_budget,
                         ),
                     )
-                    return deps.book.render(result.output)
+                    plan = deps.inquiry.finish(result.output) if deps.inquiry else result.output
+                    return deps.book.render(plan)
         except (TimeoutError, ModelRequestTimeout, ModelTimeoutError):
             raise ServiceError("MODEL_TIMEOUT", 504, "模型运行超时，请稍后重试") from None
         except UsageLimitExceeded:

@@ -1,0 +1,160 @@
+"""One run's investigation index. References here never authorize a read or a claim."""
+
+import re
+from dataclasses import dataclass, field
+
+from app.investigation import Investigation
+
+_TARGETS = {
+    "query_devices": "deviceId",
+    "get_device_detail": "deviceId",
+    "get_device_status_history": "deviceId",
+    "query_anomalies": "anomalyId",
+    "query_incidents": "incidentId",
+    "get_incident_detail": "incidentId",
+    "get_topology_context": "deviceId",
+    "query_work_orders": "workOrderId",
+    "get_maintenance_history": "workOrderId",
+}
+
+
+@dataclass
+class Inquiry:
+    """Keep per-subject coverage separate from the evidence book and the user's words."""
+
+    completed: set[str] = field(default_factory=set)
+    routes: dict = field(default_factory=dict)
+    subjects: dict = field(default_factory=dict)
+    topology_times: dict = field(default_factory=dict)
+    incomplete: set = field(default_factory=set)
+    single_matches: set[str] = field(default_factory=set)
+    ambiguous: set[str] = field(default_factory=set)
+    last_tool: str | None = None
+    last_page: tuple[int, int] | None = None
+    duplicate: bool = False
+
+    def observe(self, key, tool, args, data, reference):
+        self.last_tool = tool
+        self.last_page = (len(data["items"]), data["total"]) if "items" in data else None
+        self.duplicate = False
+        self.completed.add(key)
+        for label in ("deviceId", "incidentId", "workOrderId", "monitoringPointId"):
+            if identity := args.get(label):
+                self.routes.setdefault((label, identity), set()).add(tool)
+        if tool == "query_devices" and args.get("keyword"):
+            if data["total"] == 1 and len(data["items"]) == 1:
+                self.single_matches.add(data["items"][0]["deviceId"])
+            elif data["total"] > 1:
+                self.ambiguous.add(reference.evidenceId)
+        if tool == "get_device_detail":
+            self.single_matches.add(data["deviceId"])
+        for obs in reference.observations:
+            if obs.kind in {"PAGE", "RESULT_COUNT"}:
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", obs.subjectId):
+                continue
+            subject = (_TARGETS[tool], obs.subjectId)
+            self.subjects.setdefault(subject, set()).add(obs.kind)
+            if reference.completeness != "COMPLETE" or reference.truncated:
+                self.incomplete.add(subject)
+            if (
+                obs.kind == "NETWORK" and not data.get("unknownRelations", True)
+                and reference.completeness == "COMPLETE" and not reference.truncated
+            ):
+                self.topology_times.setdefault(subject, set()).add(obs.at)
+
+    def progress(self):
+        """Only tool data may contain business IDs. Operator instructions never copy them."""
+        keys = dict.fromkeys([*self.routes, *self.subjects])
+        return {
+            "targets": [
+                {
+                    key[0]: key[1],
+                    "queried": sorted(self.routes.get(key, ())),
+                    "fields": sorted(self.subjects.get(key, ())),
+                    "networkAt": sorted(self.topology_times.get(key, ())),
+                    "partial": key in self.incomplete,
+                }
+                for key in list(keys)[:12]
+            ],
+            "limited": len(keys) > 12,
+        }
+
+    def guidance(self):
+        if self.duplicate:
+            return "本轮已完成相同读取，请使用该次返回的原引用，只补缺失的范围或字段。"
+        if self.last_tool == "failed":
+            return "本次未取得新证据，只保留独立可核实的结论。不要把失败当作无记录或继续猜测对象。"
+        if not self.last_tool:
+            return (
+                "先按每个对象拆分所问的维度和时间，优先直查。用户明确给出的设备编号、历史中标为 "
+                "deviceId 的编号，即使形似优先级，也只能按设备查。仅用户明确筛选优先级才填 priority。"
+                "不要为已知 ID 先搜索列表，不要为一个问题固定遍历所有工具。"
+                "工具返回的 investigationProgress 仅提示已查对象和可选字段，仍须引用原观察。"
+            )
+        if self.last_page is not None and not self.last_page[0]:
+            if self.last_page[1]:
+                return "当前页为空但仍有记录，只有需要明细时才改查有效页。"
+            if self.last_tool == "query_devices":
+                return "名称检索没有匹配。用户已给出设备编号时按编号直接查询，不能把编号当作名称。"
+            return "本次筛选无记录。保留范围限定，不能用空结果代替另一种业务证据。"
+        notes = {
+            "get_device_detail": "该设备已定位。按目标逐台核对所问字段，齐全才收尾。异常恢复另查异常，采集缺口不能推断离线。",
+            "get_device_status_history": "按所问时刻选择事件发生时间，勿把窗口起点或收件时间作事发时刻。异常恢复另看异常记录。",
+            "query_anomalies": "恢复仅对该异常成立。若同时问当前视频，按相应设备核对详情的 STREAM。",
+            "get_topology_context": "同一时刻已覆盖目标就不重复查。逐台选 NETWORK，勿只选整组共同上联。优先用户指定时刻。查当前共同上联时按首台的 networkAt 作为其余设备的 asOf。",
+            "query_work_orders": "已有工单编号和进度。仅问进度可以收尾；若问维修或验收，以对应工单 ID 查维修历史。",
+            "get_maintenance_history": "按工单和 acceptedAt 核对验收。最近一次以实际验收时间为准。没有验收记录不等于退回或通过。",
+            "query_incidents": "已定位的故障可按编号查详情。只有问及处置、关联设备或缺失根因记录才补查。",
+            "get_incident_detail": "用当前关联设备和处置记录区分候选根因、业务确认和是否免派修。若问关联维修进度，按故障查工单。",
+        }
+        if self.last_tool == "query_devices":
+            if self.last_page and self.last_page[1] > 1:
+                return "多项匹配时先按本轮指定条件区分。范围查询逐一回答，单个目标仍不唯一才请用户明确。"
+            if self.last_page == (1, 1):
+                return "已唯一匹配的设备无需用户再次确认。按对应 deviceId 继续原问题，核实视频、访问或监测须查详情。"
+            return "设备关键词不匹配 ID。用户已经给出明确 ID 时按 ID 查询，不猜测其他对象。"
+        return notes.get(self.last_tool, "")
+
+    def finish(self, plan: Investigation) -> Investigation:
+        """Order a verified selection. Never insert a new fact or change its reference."""
+        seen = set()
+        findings = []
+        for item in plan.findings:
+            coordinate = (item.kind, item.subjectId, item.value, item.at)
+            if coordinate not in seen:
+                findings.append(item)
+                seen.add(coordinate)
+        support = {"DEVICE_MATCH", "MONITORING", "PAGE"}
+        findings.sort(key=lambda item: item.kind in support)
+        actions = list(dict.fromkeys(plan.actions))
+        if (
+            len(self.single_matches) == 1 and not self.ambiguous
+            and self.last_tool != "failed" and "CONFIRM_DEVICE" in actions
+        ):
+            actions.remove("CONFIRM_DEVICE")
+        if findings and not plan.gaps:
+            # Successful factual lookups need no generic checklist. Keep draft review
+            # and targeted checks when there is an observed operational problem.
+            applicable = {"REVIEW_DRAFT"}
+            for item in findings:
+                if item.kind == "STREAM" and item.value != "AVAILABLE":
+                    applicable.add("CHECK_STREAM")
+                if item.kind == "ACCESS" and item.value != "AVAILABLE" or item.value == "AUTH_FAILED":
+                    applicable.add("VERIFY_ACCESS")
+                if item.kind == "MONITORING" and item.value != "RUNNING":
+                    applicable.add("CHECK_MONITORING")
+                if item.kind == "CONNECTIVITY" and item.value != "ONLINE":
+                    applicable.update({"CHECK_HISTORY", "REVIEW_TOPOLOGY"})
+                if item.kind in {"ORDER", "ACCEPTANCE", "DISPOSITION", "INCIDENT"}:
+                    applicable.add("CHECK_HANDLING")
+                if item.kind in {"ROOT_CAUSE", "COMMON_UPSTREAM", "ANOMALY"}:
+                    applicable.add("REVIEW_TOPOLOGY")
+            actions = [action for action in actions if action in applicable]
+        review = ["REVIEW_DRAFT"] if "REVIEW_DRAFT" in actions else []
+        others = [action for action in actions if action != "REVIEW_DRAFT"]
+        return Investigation(findings=findings, gaps=plan.gaps, actions=review + others[:2])
+
+
+def make_inquiry() -> Inquiry:
+    return Inquiry()
