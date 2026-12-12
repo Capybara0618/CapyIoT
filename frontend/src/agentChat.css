@@ -97,7 +97,7 @@
 .agent-session-list section {
   margin-top: 20px;
 }
-.agent-history-filter {
+.agent-page .agent-history-filter {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -111,7 +111,7 @@
 .agent-history-filter:focus-within {
   border-color: var(--focus-border);
 }
-.agent-page .agent-history-filter input {
+.video-page.agent-page .agent-history-filter input[type='search'] {
   min-width: 0;
   width: 100%;
   min-height: 34px;
@@ -243,6 +243,9 @@
 }
 .agent-turn {
   margin-bottom: 30px;
+}
+.agent-turn:last-child {
+  margin-bottom: 6px;
 }
 .agent-user-message {
   margin: 0 0 26px auto;

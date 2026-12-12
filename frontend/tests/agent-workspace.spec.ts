@@ -557,6 +557,14 @@ for (const width of [1600, 1440, 1280, 1024]) {
     await fixture(page, { draft: true })
     await page.goto('/assistant')
     await expect(page.locator('.agent-welcome')).toBeVisible()
+    if (width >= 1280) {
+      const search = page.getByLabel('搜索已加载的对话')
+      await expect(search).toBeVisible()
+      await expect(search).toHaveCSS('border-top-width', '0px')
+      const icon = await page.locator('.agent-history-filter svg').boundingBox()
+      const field = await search.boundingBox()
+      expect(Math.abs(icon!.y + icon!.height / 2 - field!.y - field!.height / 2)).toBeLessThan(2)
+    }
     if (width === 1440 && process.env.CAPYIOT_SCREENSHOT_DIR)
       await page.screenshot({
         path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, 'fixture-welcome.png'),
