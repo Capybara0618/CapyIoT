@@ -1,6 +1,30 @@
 import { Lexer, type Token, type MarkedToken, type Tokens } from 'marked'
 import { defineComponent, h, type VNodeChild, type PropType } from 'vue'
-import { objectTextParts } from '../agentPresentation'
+import { objectTextParts, timeTextParts } from '../agentPresentation'
+
+function prose(text: string, aliases: ReadonlyMap<string, string>): VNodeChild[] {
+  return timeTextParts(text).map((part) => {
+    if (typeof part !== 'string') {
+      return h(
+        'time',
+        {
+          datetime: part.raw,
+          title: part.raw,
+          onCopy(event: ClipboardEvent) {
+            // Preserve precision for an explicitly selected instant. Leave partial selections alone.
+            if (!event.clipboardData || window.getSelection()?.toString() !== part.label) return
+            event.clipboardData.setData('text/plain', part.raw)
+            event.preventDefault()
+          },
+        },
+        part.label,
+      )
+    }
+    return objectTextParts(part, aliases).map((id) =>
+      aliases.has(id) ? h('span', { title: id }, aliases.get(id)!) : id,
+    )
+  })
+}
 
 // Only trusted business objects have links, rendered by AgentAnswer and AgentEvidence.
 // Provider HTML, image URLs and markdown links remain inert Vue text.
@@ -34,11 +58,7 @@ function blocks(tokens: Token[], aliases: ReadonlyMap<string, string>, depth = 0
       case 'space':
         return null
       case 'text':
-        return t.tokens
-          ? nested(t.tokens)
-          : objectTextParts(t.text, aliases).map((part) =>
-              aliases.has(part) ? h('span', { title: part }, aliases.get(part)!) : part,
-            )
+        return t.tokens ? nested(t.tokens) : prose(t.text, aliases)
       case 'escape':
         return t.text
       case 'list':

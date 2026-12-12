@@ -42,6 +42,39 @@ export function objectTextParts(text: string, aliases: ReadonlyMap<string, strin
   return text.split(/(?<![^\s，、（「【,])([a-f0-9-]{36})(?=$|[\s，。；、）」】,])/i)
 }
 
+// Only UTC instants in prose. Leave identifiers, paths, query strings and other offsets intact.
+const utcInstant =
+  /(?<=^|[\s\p{Script=Han}，。；、：（「【“‘～—,;("']|\[)(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:?00)(?=$|[\s\p{Script=Han}，。；、：？！）」】”’～—,;)"'\]]|\.(?=\s|$))/gu
+
+const pad = (value: number) => String(value).padStart(2, '0')
+
+export function timeTextParts(text: string) {
+  const parts: (string | { raw: string; label: string })[] = []
+  let start = 0
+  for (const match of text.matchAll(utcInstant)) {
+    const [raw, seconds] = match
+    const date = new Date(seconds + 'Z')
+    // Date may normalize impossible days or 24:00 into the following day.
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 19) !== seconds) continue
+    const offset = -date.getTimezoneOffset()
+    const minutes = Math.abs(offset)
+    const zone = offset
+      ? 'UTC' + (offset > 0 ? '+' : '-') + pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60)
+      : 'UTC'
+    const day = [
+      String(date.getFullYear()).padStart(4, '0'),
+      pad(date.getMonth() + 1),
+      pad(date.getDate()),
+    ]
+    const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(':')
+    if (match.index > start) parts.push(text.slice(start, match.index))
+    parts.push({ raw, label: day.join('-') + ' ' + time + ' ' + zone })
+    start = match.index + raw.length
+  }
+  if (start < text.length) parts.push(text.slice(start))
+  return parts
+}
+
 export function visibleAnswer(
   answer: unknown,
   references: EvidenceReference[],

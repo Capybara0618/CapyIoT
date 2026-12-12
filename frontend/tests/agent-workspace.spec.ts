@@ -391,6 +391,36 @@ test('已核实的 UUID 仅在正文与卡片缩写，链接、代码、来源�
   await expect(page.locator('.agent-evidence-links a')).toHaveAttribute('title', '设备 ' + id)
 })
 
+test.describe('回答中的观测时间', () => {
+  test.use({ timezoneId: 'Asia/Shanghai' })
+
+  test('正文按本地时区显示，原文、代码、链接和无效日期保持不变', async ({ page }) => {
+    const { state } = await fixture(page)
+    const utc = '2026-12-12T19:33:58.537000Z'
+    const invalid = '2026-02-29T12:00:00Z'
+    const url = 'https://example.invalid/r?at=' + utc
+    const original = `截至${utc}的记录，**2024-02-29T00:00:00Z**。 \`${utc}\` ${url} ${invalid} key-${utc}`
+    state.runs[0]!.answer!.facts[0]!.statement = original
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text: string) => sessionStorage.setItem('copied', text) },
+      }),
+    )
+    await page.goto('/assistant/c1')
+    const body = page.locator('.agent-markdown').first()
+    await expect(body.locator('time')).toHaveText([
+      '2026-12-13 03:33:58 UTC+08:00',
+      '2024-02-29 08:00:00 UTC+08:00',
+    ])
+    await expect(body.locator('time').first()).toHaveAttribute('datetime', utc)
+    await expect(body.locator('time').first()).toHaveAttribute('title', utc)
+    await expect(body.locator('code')).toHaveText(utc)
+    for (const literal of [url, invalid, 'key-' + utc]) await expect(body).toContainText(literal)
+    await page.getByRole('button', { name: '复制回答' }).click()
+    expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toContain(original)
+  })
+})
+
 test('超时后重新生成使用新的请求号，并保留上次问题与结果', async ({ page }) => {
   const { state } = await fixture(page)
   state.runs[0]!.status = 'TIMED_OUT'
