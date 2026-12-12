@@ -287,6 +287,7 @@ class EvidenceBook:
     device_targets: dict[str, set[str]] = field(default_factory=dict)
     incident_targets: dict[str, str] = field(default_factory=dict)
     draft_ready: bool = False
+    selection: list[dict] = field(default_factory=list)
 
     def register(self, tool, args, data, reference):
         observed = []
@@ -435,10 +436,18 @@ class EvidenceBook:
 
     def render(self, plan):
         facts, inferences = [], []
-        for key in dict.fromkeys(plan.findings):
+        self.selection.clear()
+        # The UI displays facts before inferences. Preserve that order when a
+        # later question refers to "the second one", even across a page.
+        for key in sorted(dict.fromkeys(plan.findings), key=lambda k: self.entries[k][1]):
             text, inference, _ = self.entries[key]
             target = inferences if inference else facts
             target.append(Claim(statement=text, evidenceIds=[key.evidenceId]))
+            self.selection.append({
+                "evidenceId": key.evidenceId,
+                "subjectId": key.subjectId,
+                "position": len(self.selection),
+            })
         # A gap has no subject or time coordinate. It cannot negate a finding
         # about a specific device. Bound it to the unverified part of the query.
         gaps = dict(GAPS)

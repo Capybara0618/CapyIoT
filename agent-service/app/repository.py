@@ -322,7 +322,10 @@ class Repository:
         for owner, identity in rows:
             self.finish_run(owner, identity, "TIMED_OUT", None, "RUN_LEASE_EXPIRED", expired_only=True)
 
-    def finish_run(self, owner, identity, status, answer=None, error_code=None, *, expired_only=False):
+    def finish_run(
+        self, owner, identity, status, answer=None, error_code=None, *,
+        expired_only=False, selection=(),
+    ):
         with self.sessions.begin() as session:
             original = self.owned(session, AgentRun, owner, identity)
             conversation = self.owned(
@@ -355,6 +358,15 @@ class Repository:
                 )
                 session.add(message)
                 run.answer_message_id = message.message_id
+                if selection:
+                    # Persist only the display order beside the existing evidence,
+                    # atomically with the answer. No separate conversation memory.
+                    for row in session.scalars(select(Evidence).where(Evidence.run_id == identity)):
+                        positions = [
+                            item for item in selection if item["evidenceId"] == row.evidence_id
+                        ]
+                        if positions:
+                            row.query_json = {**(row.query_json or {}), "selection": positions}
                 conversation.last_message_at, conversation.version = now(), conversation.version + 1
             if status in {"SUCCEEDED", "PARTIAL_SUCCEEDED"} and session.scalar(
                 select(Draft).where(
@@ -464,6 +476,7 @@ class Repository:
                     "retrievedAt": row.retrieved_at.replace(tzinfo=UTC).isoformat(),
                     "observedAt": (row.query_json or {}).get("observedAt"),
                     "observations": (row.query_json or {}).get("observations", []),
+                    "selection": (row.query_json or {}).get("selection", []),
                     "observationsTruncated": (row.query_json or {}).get("observationsTruncated"),
                     "completeness": (row.query_json or {}).get("completeness", "UNKNOWN"),
                     "truncated": (row.query_json or {}).get("truncated"),

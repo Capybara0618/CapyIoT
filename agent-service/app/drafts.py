@@ -293,7 +293,7 @@ class DraftService:
                 {
                     k: v
                     for k, v in row.items()
-                    if k not in {"arguments", "authorizationVersion", "resultHash"}
+                    if k not in {"arguments", "authorizationVersion", "resultHash", "selection"}
                 }
                 for row in selected
             ]

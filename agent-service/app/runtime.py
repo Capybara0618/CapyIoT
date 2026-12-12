@@ -6,10 +6,10 @@ import logging
 import time
 from datetime import UTC, datetime
 
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from starlette.concurrency import run_in_threadpool
 
 from app.agent import AgentDeps
+from app.dialogue import history_messages
 from app.errors import ServiceError
 
 LOG = logging.getLogger("capyiot.agent.runtime")
@@ -51,11 +51,14 @@ class QueryRuntime:
         )
         if status != "VISIBLE":
             return status, []
+        if stage == "context":
+            # Internal only. dialogue.history_messages applies an allowlist.
+            return status, evidence
         return status, [
             {
                 key: value
                 for key, value in row.items()
-                if key not in {"arguments", "authorizationVersion", "resultHash"}
+                if key not in {"arguments", "authorizationVersion", "resultHash", "selection"}
             }
             for row in evidence
         ]
@@ -98,34 +101,39 @@ class QueryRuntime:
         return view
 
     async def context(self, principal, conversation_id, run_id, correlation):
+        if self.settings.max_context_messages < 2 or not self.settings.max_context_chars:
+            return []
         rows = await run_in_threadpool(
             self.repository.recent_messages,
             principal.user_id,
             conversation_id,
-            self.settings.max_context_messages,
+            self.settings.max_context_messages + 1,
         )
-        messages, remaining = [], self.settings.max_context_chars
-        # Budget the most recent context first, then preserve its chronological order.
-        for row in reversed(rows):
-            if row["runId"] == run_id:
-                continue
-            text = row["content"]
-            if row["role"] == "ASSISTANT":
-                if not row["runId"]:
-                    continue
-                previous = await self.visible_run(principal, row["runId"], correlation)
-                if previous["answer"] is None:
-                    continue
-                text = json.dumps(previous["answer"], ensure_ascii=False)
-            if len(text) > remaining:
+        rows = [row for row in rows if row["runId"] != run_id]
+        turns = []
+        # A failed, cancelled or hidden intervening question breaks the chain.
+        # A user message alone must not revive another target or draft request.
+        while len(rows) >= 2:
+            response, question = rows.pop(), rows.pop()
+            previous = response["runId"]
+            if (
+                not previous or response["role"] != "ASSISTANT" or question["role"] != "USER"
+                or question["runId"] != previous
+            ):
                 break
-            remaining -= len(text)
-            messages.append(
-                ModelRequest(parts=[UserPromptPart(text)])
-                if row["role"] == "USER"
-                else ModelResponse(parts=[TextPart(text)])
+            answer = json.loads(response["content"])
+            status, refs = await self.checked_evidence(
+                principal, previous, correlation, answer, stage="context"
             )
-        return list(reversed(messages))
+            if status != "VISIBLE":
+                break
+            turns.append({
+                "contentStatus": status,
+                "answer": answer,
+                "evidenceReferences": refs,
+                "selection": [item for ref in refs for item in ref.get("selection", [])],
+            })
+        return history_messages(list(reversed(turns)), self.settings)
 
     async def cancel(self, principal, run_id):
         view = await run_in_threadpool(self.repository.run_view, principal.user_id, run_id)
@@ -186,7 +194,8 @@ class QueryRuntime:
                     )
                     status = "PARTIAL_SUCCEEDED" if deps.incomplete else "SUCCEEDED"
                     message = await run_in_threadpool(
-                        self.repository.finish_run, current.user_id, run_id, status, serialized
+                        self.repository.finish_run, current.user_id, run_id, status, serialized,
+                        selection=deps.book.selection,
                     )
                     terminal = await run_in_threadpool(
                         self.repository.run_view, current.user_id, run_id

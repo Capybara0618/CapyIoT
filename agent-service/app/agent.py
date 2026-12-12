@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 from openai import AsyncOpenAI
@@ -177,6 +178,15 @@ class OpsAgent:
         self.slots = asyncio.BoundedSemaphore(settings.max_concurrent_runs)
         logging.getLogger("openai").setLevel(logging.WARNING)
         logging.getLogger("httpx2").setLevel(logging.WARNING)
+
+        @self.agent.instructions
+        def query_clock() -> str:
+            now = datetime.now(UTC).replace(microsecond=0)
+            local = now.astimezone(timezone(timedelta(hours=8)))
+            return (
+                f"本轮查询参考时刻为 {now.isoformat()}，北京时间 {local.isoformat()}。"
+                f"未明确时区的自然日按北京时间，工具统一传 UTC。查询跨度上限为 {settings.max_query_days} 天。"
+            )
 
         @self.agent.output_validator
         def verify_evidence(ctx: RunContext[AgentDeps], output: Investigation):

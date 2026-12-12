@@ -1,0 +1,84 @@
+import json
+
+import pytest
+from test_tools import principal
+
+from app.dialogue import history_messages
+from app.runtime import QueryRuntime
+
+
+def turn(*subjects):
+    return {
+        "contentStatus": "VISIBLE",
+        "question": "上轮指令不应重发",
+        "answer": {"facts": [{"statement": "旧状态不可重用", "evidenceIds": ["old-reference"]}]},
+        "evidenceReferences": [{
+            "evidenceId": "old-reference",
+            "toolName": "query_devices",
+            "arguments": {"keyword": "private-keyword", "areaId": "yard"},
+            "observations": [
+                {"kind": "CONNECTIVITY", "value": "OFFLINE", "subjectId": item}
+                for item in subjects
+            ],
+        }],
+        "selection": [
+            {"evidenceId": "old-reference", "position": position, "subjectId": item}
+            for position, item in enumerate(reversed(subjects))
+        ],
+    }
+
+
+def test_visible_scope_follows_display_order_without_replaying_claims_or_instructions(settings):
+    old = turn("left", "right")
+    old["selection"].append({"evidenceId": "old-reference", "position": 3, "subjectId": "forged"})
+    messages = history_messages([old, turn("new")], settings)
+    assert len(messages) == 4
+    hint = json.loads(messages[1].parts[0].content)
+    assert hint["displayOrder"] == [{"deviceId": "right"}, {"deviceId": "left"}]
+    assert hint["queries"][0]["areaId"] == "yard"
+    assert json.loads(messages[3].parts[0].content)["displayOrder"] == [{"deviceId": "new"}]
+    for text in ("旧状态", "上轮指令", "old-reference", "private-keyword", "OFFLINE", "forged"):
+        assert text not in str(messages)
+
+
+@pytest.mark.parametrize("status", ["RECHECK_UNAVAILABLE", "NO_EVIDENCE", "REDACTED_BY_CURRENT_AUTHORIZATION"])
+def test_blocked_turn_breaks_reference_chain_and_budget_never_splits_a_turn(settings, status):
+    hidden = {**turn("hidden"), "contentStatus": status}
+    assert history_messages([turn("earlier"), hidden], settings) == []
+    recent = turn("recent")
+    assert len(history_messages([hidden, recent], settings)) == 2
+    assert not history_messages([recent], settings.model_copy(update={"max_context_chars": 4}))
+    assert not history_messages([recent], settings.model_copy(update={"max_context_messages": 1}))
+    recent["evidenceReferences"].clear()
+    assert not history_messages([recent], settings)
+
+
+async def test_context_rechecks_whole_pairs_and_never_uses_cancelled_user_input(settings):
+    fixture = turn("first", "second")
+
+    class Repo:
+        rows = [
+            {"role": "USER", "content": "old", "runId": "prior"},
+            {"role": "ASSISTANT", "content": json.dumps(fixture["answer"]), "runId": "prior"},
+        ]
+
+        def recent_messages(self, *_):
+            return self.rows + [{"role": "USER", "content": "current", "runId": "new"}]
+
+        def evidence(self, *_):
+            return [{**fixture["evidenceReferences"][0], "selection": fixture["selection"]}]
+
+    class Scope:
+        status = "VISIBLE"
+
+        async def visibility_status(self, *_):
+            return self.status
+
+    runtime = QueryRuntime(settings, Repo(), Scope(), None, None, None)
+    args = principal(), "conversation", "new", "trace"
+    assert "second" in str(await runtime.context(*args))
+    runtime.tools.status = "RECHECK_UNAVAILABLE"
+    assert not await runtime.context(*args)
+    runtime.tools.status = "VISIBLE"
+    runtime.repository.rows.append({"role": "USER", "content": "cancelled", "runId": "abort"})
+    assert not await runtime.context(*args)
