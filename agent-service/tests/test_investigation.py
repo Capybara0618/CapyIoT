@@ -4,8 +4,9 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from investigation_eval import retry_reasons
 from pydantic import ValidationError
-from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelResponse, RetryInfo, ToolCallPart, ToolReturnPart, is_retry
 from pydantic_ai.models.function import FunctionModel
 from test_tools import ToolRepository, principal
 
@@ -201,13 +202,20 @@ async def test_model_can_recover_by_selecting_a_supported_observation_after_retr
 
     def answer(messages, info):
         parts = [part for message in messages for part in message.parts]
-        results = [part.content for part in parts if isinstance(part, ToolReturnPart)]
+        results = [
+            part.content
+            for part in parts
+            if isinstance(part, ToolReturnPart) and not is_retry(part)
+        ]
         if not results:
             return ModelResponse(parts=[ToolCallPart("get_device_detail", {"deviceId": "door"})])
         ref = results[0]["evidenceReferences"][0]
         selected = {**ref["observations"][0], "evidenceId": ref["evidenceId"]}
-        if not any(isinstance(part, RetryPromptPart) for part in parts):
+        if not any(is_retry(part) for part in parts):
             selected["value"] = "OFFLINE"
+        else:
+            reasons = retry_reasons(parts, info.output_tools[0].name)
+            assert len(reasons) == 1 and "不匹配" in reasons[0]
         return ModelResponse(
             parts=[
                 ToolCallPart(
@@ -225,6 +233,19 @@ async def test_model_can_recover_by_selecting_a_supported_observation_after_retr
     assert len(repo.started) == 1 and "未知" in result.facts[0].statement
     assert "离线" not in result.facts[0].statement
     assert set(result.model_dump()) == {"facts", "inferences", "recommendations", "unknowns"}
+
+
+def test_protocol_or_business_retries_do_not_count_as_candidate_rejections():
+    parts = [
+        ToolReturnPart("query_devices", {"items": []}),
+        ToolReturnPart(
+            "query_devices", "retry query", outcome="retried", retry=RetryInfo(cause="model_retry")
+        ),
+        ToolReturnPart(
+            "answer", "error detail", outcome="retried", retry=RetryInfo(cause="validation_error")
+        ),
+    ]
+    assert retry_reasons(parts, "answer") == ["SCHEMA_ERROR", "SCHEMA_ERROR"]
 
 
 async def test_repeat_diagnostics_never_cache_an_authorization_result(settings, caplog):

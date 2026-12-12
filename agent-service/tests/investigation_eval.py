@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 from investigation_cases import NOW, cases
 from mcp.shared.memory import create_connected_server_and_client_session
-from pydantic_ai.messages import ModelResponse, RetryPromptPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart, is_retry
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
@@ -135,15 +135,30 @@ def encode(proposal, results, schema):
     }
 
 
+def retry_reasons(parts, output_name):
+    """Count only an explicit ModelRetry on the candidate output as a validator rejection."""
+    return [
+        part.content
+        if isinstance(part, ToolReturnPart)
+        and part.tool_name == output_name
+        and part.retry is not None
+        and part.retry.cause == "model_retry"
+        and isinstance(part.content, str)
+        else "SCHEMA_ERROR"
+        for part in parts
+        if is_retry(part)
+    ]
+
+
 def fixed_model(observations, proposal, retries):
     def respond(messages, info):
         parts = [part for message in messages for part in message.parts]
-        results = [part.content for part in parts if isinstance(part, ToolReturnPart)]
-        retries[:] = [
-            part.content if isinstance(part.content, str) else "SCHEMA_ERROR"
+        results = [
+            part.content
             for part in parts
-            if isinstance(part, RetryPromptPart)
+            if isinstance(part, ToolReturnPart) and not is_retry(part)
         ]
+        retries[:] = retry_reasons(parts, info.output_tools[0].name)
         if len(results) < len(observations):
             row = observations[len(results)]
             call = ToolCallPart(row["tool"], row["arguments"])
