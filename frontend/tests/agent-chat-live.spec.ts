@@ -29,6 +29,16 @@ async function api(page: Page, path: string) {
     return { status: response.status, data: (await response.json()).data }
   }, path)
 }
+async function reloadConversation(page: Page) {
+  const id = new URL(page.url()).pathname.split('/').at(-1)
+  const history = page.waitForResponse(
+    (r) =>
+      r.request().method() === 'GET' &&
+      new URL(r.url()).pathname === '/api/v1/agent/conversations/' + id,
+  )
+  await page.reload()
+  expect((await history).ok()).toBe(true)
+}
 test('real UI query, follow-up draft, explicit confirmation and refresh recover a single formal work order', async ({
   page,
 }) => {
@@ -44,9 +54,11 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
   await expect(answer).toContainText(/查询时设备 .+ 的连接状态为/, { timeout: 45000 })
   await expect(answer.locator('.agent-citation').first()).toBeVisible()
   expect((await api(page, '/workorders')).data.total).toBe(before)
+  // Wait for the saved run, not the partial answer displayed during SSE.
+  await expect(page.getByLabel('运维问题', { exact: true })).toBeEnabled({ timeout: 15000 })
   if (process.env.CAPYIOT_SCREENSHOT_DIR)
     await page.screenshot({ path: resolve(process.env.CAPYIOT_SCREENSHOT_DIR, 'answer.png') })
-  await page.reload()
+  await reloadConversation(page)
   await expect(answer).toContainText(/查询时设备 .+ 的连接状态为/)
   await expect(answer.locator('.agent-citation').first()).toBeVisible()
   await page
@@ -75,7 +87,7 @@ test('real UI query, follow-up draft, explicit confirmation and refresh recover 
   await card.getByRole('button', { name: '确认创建正式工单', exact: true }).click()
   await expect(card.getByRole('link', { name: /查看正式工单 WO-/ })).toBeVisible({ timeout: 20000 })
   expect((await api(page, '/workorders')).data.total).toBe(before + 1)
-  await page.reload()
+  await reloadConversation(page)
   await page.getByRole('button', { name: /查看草稿/ }).click()
   await expect(page.getByRole('link', { name: /查看正式工单 WO-/ })).toBeVisible()
   expect((await api(page, '/workorders')).data.total).toBe(before + 1)
