@@ -600,12 +600,12 @@ async function submitWithContext() {
                   :run="turn.run"
                   :regenerate="mayRegenerate(turn.message, turn.run)"
                   :busy="regenerateBusy"
-                  @regenerate="regenerate(turn.message, turn.run!)"
                   :selected="
                     panelRunId === turn.run.runId && panelTab === 'evidence'
                       ? evidenceId
                       : undefined
                   "
+                  @regenerate="regenerate(turn.message, turn.run!)"
                   @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
                 />
                 <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">

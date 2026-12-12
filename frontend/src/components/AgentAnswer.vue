@@ -41,7 +41,9 @@ const sections = computed(() =>
 const evidenceNumber = (id: string) =>
   props.run.evidenceReferences.findIndex((item) => item.evidenceId === id) + 1
 const objects = computed(() =>
-  answer.value ? answerObjects(answer.value, props.run.evidenceReferences) : [],
+  answer.value
+    ? answerObjects(answer.value, props.run.evidenceReferences)
+    : { items: [], ordered: false },
 )
 async function copy() {
   if (!answer.value) return
@@ -134,9 +136,10 @@ async function copy() {
         </li>
       </ul>
     </section>
-    <nav v-if="objects.length" aria-label="关联业务对象" class="agent-objects">
+    <nav v-if="objects.items.length" aria-label="关联业务对象" class="agent-objects">
+      <small v-if="!objects.ordered" class="video-muted">查询涉及</small>
       <RouterLink
-        v-for="item in objects.slice(0, 6)"
+        v-for="item in objects.items.slice(0, 6)"
         :key="item.label"
         :to="{ path: item.path, query: item.query }"
       >
@@ -153,7 +156,9 @@ async function copy() {
         />
         <span>{{ item.label }}</span><ArrowUpRight :size="13" aria-hidden="true" />
       </RouterLink>
-      <button v-if="objects.length > 6" class="link" @click="emit('evidence')">更多关联对象</button>
+      <button v-if="objects.items.length > 6" class="link" @click="emit('evidence')">
+        更多关联对象
+      </button>
     </nav>
     <div class="agent-answer-tools">
       <button

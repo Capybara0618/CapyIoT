@@ -143,13 +143,20 @@ export function answerObjects(answer: AgentAnswer, references: EvidenceReference
   const selected = new Set(
     [...answer.facts, ...answer.inferences].flatMap((claim) => claim.evidenceIds),
   )
+  const sources = references.filter((source) => selected.has(source.evidenceId))
+  // Use the same order as the verified facts, even when a tool returned a different order.
+  // displayOrder alone never authorizes a link. Only a matching source object can do so.
+  const ordered = sources
+    .flatMap((source) =>
+      (source.displayOrder ?? []).flatMap(({ subjectId, position }) => {
+        if (!Number.isSafeInteger(position) || position < 0 || !identity(subjectId)) return []
+        const sourceObjects = source.sourceObjects.filter((o) => o.sourceId === subjectId)
+        return evidenceLinks({ ...source, sourceObjects }).map((link) => ({ link, position }))
+      }),
+    )
+    .sort((a, b) => a.position - b.position)
+  const links = ordered.length ? ordered.map((item) => item.link) : sources.flatMap(evidenceLinks)
   const unique = new Map<string, ReturnType<typeof evidenceLinks>[number]>()
-  for (const id of selected) {
-    const source = references.find((item) => item.evidenceId === id)
-    if (!source) continue
-    for (const link of evidenceLinks(source)) {
-      if (link.path !== '/topology') unique.set(link.label, link)
-    }
-  }
-  return Array.from(unique.values())
+  for (const link of links) if (link.path !== '/topology') unique.set(link.label, link)
+  return { items: Array.from(unique.values()), ordered: !!ordered.length }
 }

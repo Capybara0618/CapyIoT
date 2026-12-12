@@ -311,9 +311,17 @@ test('受理前断网不会自动重发，主动重试复用原请求号', async
 test('小屏按标题选回原会话后继续追问，维修请求只进入草稿审阅', async ({ page }) => {
   const { state } = await fixture(page)
   state.runs[0]!.answer!.facts[0]!.statement = '1. 北门摄像机\n2. 入口接入交换机'
-  state.runs[0]!.evidenceReferences[0]!.sourceObjects.unshift({
-    sourceType: 'DEVICE',
-    sourceId: 'cam1',
+  Object.assign(state.runs[0]!.evidenceReferences[0]!, {
+    sourceObjects: ['sw1', 'cam1', 'unused'].map((sourceId) => ({
+      sourceType: 'DEVICE',
+      sourceId,
+    })),
+    displayOrder: [
+      { subjectId: 'sw1', position: 2 },
+      { subjectId: 'cam1', position: 0 },
+      { subjectId: 'sw1', position: 1 },
+      { subjectId: 'unknown', position: 3 },
+    ],
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/assistant')
@@ -324,6 +332,7 @@ test('小屏按标题选回原会话后继续追问，维修请求只进入草�
   await filter.fill('入口')
   await page.getByRole('link', { name: /入口设备离线排查/ }).click()
   await expect(page.locator('.agent-markdown li')).toHaveCount(2)
+  await expect(page.locator('.agent-objects a')).toHaveText(['设备 cam1', '设备 sw1'])
   for (const question of ['第二台呢', '帮我安排维修']) {
     await page.getByLabel('运维问题', { exact: true }).fill(question)
     await page.getByRole('button', { name: '发送消息', exact: true }).click()

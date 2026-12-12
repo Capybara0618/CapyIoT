@@ -17,6 +17,7 @@ export interface EvidenceReference {
   completeness?: string
   truncated?: boolean | null
   sourceObjects: EvidenceObject[]
+  displayOrder?: { subjectId: string; position: number }[]
   sourceId?: string
   observations?: { kind: string; subjectId: string; value: string; at: string }[]
   observationsTruncated?: boolean
