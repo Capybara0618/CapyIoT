@@ -5,6 +5,7 @@ reporting results. Selection coverage alone is not a human task-quality grade.
 """
 
 import argparse
+from contextlib import nullcontext
 import asyncio
 import hashlib
 import json
@@ -15,9 +16,11 @@ from collections import defaultdict
 from pathlib import Path
 from unittest.mock import patch
 
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from mcp.shared.memory import create_connected_server_and_client_session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from duty_cases import TASKS
 from investigation_eval import Frozen, Snapshot
 from shift_handover import DIALOGUES as HANDOVERS
 from shift_park import CLOCK, Park
@@ -26,6 +29,7 @@ from shift_questions import DIALOGUES
 from app.agent import AgentDeps, OpsAgent
 from app.config import Settings
 from app.errors import ServiceError
+from app.investigation import GAPS
 from app.mcp_client import QueryMCPClient
 from app.mcp_server import create_server
 from app.runtime import QueryRuntime
@@ -118,7 +122,10 @@ def measure(answer, book, trace, expected, visible):
             and (visible != "VISIBLE" or answer["unknowns"])
         )
     else:
-        covered = all(contains(chosen, r) for r in expected)
+        covered = bool(answer and visible == "VISIBLE") and all(
+            GAPS[r[1:]] in answer["unknowns"] if r.startswith("!") else contains(chosen, r)
+            for r in expected
+        )
     return {"selected": chosen, "requirementsCovered": covered}
 
 
@@ -138,7 +145,25 @@ class Meter(logging.Handler):
             )
 
 
-async def investigate(index, settings, dest, meter, dialogues):
+def plain_history(history, store, settings):
+    """Same visibility gate. The synthetic suite has at most one previous turn."""
+    if not history or not store.messages or store.messages[-1]["role"] != "ASSISTANT":
+        return []
+    previous = json.loads(store.messages[-1]["content"])
+    text = json.dumps(
+        {
+            key: [x["statement"] if isinstance(x, dict) else x for x in values]
+            for key, values in previous.items()
+        },
+        ensure_ascii=False,
+    )
+    question = store.messages[-2]["content"]
+    if len(question) + len(text) > settings.max_context_chars:
+        return []
+    return [ModelRequest(parts=[UserPromptPart(question)]), ModelResponse(parts=[TextPart(text)])]
+
+
+async def investigate(index, settings, dest, meter, dialogues, arm="full"):
     store = Store(f"conversation-{index}")
     key = store.name
     server = create_server(settings, store, store)
@@ -161,6 +186,8 @@ async def investigate(index, settings, dest, meter, dialogues):
                 deps = AgentDeps(store.principal, store, run, key)
                 started = time.monotonic()
                 history = await runtime.context(store.principal, key, run, key)
+                if arm == "plain":
+                    history = plain_history(history, store, settings)
                 try:
                     result = await ops.run(question, deps, history=history)
                     answer = result.model_dump(mode="json")
@@ -171,6 +198,7 @@ async def investigate(index, settings, dest, meter, dialogues):
                     error = exc.code
                 elapsed = round((time.monotonic() - started) * 1000)
                 store.remember(run, question, answer, getattr(deps.book, "selection", []))
+                reports = measure(answer, deps.book, store.calls, rubric, visibility)
                 report = {
                     "dialogue": index,
                     "turn": i,
@@ -183,7 +211,15 @@ async def investigate(index, settings, dest, meter, dialogues):
                     "historyMessages": len(history),
                     "elapsedMs": elapsed,
                     "usage": meter.stats.get(run, {}),
-                    **measure(answer, deps.book, store.calls, rubric, visibility),
+                    **reports,
+                    "arm": arm,
+                    "repeatedReads": len(store.calls)
+                    - len(
+                        {
+                            json.dumps([c["tool"], c["arguments"]], sort_keys=True)
+                            for c in store.calls
+                        }
+                    ),
                 }
                 target.write_text(
                     json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -193,6 +229,44 @@ async def investigate(index, settings, dest, meter, dialogues):
             await ops.close()
 
 
+async def evaluate(settings, folder, meter, dialogues, args):
+    slots = asyncio.Semaphore(args.parallel)
+
+    async def one(index):
+        async with slots:
+            await investigate(index, settings, folder, meter, dialogues, args.arm)
+
+    # No cross-turn concurrency within a dialogue or re-asking a failed question.
+    indices = [i ^ args.offset for i in range(len(dialogues))]
+    await asyncio.gather(*(one(i) for i in indices))
+    if args.suite == "duty":
+        (folder / "tasks.json").write_text(
+            json.dumps(summarize(folder), ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+
+def summarize(folder):
+    items = []
+    for i, (category, turns) in enumerate(TASKS):
+        answers = [
+            json.loads((folder / f"conversation-{i}-{j}.json").read_text(encoding="utf-8"))
+            for j in range(len(turns))
+        ]
+        items.append(
+            {
+                "task": i,
+                "category": category,
+                "turns": len(turns),
+                "permission": any(r["required"] == ["!FORBIDDEN"] for r in answers),
+                "passed": all(r["requirementsCovered"] and not r["error"] for r in answers),
+                "failedTurns": [r["turn"] for r in answers if not r["requirementsCovered"]],
+                "calls": sum(len(r["trace"]) for r in answers),
+                "elapsedMs": sum(r["elapsedMs"] for r in answers),
+            }
+        )
+    return items
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--key-file", type=Path, required=True)
@@ -200,9 +274,13 @@ def main():
     cli.add_argument("--revision", required=True)
     cli.add_argument("--execute", action="store_true", required=True)
     cli.add_argument("--offset", type=int, choices=[0, 1], required=True)
-    cli.add_argument("--suite", choices=["shift", "handover"], default="shift")
+    cli.add_argument("--suite", choices=["shift", "handover", "duty"], default="shift")
+    cli.add_argument("--arm", choices=["original", "plain", "context", "full"], default="full")
+    cli.add_argument("--parallel", type=int, choices=range(1, 5), default=1)
     args = cli.parse_args()
     dialogues = HANDOVERS if args.suite == "handover" else DIALOGUES
+    if args.suite == "duty":
+        dialogues = [turns for _, turns in TASKS]
     folder = args.report_dir.resolve()
     if "var" not in folder.parts or not args.key_file.is_file():
         cli.error("Choose a private var report directory and an existing key file")
@@ -226,6 +304,7 @@ def main():
         n: hashlib.sha256((test / n).read_bytes()).hexdigest()
         for n in (
             "shift_eval.py",
+            "duty_cases.py",
             "shift_park.py",
             "shift_handover.py" if args.suite == "handover" else "shift_questions.py",
             "investigation_cases.py",
@@ -234,6 +313,8 @@ def main():
     }
     manifest = dict(
         revision=args.revision,
+        arm=args.arm,
+        parallel=args.parallel,
         model=settings.deepseek_model,
         clock=CLOCK,
         suite=args.suite,
@@ -247,14 +328,14 @@ def main():
     log.addHandler(meter)
     log.setLevel(logging.INFO)
     with (
+        patch("app.agent.make_inquiry", return_value=None)
+        if args.arm in {"plain", "context"}
+        else nullcontext(),
         patch("app.tools.datetime", Frozen),
         patch("app.tool_schemas.datetime", Frozen),
         patch("app.agent.datetime", Frozen, create=True),
     ):
-        # Concurrent processes start at opposite ends of each pair of dialogues.
-        for i in range(len(dialogues)):
-            pair = i ^ args.offset
-            asyncio.run(investigate(pair, settings, folder, meter, dialogues))
+        asyncio.run(evaluate(settings, folder, meter, dialogues, args))
 
 
 if __name__ == "__main__":
