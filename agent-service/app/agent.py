@@ -73,6 +73,24 @@ class BudgetNotice(InstructionCapabilityPart, namespace="capyiot_budget"):
     pass
 
 
+@dataclass(kw_only=True)
+class QueryNotice(InstructionCapabilityPart, namespace="capyiot_query"):
+    pass
+
+
+class QueryGuidance(AbstractCapability[AgentDeps]):
+    async def before_model_request(self, ctx, request_context):
+        if guidance := ctx.deps.book.guidance():
+            ctx.enqueue(
+                QueryNotice(
+                    content=OperatorText("本轮查询限制，按实际问题取舍。" + guidance),
+                    source=OperatorSource(),
+                    scope="request",
+                )
+            )
+        return request_context
+
+
 @dataclass
 class QueryBudget(AbstractCapability[AgentDeps]):
     """Reserve a final model response instead of advertising queries until the hard stop."""
@@ -168,7 +186,9 @@ class OpsAgent:
             instructions=prompt,
             tools=tools,
             retries=1,
-            capabilities=[QueryBudget(response_token_limit=settings.max_output_tokens)],
+            capabilities=[
+                QueryGuidance(), QueryBudget(response_token_limit=settings.max_output_tokens)
+            ],
             model_settings=OpenAIChatModelSettings(
                 thinking=False, max_tokens=settings.max_output_tokens, parallel_tool_calls=False
             ),

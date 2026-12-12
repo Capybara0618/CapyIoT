@@ -233,10 +233,14 @@ class ToolRunner(BusinessQueries):
             deps.evidence_ids.add(reference.evidenceId)
         if result.status in {"FAILED", "REJECTED", "TIMED_OUT"}:
             deps.incomplete = True
-            if result.authorization == "DENIED":
+            if result.errorCode == "INVALID_ARGUMENT_OR_RESPONSE":
+                deps.book.conditions.add("INVALID_QUERY")
+            elif result.authorization == "DENIED":
                 deps.book.conditions.add("ACCESS")
-            if result.status == "TIMED_OUT":
+            elif result.status == "TIMED_OUT":
                 deps.book.conditions.add("TIMEOUT")
+            else:
+                deps.book.conditions.add("UNAVAILABLE")
         LOG.info(
             "tool_completed correlation=%s run=%s tool_call=%s name=%s status=%s latency_ms=%s repeated_query=%s",
             deps.correlation_id,

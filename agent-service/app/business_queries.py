@@ -105,6 +105,8 @@ class BusinessQueries:
             device, order = values.pop("deviceId", None), values.pop("workOrderId", None)
             if order:
                 row = await business.read("_get_work_order", principal, correlation, identity=order)
+                if str(row.get("workOrderId")) != order:
+                    raise ValueError("Business response target mismatch")
                 matches = not device or any(
                     item.get("deviceId") == device for item in row.get("deviceItems", [])
                 )
@@ -147,6 +149,15 @@ class BusinessQueries:
         projected = CONTRACTS[name][1].model_validate(clipped).model_dump(mode="json")
         if (name == "get_device_detail" and identity != projected["deviceId"]) or (
             name == "get_incident_detail" and identity != projected["incidentId"]
+        ) or (
+            name == "get_topology_context"
+            and (arguments.monitoringPointId or arguments.deviceId) != projected["targetId"]
+        ) or (
+            name == "query_anomalies" and arguments.deviceId
+            and any(row["deviceId"] != arguments.deviceId for row in projected["items"])
+        ) or (
+            name == "query_work_orders" and arguments.incidentId
+            and any(row["incidentId"] != arguments.incidentId for row in projected["items"])
         ):
             raise ValueError("Business response target mismatch")
         cut = truncated() or recent_evidence_cut

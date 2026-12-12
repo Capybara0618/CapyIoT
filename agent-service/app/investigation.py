@@ -59,6 +59,8 @@ ACTIONS = {
 GAPS = {
     "ACCESS": "当前无法访问所需来源，不能据此断言没有记录。",
     "TIMEOUT": "查询超时，暂时无法给出该项结论。",
+    "INVALID_QUERY": "查询条件或返回数据未通过校验，无法据此判断。",
+    "UNAVAILABLE": "部分查询暂时不可用，无法据此判断是否有记录。",
     "MONITORING": "缺少有效的监测证据，无法判断设备是否发生物理故障。",
     "VIDEO": "尚不能确认对应时刻的视频取流结果。",
     "PLAYBACK": "设备侧采样无法证明浏览器能够播放。",
@@ -67,11 +69,32 @@ GAPS = {
     "HISTORY": "当前观测不能还原事发时的状态。",
     "HANDLING": "设备恢复不能代替派修决定或维修验收。",
     "PARTIAL": "查询只覆盖部分记录，无法据此排除其他结果。",
-    "AMBIGUOUS": "存在多个匹配对象，无法确认所指设备。",
+    "AMBIGUOUS": "有多台设备符合条件，请指定要查的设备编号。",
     "CONFLICT": "来源之间存在冲突，暂不采用有争议的状态。",
     "MISSING": "现有证据不足以支持进一步结论。",
     "DRAFT": "草稿没有通过业务校验，请核对当前处置阶段和权限。",
 }
+
+QUERY_LABELS = {
+    "query_devices": ("设备", None),
+    "get_device_status_history": ("状态变化", "平台收件时间"),
+    "query_anomalies": ("异常", "末次观测时间"),
+    "query_incidents": ("故障", "故障开启时间"),
+    "query_work_orders": ("工单", "工单创建时间"),
+    "get_maintenance_history": ("维修工单", "工单创建时间"),
+}
+
+
+def query_scope(tool, args):
+    label, clock = QUERY_LABELS[tool]
+    scope = "、".join(
+        f"{title} {args[key]}"
+        for key, title in (("deviceId", "设备"), ("incidentId", "故障"), ("workOrderId", "工单"))
+        if args.get(key)
+    )
+    if clock and args.get("from") and args.get("to"):
+        scope += f"（按{clock} {utc(args['from'])} 至 {utc(args['to'])}，不含结束时刻）"
+    return f"{scope} 的{label}" if scope else label
 
 CONNECTIVITY = {"ONLINE": "在线", "OFFLINE": "离线", "UNKNOWN": "未知"}
 ACCESS = {
@@ -267,6 +290,11 @@ def order_fields(row, emit):
             f"查询时{origin}工单 {identity} {ORDER[status]}。",
             version=row["version"],
         )
+    for record in row.get("repairRecords", []):
+        kind = record["recordType"]
+        label = {"DIAGNOSIS": "诊断", "ACTION": "维修操作", "RESULT": "维修结果", "NOTE": "备注"}
+        if kind in label and (at := utc(record.get("recordedAt"))):
+            emit("REPAIR", identity, kind, f"工单 {identity} 于 {at} 新增了{label[kind]}记录。", at)
     for record in row.get("acceptanceRecords", []):
         result, at = record["result"], utc(record.get("acceptedAt"))
         if not at:
@@ -288,6 +316,22 @@ class EvidenceBook:
     incident_targets: dict[str, str] = field(default_factory=dict)
     draft_ready: bool = False
     selection: list[dict] = field(default_factory=list)
+    complete_topologies: set[str] = field(default_factory=set)
+    ambiguous_lists: set[str] = field(default_factory=set)
+
+    def guidance(self):
+        """Summarize actionable blockers without forwarding any record text as instructions."""
+        notes = {
+            "AMBIGUOUS": "多设备匹配。单数且未定位时用 DEVICE_MATCH 列出候选，不能擅自选择或拟单。",
+            "PARTIAL": "只查到部分结果。若需要完整范围，缩小筛选或查后续页。",
+            "CONFLICT": "同一时刻或版本出现冲突，保留独立结论，冲突项另查。",
+            "INVALID_QUERY": "检查参数与目标，不能把校验失败说成无权限。",
+            "UNAVAILABLE": "查询服务暂不可用，不代表没有业务记录。",
+            "ACCESS": "当前授权下不可核查，不得改用其他身份。",
+            "TIMEOUT": "调用超时，不重复调用相同查询。",
+            "DRAFT": "草稿未通过校验，不宣称已派修。",
+        }
+        return " ".join(f"{code}：{text}" for code, text in notes.items() if code in self.conditions)
 
     def register(self, tool, args, data, reference):
         observed = []
@@ -301,7 +345,8 @@ class EvidenceBook:
             key = Finding(
                 kind=kind, subjectId=subject, value=value, at=stamp, evidenceId=reference.evidenceId
             )
-            slots = [(kind, subject, stamp)]
+            # Page counts from different filters can legitimately differ at the same instant.
+            slots = [] if kind in {"PAGE", "RESULT_COUNT", "REPAIR"} else [(kind, subject, stamp)]
             if version:
                 slots.append((kind, subject, version))
             for slot in slots:
@@ -319,8 +364,8 @@ class EvidenceBook:
         if not complete:
             self.conditions.add("PARTIAL")
         targets = set()
-        if tool in {"query_devices", "get_device_detail"}:
-            targets = {row["deviceId"] for row in data.get("items", [data])}
+        if tool == "get_device_detail":
+            targets = {data["deviceId"]}
         if tool == "get_incident_detail" and data["status"] in {"OPEN", "PROCESSING"}:
             self.incident_targets[reference.evidenceId] = data["incidentId"]
             targets = {
@@ -330,19 +375,23 @@ class EvidenceBook:
             }
         self.device_targets[reference.evidenceId] = targets
         if "items" in data:
+            label = query_scope(tool, args)
             if tool == "query_devices" and args.get("keyword") and data["total"] > 1:
                 self.conditions.add("AMBIGUOUS")
+                self.ambiguous_lists.add(reference.evidenceId)
             if not data["items"] and not data["total"] and complete:
-                emit("RESULT_COUNT", tool, "0", "本次筛选在查询时的可见范围内没有匹配记录。")
+                emit("RESULT_COUNT", tool, "0", f"{label}：当前可见范围内没有匹配记录。")
             elif data["total"] > len(data["items"]):
                 size, total = len(data["items"]), data["total"]
                 emit(
                     "PAGE",
                     tool,
                     f"{size}/{total}",
-                    f"查询时有 {total} 条可见记录符合筛选条件，本次只返回了 {size} 条。",
+                    f"{label}：共有 {total} 条可见记录符合筛选条件，本页返回 {size} 条。",
                 )
         if tool == "get_topology_context":
+            if complete and not data["unknownRelations"]:
+                self.complete_topologies.add(reference.evidenceId)
             topology_fields(data, args, complete, emit)
         for row in data.get("items", [data]):
             if tool in {"get_device_detail", "query_devices"}:
@@ -365,16 +414,30 @@ class EvidenceBook:
                     )
                 if tool == "get_device_detail" and row.get("managedSource") == "HIKVISION":
                     camera_fields(row, queried, emit)
+                if tool == "query_devices":
+                    name = (row.get("name") or row.get("assetCode") or "").strip()
+                    title = f"「{name}」" if name and name.isprintable() and len(name) <= 80 else ""
+                    emit(
+                        "DEVICE_MATCH", identity, identity,
+                        f"匹配到设备{title}（{identity}）。",
+                    )
             elif tool == "get_device_status_history":
                 before, after = row.get("oldValue"), row["newValue"]
                 stamp = utc(row.get("occurredAt"))
+                received = utc(row.get("receivedAt"))
+                if args.get("from") and args.get("to") and (
+                    not received or not datetime.fromisoformat(args["from"])
+                    <= datetime.fromisoformat(received) < datetime.fromisoformat(args["to"])
+                ):
+                    self.conditions.add("PARTIAL")
+                    complete = False
+                    continue
                 if (
                     row["stateDimension"] == "CONNECTIVITY"
                     and stamp
                     and before in CONNECTIVITY
                     and after in CONNECTIVITY
                 ):
-                    received = utc(row.get("receivedAt"))
                     extra = f"平台收件时间为 {received}。" if received and received != stamp else ""
                     emit(
                         "CONNECTIVITY_CHANGE",
@@ -399,6 +462,11 @@ class EvidenceBook:
                 incident_fields(row, emit)
             elif tool in {"query_work_orders", "get_maintenance_history"}:
                 order_fields(row, emit)
+        if "items" in data and complete and data["items"] and data["total"] == len(data["items"]):
+            emit(
+                "RESULT_COUNT", tool, str(data["total"]),
+                f"{label}：当前可见范围内有 {data['total']} 条匹配记录。",
+            )
         return observed
 
     def covers_draft(self, draft):
@@ -422,24 +490,56 @@ class EvidenceBook:
                 return "引用与对象、时刻、字段或取值不匹配。请复制本轮 observations 中的完整条目或说明未知。"
             if any(len(self.values[slot]) > 1 for slot in self.entries[key][2]):
                 return "同一时刻或版本的证据冲突，请重新核查或使用 CONFLICT。"
+            if key.kind == "COMMON_UPSTREAM" and any(
+                self.values["NETWORK", child, key.at] != {key.subjectId}
+                for child in key.value.split(",")
+            ):
+                return "设备存在相互冲突的上联记录，请核查拓扑。"
         if any(code not in ACTIONS for code in plan.actions):
             return "只能选择查询和人工核查建议，不可替主管作出处置决定。"
         if "REVIEW_DRAFT" in plan.actions and not self.draft_ready:
             return "没有本轮成功生成的待审阅草稿。"
         for code in plan.gaps:
             if code not in GAPS or (
-                code in {"ACCESS", "TIMEOUT", "PARTIAL", "AMBIGUOUS", "CONFLICT", "DRAFT"}
+                code in {
+                    "ACCESS", "TIMEOUT", "PARTIAL", "AMBIGUOUS", "CONFLICT", "DRAFT",
+                    "INVALID_QUERY", "UNAVAILABLE",
+                }
                 and code not in self.conditions
             ):
                 return "未取得对应的限制记录，请核实原因或使用 MISSING。"
         return None
+
+    def shared_links(self, findings):
+        """Join only selected network edges known to be valid at one instant."""
+        groups = defaultdict(dict)
+        for key in findings:
+            if key.kind == "NETWORK" and key.evidenceId in self.complete_topologies:
+                groups[(key.at, key.value)][key.subjectId] = key.evidenceId
+        for (at, source), targets in groups.items():
+            if len(targets) < 2 or any(
+                key.kind == "COMMON_UPSTREAM" and key.at == at and key.subjectId == source
+                for key in findings
+            ):
+                continue
+            members = "、".join(targets)
+            yield Claim(
+                statement=f"{at}，{members} 的共同网络上联为 {source}。仅凭上联关系无法确认根因。",
+                evidenceIds=list(dict.fromkeys(targets.values())),
+            )
 
     def render(self, plan):
         facts, inferences = [], []
         self.selection.clear()
         # The UI displays facts before inferences. Preserve that order when a
         # later question refers to "the second one", even across a page.
-        for key in sorted(dict.fromkeys(plan.findings), key=lambda k: self.entries[k][1]):
+        selected = list(dict.fromkeys(plan.findings))
+        if "AMBIGUOUS" in plan.gaps and not selected and len(self.ambiguous_lists) == 1:
+            selected = [
+                key for key in self.entries
+                if key.kind == "DEVICE_MATCH" and key.evidenceId in self.ambiguous_lists
+            ][:5]
+        for key in sorted(selected, key=lambda k: self.entries[k][1]):
             text, inference, _ = self.entries[key]
             target = inferences if inference else facts
             target.append(Claim(statement=text, evidenceIds=[key.evidenceId]))
@@ -448,6 +548,7 @@ class EvidenceBook:
                 "subjectId": key.subjectId,
                 "position": len(self.selection),
             })
+        inferences.extend(self.shared_links(selected))
         # A gap has no subject or time coordinate. It cannot negate a finding
         # about a specific device. Bound it to the unverified part of the query.
         gaps = dict(GAPS)
@@ -458,9 +559,20 @@ class EvidenceBook:
                 gaps["MONITORING"] = "监测运行状态只反映对应采样时刻，无法证明期间一直正常。"
             elif key.kind == "ROOT_CAUSE" and key.value == "CONFIRMED":
                 gaps["ROOT"] = "已确认的根因只适用于对应故障，其他故障需单独核实。"
+        missing = list(dict.fromkeys(plan.gaps))
+        for code in ("ACCESS", "TIMEOUT", "INVALID_QUERY", "UNAVAILABLE", "DRAFT"):
+            if code in self.conditions and code not in missing:
+                missing.append(code)
+        if len(missing) > 1 and "MISSING" in missing:
+            missing.remove("MISSING")
+        actions = list(dict.fromkeys(plan.actions))
+        if self.draft_ready and "REVIEW_DRAFT" not in actions:
+            actions.insert(0, "REVIEW_DRAFT")
+        if "AMBIGUOUS" in missing and "CONFIRM_DEVICE" in actions:
+            actions.remove("CONFIRM_DEVICE")
         return Answer(
             facts=facts,
             inferences=inferences,
-            recommendations=[ACTIONS[code] for code in dict.fromkeys(plan.actions)],
-            unknowns=[gaps[code] for code in dict.fromkeys(plan.gaps)],
+            recommendations=[ACTIONS[code] for code in actions],
+            unknowns=[gaps[code] for code in missing],
         )
