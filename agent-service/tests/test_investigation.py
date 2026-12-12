@@ -83,6 +83,28 @@ def test_stale_or_invalid_samples_cannot_support_online_or_access(age):
     assert [(obs.kind, obs.value) for obs in fields] == [("MONITORING", "INTERRUPTED")]
 
 
+def test_missing_evidence_does_not_cancel_observed_facts_on_other_devices():
+    book = EvidenceBook()
+    values = camera(book, device="station-left")
+    camera(book, key="source2", device="station-right", stream="UNKNOWN")
+    selected = [plan(v).findings[0] for v in values if v.kind in {"MONITORING", "STREAM"}]
+    result = Investigation(findings=selected, actions=[], gaps=["VIDEO", "MONITORING"])
+    assert book.reject_reason(result) is None
+    answer = book.render(result)
+    assert "列出的设备和采样时刻" in answer.unknowns[0]
+    assert "无法证明期间一直正常" in answer.unknowns[1]
+    assert all("station-left" in fact.statement for fact in answer.facts)
+
+
+@pytest.mark.parametrize(("age", "why"), [(61, "已过期"), (-20, "晚于查询时间")])
+def test_monitoring_explains_the_time_limit_without_guessing_outage(age, why):
+    book = EvidenceBook()
+    (observed,) = camera(book, age=age)
+    text = book.render(plan(observed)).facts[0].statement
+    assert why in text
+    assert "物理故障" not in text
+
+
 def test_conflicting_version_is_blocked_but_older_independent_snapshots_keep_their_time():
     book = EvidenceBook()
     row = {

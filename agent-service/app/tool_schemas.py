@@ -211,6 +211,16 @@ class Relation(Projection):
         }[self.relationType]
 
 
+def camera_sample_issue(checked_at: datetime, now: datetime) -> str | None:
+    if checked_at.tzinfo is None:
+        return "UNKNOWN_CLOCK"
+    if checked_at > now + timedelta(seconds=5):
+        return "FUTURE"
+    if checked_at <= now - timedelta(seconds=60):
+        return "EXPIRED"
+    return None
+
+
 class CameraObservation(Projection):
     deviceAccess: Literal[
         "AVAILABLE", "UNREACHABLE", "AUTH_FAILED", "ERROR", "VERIFYING", "UNKNOWN"
@@ -227,12 +237,7 @@ class CameraObservation(Projection):
     @model_validator(mode="after")
     def expire_evidence(self):
         now = datetime.now(UTC)
-        if (
-            self.checkedAt.tzinfo is None
-            or self.checkedAt <= now - timedelta(seconds=60)
-            or self.checkedAt > now + timedelta(seconds=5)
-            or self.monitoringStatus != "RUNNING"
-        ):
+        if camera_sample_issue(self.checkedAt, now) or self.monitoringStatus != "RUNNING":
             self.monitoringStatus = "INTERRUPTED"
             self.deviceAccess = "UNKNOWN"
             self.streamStatus = "UNKNOWN"

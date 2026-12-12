@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.tool_schemas import Observation
+from app.tool_schemas import Observation, camera_sample_issue
 
 
 class Finding(Observation):
@@ -120,20 +120,28 @@ def utc(value):
     return stamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def camera_fields(row, emit):
+def camera_fields(row, queried, emit):
     device = row["deviceId"]
     observation = row.get("cameraObservation")
     if not observation or not (at := utc(observation["checkedAt"])):
         return
     running = observation["monitoringStatus"] == "RUNNING"
-    state = "运行中" if running else "已中断或采样时钟无效，不能据此判断设备离线"
-    emit(
-        "MONITORING",
-        device,
-        observation["monitoringStatus"],
-        f"设备 {device} 监测{state}，采样时间 {at}。",
-        at,
-    )
+    description = f"设备 {device} 监测运行中，采样时间 {at}。"
+    if not running:
+        issue = (
+            camera_sample_issue(datetime.fromisoformat(at), datetime.fromisoformat(queried))
+            if queried
+            else None
+        )
+        if issue == "FUTURE":
+            description = (
+                f"设备 {device} 的采样时间 {at} 晚于查询时间，请核对设备时钟，暂不采用该样本。"
+            )
+        elif issue == "EXPIRED":
+            description = f"设备 {device} 监测已中断，末次采样 {at} 已过期，不能据此判断设备离线。"
+        else:
+            description = f"设备 {device} 监测已中断，采样时间 {at}，不能据此判断设备离线。"
+    emit("MONITORING", device, observation["monitoringStatus"], description, at)
     if not running:
         return
     access, stream = observation["deviceAccess"], observation["streamStatus"]
@@ -355,7 +363,7 @@ class EvidenceBook:
                         version=row.get("stateVersion"),
                     )
                 if tool == "get_device_detail" and row.get("managedSource") == "HIKVISION":
-                    camera_fields(row, emit)
+                    camera_fields(row, queried, emit)
             elif tool == "get_device_status_history":
                 before, after = row.get("oldValue"), row["newValue"]
                 stamp = utc(row.get("occurredAt"))
@@ -431,9 +439,19 @@ class EvidenceBook:
             text, inference, _ = self.entries[key]
             target = inferences if inference else facts
             target.append(Claim(statement=text, evidenceIds=[key.evidenceId]))
+        # A gap has no subject or time coordinate. It cannot negate a finding
+        # about a specific device. Bound it to the unverified part of the query.
+        gaps = dict(GAPS)
+        for key in plan.findings:
+            if key.kind == "STREAM" and key.value not in {"UNKNOWN", "VERIFYING", "NOT_CHECKED"}:
+                gaps["VIDEO"] = "取流结论只适用于列出的设备和采样时刻，其他范围尚未核实。"
+            elif key.kind == "MONITORING" and key.value == "RUNNING":
+                gaps["MONITORING"] = "监测运行状态只反映对应采样时刻，无法证明期间一直正常。"
+            elif key.kind == "ROOT_CAUSE" and key.value == "CONFIRMED":
+                gaps["ROOT"] = "已确认的根因只适用于对应故障，其他故障需单独核实。"
         return Answer(
             facts=facts,
             inferences=inferences,
             recommendations=[ACTIONS[code] for code in dict.fromkeys(plan.actions)],
-            unknowns=[GAPS[code] for code in dict.fromkeys(plan.gaps)],
+            unknowns=[gaps[code] for code in dict.fromkeys(plan.gaps)],
         )
