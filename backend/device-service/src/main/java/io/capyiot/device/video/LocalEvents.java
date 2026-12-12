@@ -37,8 +37,14 @@ public final class LocalEvents {
             if(Set.of("DeviceConnectionLost","DeviceConnectionRestored","DeviceObservationAccepted").contains(type)){
                 boolean connection=!type.equals("DeviceObservationAccepted");String stream=connection?"CONNECTIVITY":Objects.toString(body.get("streamKey"));
                 long epoch=connection?0:((Number)body.get("sessionEpoch")).longValue();long sequence=((Number)body.get(connection?"stateVersion":"sequence")).longValue();
-                long outboxId=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
-                db.update("INSERT INTO device_fault_position(device_id,stream_key,session_epoch,sequence_no,event_id,source_outbox_id) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE session_epoch=VALUES(session_epoch),sequence_no=VALUES(sequence_no),event_id=VALUES(event_id),source_outbox_id=VALUES(source_outbox_id)",id,stream,epoch,sequence,eventId,outboxId);
+                // Use the preceding outbox INSERT's connection-local key in the same transaction.
+                // No intervening SQL: outboxWritten only registers an after-commit notification.
+                db.update("""
+                    INSERT INTO device_fault_position(device_id,stream_key,session_epoch,sequence_no,event_id,source_outbox_id)
+                    VALUES(?,?,?,?,?,LAST_INSERT_ID()) ON DUPLICATE KEY UPDATE
+                    session_epoch=VALUES(session_epoch),sequence_no=VALUES(sequence_no),
+                    event_id=VALUES(event_id),source_outbox_id=VALUES(source_outbox_id)
+                    """,id,stream,epoch,sequence,eventId);
             }
         } catch(com.fasterxml.jackson.core.JsonProcessingException error) { throw new IllegalStateException(error); }
     }

@@ -19,7 +19,7 @@ public class DeviceStateService {
     public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store,json,"device");}
     public String accept(VideoDeviceEvent e,int partition,long offset) {
         return store.tx.execute(status->{
-            var devices=store.db.queryForList("SELECT * FROM device WHERE id=? FOR UPDATE",e.deviceId());if(devices.isEmpty())throw ApiProblem.missing();
+            var state=lockState(e.deviceId());
             var context=sessions.current(e.deviceId(),e.sessionId());
             if(e.sessionEpoch()!=context.sessionEpoch()||e.credentialVersion()!=context.credentialVersion()||!e.parkId().equals(context.parkId())||!e.deviceType().equals(context.deviceType())||!e.source().equals(context.source()))throw ApiProblem.invalid("事件会话上下文已失效");
             String topic="capyiot/v1/devices/"+e.deviceId()+"/sessions/"+e.sessionId()+"/events";
@@ -27,26 +27,26 @@ public class DeviceStateService {
             VideoDeviceMessage.validate(json.valueToTree(wire),topic,e.deviceType(),e.receivedAt());
             boolean physical="HIKVISION".equals(context.source());
             if(physical!=e.eventType().equals(CameraReport.TYPE))throw ApiProblem.invalid("接入来源与上报协议不一致");
+            var prior=priorObservation(e,physical);
             if(physical) {
-                var config=store.db.queryForList("SELECT collector_id,expected_serial FROM camera_connection WHERE device_id=? AND enabled=TRUE",e.deviceId());
-                if(config.isEmpty()||!config.getFirst().get("collector_id").equals(e.payload().path("collectorId").asText()))throw ApiProblem.invalid("采集器未绑定或已停用");
+                if(!e.payload().path("collectorId").asText().equals(prior.get("collector_id")))throw ApiProblem.invalid("采集器未绑定或已停用");
                 if(!CameraReport.fresh(e.occurredAt(),Instant.now()))throw ApiProblem.invalid("采集结果已过期或设备时钟无效");
-                if("AVAILABLE".equals(e.payload().path("deviceAccess").asText())&&!config.getFirst().get("expected_serial").equals(e.payload().path("serialNumber").asText()))throw ApiProblem.invalid("摄像机序列号与绑定不一致");
+                if("AVAILABLE".equals(e.payload().path("deviceAccess").asText())&&!e.payload().path("serialNumber").asText().equals(prior.get("expected_serial")))throw ApiProblem.invalid("摄像机序列号与绑定不一致");
             }
             if(e.payload().has("monitoringPointId")&&!Objects.equals(context.monitoringPointId(),e.payload().path("monitoringPointId").asText()))throw ApiProblem.invalid("观察点位与当前 IPC 绑定不一致");
-            String hash=hash(wire);var receipts=store.db.queryForList("SELECT envelope_hash FROM device_event_receipt WHERE source=? AND event_id=?",e.source(),e.eventId());
-            if(!receipts.isEmpty()){
-                if(!hash.equals(receipts.getFirst().get("envelope_hash")))throw new ApiProblem(409,"EVENT_ID_CONFLICT","同一事件 ID 内容不同");
+            String hash=hash(wire);
+            if(prior.get("envelope_hash")!=null){
+                if(!hash.equals(prior.get("envelope_hash")))throw new ApiProblem(409,"EVENT_ID_CONFLICT","同一事件 ID 内容不同");
                 return "DUPLICATE";
             }
-            store.db.update("INSERT IGNORE INTO device_runtime_state(device_id) VALUES(?)",e.deviceId());
-            var state=store.db.queryForMap("SELECT * FROM device_runtime_state WHERE device_id=? FOR UPDATE",e.deviceId());
-            var cursors=store.db.queryForList("SELECT last_sequence FROM device_stream_cursor WHERE device_id=? AND session_epoch=? AND stream_key=?",e.deviceId(),e.sessionEpoch(),e.streamKey());
-            boolean stale=!cursors.isEmpty()&&((Number)cursors.getFirst().get("last_sequence")).longValue()>=e.sequence();
-            if(physical) {
-                var observed=store.db.queryForList("SELECT checked_at FROM camera_collection_state WHERE device_id=?",e.deviceId());
-                stale|=!observed.isEmpty()&&!e.occurredAt().isAfter(DbTime.instant(observed.getFirst().get("checked_at")));
+            // Registration normally creates the runtime row. Only older incomplete assets need this repair.
+            if(state.get("device_id")==null) {
+                store.db.update("INSERT INTO device_runtime_state(device_id) VALUES(?)",e.deviceId());
+                state=lockState(e.deviceId());
             }
+            boolean stale=prior.get("last_sequence") instanceof Number last && last.longValue()>=e.sequence();
+            if(physical && prior.get("checked_at")!=null)
+                stale|=!e.occurredAt().isAfter(DbTime.instant(prior.get("checked_at")));
             String result=stale?"IGNORED_STALE":"APPLIED";
             store.db.update("INSERT INTO device_event_receipt(source,event_id,envelope_hash,device_id,processing_status,received_at) VALUES(?,?,?,?,?,?)",e.source(),e.eventId(),hash,e.deviceId(),result,ts(e.receivedAt()));
             if(!e.eventType().equals("HEARTBEAT"))store.db.update("""
@@ -91,6 +91,34 @@ public class DeviceStateService {
             return result;
         });
     }
+    private Map<String,Object> lockState(String device) {
+        // Establish the per-device write fence before the first consistent read. MySQL locks
+        // both the asset and its runtime row, in the same order as expiry and reconfiguration.
+        var rows=store.db.queryForList("""
+            SELECT s.device_id,s.version,s.connectivity_status,s.data_freshness,s.operating_mode,
+                   s.last_heartbeat_received_at,s.last_business_data_received_at
+            FROM device d LEFT JOIN device_runtime_state s ON s.device_id=d.id
+            WHERE d.id=? FOR UPDATE
+            """,device);
+        if(rows.isEmpty())throw ApiProblem.missing();
+        return rows.getFirst();
+    }
+
+    private Map<String,Object> priorObservation(VideoDeviceEvent event, boolean camera) {
+        // Each join uses its table's full unique key. Keep receipt/cursor reads outside the
+        // locking SELECT so new IDs cannot acquire unrelated InnoDB gap locks.
+        String fields=camera ? ",k.collector_id,k.expected_serial,o.checked_at" : "";
+        String bindings=camera ? """
+            LEFT JOIN camera_connection k ON k.device_id=d.id AND k.enabled=TRUE
+            LEFT JOIN camera_collection_state o ON o.device_id=d.id
+            """ : "";
+        return store.db.queryForMap("SELECT r.envelope_hash,c.last_sequence"+fields+" FROM device d " + """
+            LEFT JOIN device_event_receipt r ON r.source=? AND r.event_id=?
+            LEFT JOIN device_stream_cursor c ON c.device_id=d.id AND c.session_epoch=? AND c.stream_key=?
+            """ + bindings + " WHERE d.id=?",
+            event.source(),event.eventId(),event.sessionEpoch(),event.streamKey(),event.deviceId());
+    }
+
     private String acceptCamera(VideoDeviceEvent e,Map<String,Object> state) {
         var p=e.payload();
         String access=p.path("deviceAccess").asText();

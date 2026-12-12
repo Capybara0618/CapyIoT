@@ -859,6 +859,51 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void absentRuntimeIsRepairedOnceAndConcurrentRedeliveryKeepsOneOutboxPosition() throws Exception {
+    var created = activeDevice("IPC-REDISPATCH");
+    String id = created.path("device").path("deviceId").asText();
+    var session = sessions.create(
+        new DeviceSessions.SessionCommand(id, created.path("deviceSecret").asText(), "stream"));
+    var hb = event(id, session, "stream", "HEARTBEAT", "HEARTBEAT", 1,
+        Instant.now(), Map.of("bootId", "fixture"));
+    store.db.update("DELETE FROM device_runtime_state WHERE device_id=?", id);
+    store.tx.executeWithoutResult(status -> {
+      assertEquals("APPLIED", states.accept(hb, 0, 1));
+      status.setRollbackOnly();
+    });
+    for (String table : List.of("device_runtime_state", "device_event_receipt",
+        "device_fault_position", "device_stream_cursor", "device_status_history")) {
+      assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM " + table +
+          " WHERE device_id=?",Integer.class,id));
+    }
+    var begin = new CountDownLatch(1);
+    try (var workers = Executors.newFixedThreadPool(2)) {
+      Callable<String> send = () -> {
+        begin.await();
+        return states.accept(hb, 0, 1);
+      };
+      var first = workers.submit(send);
+      var second = workers.submit(send);
+      begin.countDown();
+      assertEquals(Set.of("APPLIED","DUPLICATE"),Set.of(
+          first.get(10,TimeUnit.SECONDS),second.get(10,TimeUnit.SECONDS)));
+    }
+    assertEquals(1L,store.db.queryForObject(
+        "SELECT heartbeat_generation FROM device_runtime_state WHERE device_id=?",Long.class,id));
+    assertEquals(1,store.db.queryForObject("""
+        SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceConnectionRestored'
+        """,Integer.class,id));
+    assertEquals(1,store.db.queryForObject("""
+        SELECT COUNT(*) FROM device_fault_position p JOIN outbox_event o
+          ON p.source_outbox_id=o.id AND p.event_id=o.event_id AND p.device_id=o.aggregate_id
+        WHERE p.device_id=? AND p.stream_key='CONNECTIVITY' AND o.event_type='DeviceConnectionRestored'
+        """,Integer.class,id));
+    ((com.fasterxml.jackson.databind.node.ObjectNode) hb.payload()).put("bootId","changed");
+    assertEquals("EVENT_ID_CONFLICT", assertThrows(ApiProblem.class,
+        () -> states.accept(hb, 0, 2)).code());
+  }
+
+  @Test
   void independentStreamsRejectDuplicatesAndOldSequencesWithoutExtendingHeartbeat() {
     var d = activeDevice("IPC-STREAM");
     String id = d.path("device").path("deviceId").asText();

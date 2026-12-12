@@ -80,15 +80,17 @@ public class DeviceSessions {
     }
     public SessionContext current(String device,String session) {
         var rows=store.db.queryForList("""
-            SELECT d.*,s.session_id,s.expires_at FROM device d JOIN device_session s ON s.device_id=d.id
+            SELECT d.campus_id,d.device_type,d.managed_source,d.session_epoch,d.credential_version,
+                   s.expires_at,b.monitoring_point_id
+            FROM device d JOIN device_session s ON s.device_id=d.id
              AND s.session_id=d.active_session_id AND s.session_epoch=d.session_epoch AND s.credential_version=d.credential_version
+            LEFT JOIN monitoring_point_binding b ON b.ipc_device_id=d.id AND b.active_marker=1
             WHERE d.id=? AND s.session_id=? AND s.status='ACTIVE' AND s.expires_at>CURRENT_TIMESTAMP(3)
              AND d.asset_status='IN_SERVICE' AND NOT d.legacy_only
             """,device,session);
         if(rows.isEmpty())throw denied(); var d=rows.getFirst();
-        var points=store.db.queryForList("SELECT monitoring_point_id FROM monitoring_point_binding WHERE ipc_device_id=? AND valid_to IS NULL",String.class,device);
         return new SessionContext(device,d.get("campus_id").toString(),d.get("device_type").toString(),d.get("managed_source").toString(),session,
-                ((Number)d.get("session_epoch")).longValue(),((Number)d.get("credential_version")).longValue(),DbTime.instant(d.get("expires_at")),points.isEmpty()?null:points.getFirst());
+                ((Number)d.get("session_epoch")).longValue(),((Number)d.get("credential_version")).longValue(),DbTime.instant(d.get("expires_at")),(String)d.get("monitoring_point_id"));
     }
     public JsonNode rotate(AuthorizationContext actor,String key,String id,Rotate c) {
         var device=assets.requireVisibleDevices(actor,"device.manage",List.of(id)).getFirst();
