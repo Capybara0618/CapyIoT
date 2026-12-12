@@ -258,6 +258,26 @@ async function fixture(
   return { state, draft }
 }
 
+test('长调查保留判断、建议和疑点，展开事实后仍能查原始引用', async ({ page }) => {
+  const { state } = await fixture(page)
+  state.runs[0]!.answer!.facts = Array.from({ length: 7 }, (_, index) => ({
+    statement: '核查点位 ' + (index + 1),
+    evidenceIds: ['e1'],
+  }))
+  await page.goto('/assistant/c1')
+  const answer = page.locator('.agent-answer')
+  const toggle = answer.getByRole('button', { name: /展开其余 5 条核查记录/ })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(answer.getByText('核查点位 7', { exact: true })).toHaveCount(0)
+  await expect(answer.locator('.agent-assessment')).toContainText('根因待确认')
+  await expect(answer).toContainText('检查交换机供电与上联链路')
+  await expect(answer).toContainText('仍需现场核查')
+  await toggle.click()
+  await expect(answer).toContainText('核查点位 7')
+  await answer.locator('li').filter({ hasText: '核查点位 7' }).getByRole('button').click()
+  await expect(page.locator('.agent-evidence-list [aria-current=true]')).toHaveCount(1)
+})
+
 test('建单后不再把拟单时的操作提示当作当前建议', async ({ page }) => {
   const { state } = await fixture(page, { draft: true })
   const run = state.runs[0]!

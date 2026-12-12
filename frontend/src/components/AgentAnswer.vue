@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onBeforeUnmount } from 'vue'
+import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import {
   Copy,
   Check,
@@ -37,11 +37,19 @@ const answer = computed(() =>
     ? visibleAnswer(props.run.answer, props.run.evidenceReferences)
     : null,
 )
+const expandedFacts = ref(false)
+watch(
+  () => [props.run.runId, props.run.contentStatus] as const,
+  () => {
+    expandedFacts.value = false
+  },
+)
+const folded = computed(() => (answer.value?.facts.length ?? 0) > 4)
 const sections = computed(() =>
   answer.value
     ? [
-        { title: '已核查事实', claims: answer.value.facts },
-        { title: '分析与推断', claims: answer.value.inferences },
+        { title: '已核查事实', claims: answer.value.facts, facts: true },
+        { title: '分析与推断', claims: answer.value.inferences, facts: false },
       ]
     : [],
 )
@@ -116,10 +124,19 @@ async function copy() {
     当前权限或可见数据已变化，这条历史回答与引用已隐藏。可在当前授权范围内重新提问。
   </div>
   <div v-else-if="answer" class="agent-answer">
-    <section v-for="section in sections.filter((item) => item.claims.length)" :key="section.title">
+    <section
+      v-for="section in sections.filter((item) => item.claims.length)"
+      :key="section.title"
+      :class="{ 'agent-assessment': !section.facts }"
+    >
       <h3>{{ section.title }}</h3>
       <ul>
-        <li v-for="(claim, index) in section.claims" :key="index">
+        <li
+          v-for="(claim, index) in section.facts && folded && !expandedFacts
+            ? section.claims.slice(0, 2)
+            : section.claims"
+          :key="index"
+        >
           <AgentMarkdown :text="claim.statement" :aliases="aliases" /><button
             v-for="id in claim.evidenceIds"
             :key="id"
@@ -133,6 +150,18 @@ async function copy() {
           </button>
         </li>
       </ul>
+      <button
+        v-if="section.facts && folded"
+        type="button"
+        class="agent-more-facts"
+        :aria-expanded="expandedFacts"
+        @click="expandedFacts = !expandedFacts"
+      >
+        {{
+          expandedFacts ? '收起核查记录' : '展开其余 ' + (section.claims.length - 2) + ' 条核查记录'
+        }}
+        <ChevronRight :size="14" aria-hidden="true" />
+      </button>
     </section>
     <section v-if="answer.recommendations.length">
       <component :is="historicalAdvice ? 'details' : 'div'">

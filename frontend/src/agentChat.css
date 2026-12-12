@@ -899,6 +899,35 @@
 .agent-answer li::marker {
   color: var(--accent);
 }
+.agent-answer .agent-assessment {
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  background: linear-gradient(120deg, var(--surface-tint), var(--panel));
+  border-radius: var(--radius-panel);
+  overflow-wrap: anywhere;
+}
+.agent-answer .agent-assessment h3 {
+  color: var(--accent-hover);
+}
+.agent-more-facts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-hover);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  padding: 6px 9px;
+  margin: 4px 0 0 10px;
+  cursor: pointer;
+}
+.agent-more-facts:hover {
+  background: var(--surface-tint);
+}
+.agent-more-facts[aria-expanded='true'] svg {
+  transform: rotate(-90deg);
+}
 .agent-markdown {
   display: contents;
   white-space: normal;
