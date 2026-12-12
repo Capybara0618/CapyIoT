@@ -71,6 +71,7 @@ class Inquiry:
     """Keep per-subject coverage separate from the evidence book and the user's words."""
 
     completed: set[str] = field(default_factory=set)
+    forbidden: set[str] = field(default_factory=set)
     scope: InquiryScope = field(default_factory=InquiryScope)
     routes: dict = field(default_factory=dict)
     subjects: dict = field(default_factory=dict)

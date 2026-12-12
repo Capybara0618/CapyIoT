@@ -92,6 +92,32 @@ async def test_duplicate_success_does_not_refetch_cache_access_or_skip_audit(set
     assert (await read(deps, "garage"))["status"] == "SUCCEEDED"
 
 
+async def test_denied_repeat_is_audited_without_a_second_read_or_cross_run_grant(settings):
+    class Client(DeviceService):
+        async def read(self, name, *args, identity=None, **kwargs):
+            reply = await super().read(name, *args, identity=identity, **kwargs)
+            if len(self.calls) == 1:
+                raise ServiceError("FORBIDDEN", 403, "blocked")
+            return reply
+
+    repo = ToolRepository()
+    client = Client()
+    runner = ToolRunner(settings, repo)
+    deps = AgentDeps(principal(), client, "run", "trace", inquiry=Inquiry())
+    args = {"deviceId": "station"}
+    first = await runner.execute("get_device_detail", args, deps)
+    second = await runner.execute("get_device_detail", args, deps)
+    assert first["errorCode"] == "FORBIDDEN" and second["errorCode"] == "QUERY_ALREADY_DENIED"
+    assert second["authorization"] == "DENIED" and second["status"] == "REJECTED"
+    assert len(repo.finished) == 2 and len(client.calls) == 1
+    assert not second["data"] and not deps.evidence_ids and deps.book.conditions == {"ACCESS"}
+    other = await runner.execute("get_device_detail", {"deviceId": "another"}, deps)
+    assert other["status"] == "SUCCEEDED"
+    next_run = AgentDeps(principal(), client, "next", "trace", inquiry=Inquiry())
+    assert (await runner.execute("get_device_detail", args, next_run))["status"] == "SUCCEEDED"
+    assert len(client.calls) == 3
+
+
 @pytest.mark.parametrize("planning", [False, True])
 async def test_optional_planning_in_harness_preserves_tools_and_citation_checks(settings, planning):
     client = DeviceService()

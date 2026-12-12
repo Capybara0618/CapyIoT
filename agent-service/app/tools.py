@@ -150,6 +150,7 @@ class ToolRunner(BusinessQueries):
             validated = CONTRACTS[name][0].model_validate(raw_arguments)
             safe_arguments = validated.model_dump(mode="json", by_alias=True, exclude_none=True)
         except ValidationError:
+            validated = None
             safe_arguments = {}  # Invalid caller payloads never enter persistent summaries or logs.
         call_id = await run_in_threadpool(
             self.repository.start_tool,
@@ -165,6 +166,13 @@ class ToolRunner(BusinessQueries):
         deps.query_fingerprints.add(query_key)
         start, provenance, digest = time.monotonic(), None, None
         try:
+            if (
+                validated is not None and deps.inquiry is not None
+                and query_key in deps.inquiry.forbidden
+            ):
+                # A denial is terminal for these arguments in this run. Do not
+                # suppress other objects, fresh runs, or the citation recheck.
+                raise ServiceError("QUERY_ALREADY_DENIED", 403, "本轮相同查询已被拒绝")
             if deps.inquiry is not None and query_key in deps.inquiry.completed:
                 # No cached grant, response or fabricated evidence. The SDK and
                 # repository still account for this tool call against their limits.
@@ -229,6 +237,11 @@ class ToolRunner(BusinessQueries):
         except (TimeoutError, ServiceError) as error:
             code = error.code if isinstance(error, ServiceError) else "TOOL_TIMEOUT"
             denied = isinstance(error, ServiceError) and error.status in {401, 403, 404}
+            if (
+                isinstance(error, ServiceError) and error.status == 403
+                and validated is not None and deps.inquiry is not None
+            ):
+                deps.inquiry.forbidden.add(query_key)
             if isinstance(error, ServiceError) and error.status == 401:
                 await run_in_threadpool(
                     self.repository.finish_tool,
@@ -255,6 +268,8 @@ class ToolRunner(BusinessQueries):
                 safeMessage=(
                     "本轮相同条件已查，请使用先前的本轮证据。"
                     if code == "QUERY_ALREADY_COMPLETED"
+                    else "本轮访问已被拒绝，请停止重复查询并说明权限限制。"
+                    if code == "QUERY_ALREADY_DENIED"
                     else "查询不可用或无权限，不能据此判断没有异常"
                 ),
             )
