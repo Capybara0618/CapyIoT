@@ -258,6 +258,36 @@ async function fixture(
   return { state, draft }
 }
 
+test('已核实的 UUID 仅在正文与卡片缩写，链接、代码、来源和复制保留全号', async ({ page }) => {
+  const { state } = await fixture(page)
+  const id = '8512dbec-446f-4a84-80d8-0ef98b2bfc53'
+  const run = state.runs[0]!
+  run.evidenceReferences[0]!.sourceObjects[0]!.sourceId = id
+  run.answer!.facts[0]!.statement =
+    '设备 ' + id + ' 连接异常。 `' + id + '` https://example.invalid/' + id
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => sessionStorage.setItem('copied', text) },
+    }),
+  )
+  await page.goto('/assistant/c1')
+  const body = page.locator('.agent-markdown').first()
+  await expect(body.locator('span[title]')).toHaveText('8512dbec…')
+  await expect(body.locator('span[title]')).toHaveAttribute('title', id)
+  await expect(body.locator('code')).toHaveText(id)
+  await expect(body).toContainText('https://example.invalid/' + id)
+  const card = page.locator('.agent-objects a')
+  await expect(card).toHaveText('设备 8512dbec…')
+  await expect(card).toHaveAttribute('title', '设备 ' + id)
+  await expect(card).toHaveAttribute('href', '/devices?id=' + id)
+  await page.getByRole('button', { name: '复制回答' }).click()
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toContain(
+    '设备 ' + id + ' 连接异常',
+  )
+  await page.getByRole('button', { name: '查看证据 1' }).first().click()
+  await expect(page.locator('.agent-evidence-links a')).toHaveAttribute('title', '设备 ' + id)
+})
+
 test('超时后重新生成使用新的请求号，并保留上次问题与结果', async ({ page }) => {
   const { state } = await fixture(page)
   state.runs[0]!.status = 'TIMED_OUT'

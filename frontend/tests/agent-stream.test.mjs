@@ -1,7 +1,29 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { AgentEventDecoder } from '../src/agentStream.ts'
-import { visibleAnswer, evidenceLinks } from '../src/agentPresentation.ts'
+import {
+  visibleAnswer,
+  evidenceLinks,
+  objectAliases,
+  objectTextParts,
+} from '../src/agentPresentation.ts'
+
+test('only unique, standalone evidence UUIDs are abbreviated', () => {
+  const first = '1234abcd-1234-1234-1234-123456789abc',
+    second = '1234abcd-1234-1234-1234-123456789def'
+  const refs = (...ids) => [{ sourceObjects: ids.map((sourceId) => ({ sourceId })) }]
+  const aliases = objectAliases(refs(first, first, 'K7'))
+  assert.deepEqual([...aliases], [[first, '1234abcd…']])
+  assert.equal(objectAliases(refs(first, second)).size, 0)
+  assert.equal(objectAliases(refs(first, '1234ABCD')).size, 0)
+  const raw = '设备 ' + first + '，' + second + ' https://host/path/' + first + '?id=' + first
+  assert.equal(
+    objectTextParts(raw, aliases)
+      .map((part) => aliases.get(part) ?? part)
+      .join(''),
+    raw.replace(first, '1234abcd…'),
+  )
+})
 
 const encoder = new TextEncoder()
 const event = (name, seq, data = {}, ending = '\n') =>

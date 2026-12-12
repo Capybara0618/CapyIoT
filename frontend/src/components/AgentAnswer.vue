@@ -12,7 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-vue-next'
 import type { AgentRun } from '../agentChat'
-import { answerObjects, visibleAnswer } from '../agentPresentation'
+import { answerObjects, visibleAnswer, objectAliases, objectTextParts } from '../agentPresentation'
 import AgentMarkdown from './AgentMarkdown'
 const props = defineProps<{
   run: AgentRun
@@ -40,6 +40,11 @@ const sections = computed(() =>
 )
 const evidenceNumber = (id: string) =>
   props.run.evidenceReferences.findIndex((item) => item.evidenceId === id) + 1
+const aliases = computed(() => objectAliases(answer.value ? props.run.evidenceReferences : []))
+const cardLabel = (label: string) =>
+  objectTextParts(label, aliases.value)
+    .map((part) => aliases.value.get(part) ?? part)
+    .join('')
 const objects = computed(() =>
   answer.value
     ? answerObjects(answer.value, props.run.evidenceReferences)
@@ -106,7 +111,7 @@ async function copy() {
       <h3>{{ section.title }}</h3>
       <ul>
         <li v-for="(claim, index) in section.claims" :key="index">
-          <AgentMarkdown :text="claim.statement" /><button
+          <AgentMarkdown :text="claim.statement" :aliases="aliases" /><button
             v-for="id in claim.evidenceIds"
             :key="id"
             class="agent-citation"
@@ -124,7 +129,7 @@ async function copy() {
       <h3>建议操作</h3>
       <ol>
         <li v-for="(item, index) in answer.recommendations" :key="index">
-          <AgentMarkdown :text="item" />
+          <AgentMarkdown :text="item" :aliases="aliases" />
         </li>
       </ol>
     </section>
@@ -132,7 +137,7 @@ async function copy() {
       <h3>仍需核查</h3>
       <ul>
         <li v-for="(item, index) in answer.unknowns" :key="index">
-          <AgentMarkdown :text="item" />
+          <AgentMarkdown :text="item" :aliases="aliases" />
         </li>
       </ul>
     </section>
@@ -141,6 +146,7 @@ async function copy() {
       <RouterLink
         v-for="item in objects.items.slice(0, 6)"
         :key="item.label"
+        :title="item.label"
         :to="{ path: item.path, query: item.query }"
       >
         <component
@@ -154,7 +160,7 @@ async function copy() {
           :size="15"
           aria-hidden="true"
         />
-        <span>{{ item.label }}</span><ArrowUpRight :size="13" aria-hidden="true" />
+        <span>{{ cardLabel(item.label) }}</span><ArrowUpRight :size="13" aria-hidden="true" />
       </RouterLink>
       <button v-if="objects.items.length > 6" class="link" @click="emit('evidence')">
         更多关联对象

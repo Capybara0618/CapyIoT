@@ -2,6 +2,31 @@ import type { AgentAnswer, EvidenceReference } from './agentChat'
 
 const identity = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value)
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+export function objectAliases(references: EvidenceReference[]) {
+  const ids = new Set(
+    references.flatMap((r) => (r.sourceObjects ?? []).map((o) => o.sourceId)).filter(identity),
+  )
+  const prefixes = new Map<string, number>()
+  for (const id of ids) {
+    const prefix = id.slice(0, 8).toLowerCase()
+    prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1)
+  }
+  const aliases = new Map<string, string>()
+  for (const id of ids) {
+    const prefix = id.slice(0, 8)
+    if (uuid.test(id) && prefixes.get(prefix.toLowerCase()) === 1) aliases.set(id, prefix + '…')
+  }
+  return aliases
+}
+
+// Only standalone identifiers in prose. Keep paths, URL queries and composite keys intact.
+export function objectTextParts(text: string, aliases: ReadonlyMap<string, string>) {
+  if (!aliases.size) return [text]
+  return text.split(/(?<![^\s，、（「【,])([a-f0-9-]{36})(?=$|[\s，。；、）」】,])/i)
+}
+
 export function visibleAnswer(
   answer: unknown,
   references: EvidenceReference[],
