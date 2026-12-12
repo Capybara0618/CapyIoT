@@ -5,6 +5,20 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+def current_exchange(messages):
+    """Ignore completed turns and request-scoped notices during fixture tool loops."""
+    start = next(
+        (i + 1 for i in range(len(messages) - 1, -1, -1)
+         if messages[i]["role"] == "assistant" and not messages[i].get("tool_calls")),
+        0,
+    )
+    current = messages[start:]
+    intent = next(
+        (str(m.get("content", "")) for m in current if m["role"] == "user"), ""
+    )
+    return intent, [json.loads(m["content"]) for m in current if m["role"] == "tool"]
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -18,29 +32,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        messages = request["messages"]
-        last_user = max(i for i, message in enumerate(messages) if message["role"] == "user")
-        content = messages[last_user]["content"]
-        intent = next(
-            (
-                str(m.get("content", ""))
-                for m in reversed(messages)
-                if m["role"] == "user" and "运行剩余预算" not in str(m.get("content", ""))
-            ),
-            "",
-        )
+        intent, results = current_exchange(request["messages"])
         draft_mode = "draft-fixture" in intent
-        if "slow-fixture" in str(content):
+        if "slow-fixture" in intent:
             time.sleep(5)
-        if "fail-fixture" in str(content):
+        if "fail-fixture" in intent:
             self.send_response(503)
             self.end_headers()
             return
-        # This fixture serves fresh conversations only. Request-scoped budget notices may be
-        # rendered as additional user-role messages; they must not reset completed tool calls.
-        results = [
-            json.loads(message["content"]) for message in messages if message["role"] == "tool"
-        ]
         by_name = {result["toolName"]: result for result in results}
         devices = by_name.get("query_devices", {}).get("data", {}).get("items", [])
         root = next(
