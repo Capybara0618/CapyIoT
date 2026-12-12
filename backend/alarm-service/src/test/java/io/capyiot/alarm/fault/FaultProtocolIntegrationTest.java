@@ -906,6 +906,38 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void crossBranchCandidateRetainsBothHopsWithoutImportingOtherParkAnomalies() {
+    List<Map<String,Object>> edges = new ArrayList<>();
+    for (var pair : List.of(List.of("sw-1", "sw-2"), List.of("sw-1", "ipc-1"),
+        List.of("sw-2", "ipc-2"), List.of("sw-2", "foreign-1"))) {
+      edges.add(Map.of("upstreamSwitchId", pair.getFirst(), "downstreamDeviceId", pair.getLast(),
+          "validFrom", BEGIN.minusSeconds(10), "version", 3L, "relationId", "uplink-" + pair.getLast()));
+    }
+    doReturn(edges).when(devices).networkRelations(eq("PARK-A"), any(), any());
+    var local = connection("sw-1", "DeviceObservationAccepted", 1);
+    var body = (com.fasterxml.jackson.databind.node.ObjectNode) local.path("body");
+    body.put("eventType", "DEVICE_FAULT").put("streamKey", "EVENT/DEVICE/device")
+        .put("occurredAt", BEGIN.toString()).put("receivedAt", BEGIN.toString())
+        .put("sessionEpoch", 1).put("sequence", 1);
+    body.putObject("payload").put("resourceType", "DEVICE").put("resourceKey", "device")
+        .put("faultCode", "SWITCH_DEVICE_ERROR");
+    faults.observation(local);
+    loss("sw-2", 1, 0);
+    loss("ipc-1", 2, 0);
+    loss("ipc-2", 3, 0);
+    loss("foreign-1", 4, 0);
+    faults.correlate("PARK-A");
+    JsonNode detail = json.valueToTree(faults.detail(actor(), singleIncident()));
+    assertEquals("UNCONFIRMED", detail.path("rootCauseStatus").asText());
+    assertEquals(4, detail.path("anomalyLinks").size());
+    assertFalse(detail.toString().contains("foreign-1"));
+    var candidate = detail.at("/correlationCandidates/0");
+    assertEquals("TWO_HOP_UPLINK", candidate.path("rule").asText());
+    assertEquals(3, candidate.path("evidencePathJson").size());
+    assertEquals("COMPLETE", candidate.path("evidencePathCompleteness").asText());
+  }
+
+  @Test
   void delayedLinkExpandsOnePendingIncidentOnceAndInvalidatesEarlierReview() {
     networkFixture();
     faults.correlate("PARK-A");

@@ -399,7 +399,10 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                           ? "COMPLETE"
                           : "INCOMPLETE");
                   candidate.put("evidencePathJson", filtered);
-                  candidate.put("rule", "DIRECT_UPLINK");
+                  boolean relayed = false;
+                  for (var edge : filtered)
+                    if (edge.path("depth").asInt() == 2) relayed = true;
+                  candidate.put("rule", relayed ? "TWO_HOP_UPLINK" : "DIRECT_UPLINK");
                   candidate.put("lateClues", clues);
                   var missing = new ArrayList<String>();
                   if (candidate.get("windowSeconds") == null || "INCOMPLETE".equals(candidate.get("evidencePathCompleteness")))

@@ -48,6 +48,39 @@ class NetworkCorrelationTest {
   }
 
   @Test
+  void relayProofUsesAdjacentObservationsAndRequiresTwoAffectedBranches() {
+    var local = new Fact("error", "s", "SWITCH_DEVICE_ERROR", ZERO, ZERO, null, 1, null, false, false);
+    var relay = loss("t", 2, 0);
+    var camera = loss("camera", 7, 0);
+    var direct = loss("direct", 5, 0);
+    var leaf = new Edge("down", "t", "camera", "port", 9, ZERO, null);
+    var edges = List.of(cable("t"), leaf, cable("direct"));
+    var plan = rules.match(List.of(local, relay, camera, direct), edges).getFirst();
+    assertEquals(local, plan.root());
+    assertEquals(3, plan.additions().size());
+    assertTrue(plan.clues().isEmpty());
+    var proof = plan.additions().stream().filter(m -> m.fact().equals(camera))
+        .findFirst().orElseThrow().evidence(local);
+    assertEquals("t", proof.get("upstreamSwitchId"));
+    assertEquals(5.0, proof.get("deltaSeconds"));
+    assertEquals(2, proof.get("depth"));
+    assertTrue(rules.match(List.of(local, relay, camera), edges).isEmpty());
+    assertTrue(rules.match(List.of(loss("s", 0, 0), relay, camera, direct), edges).isEmpty());
+    // A contradiction anywhere on the path or outside the overall time window prevents promotion.
+    var reversed = new Edge("reverse", "t", "s", "other", 1, ZERO, null);
+    assertTrue(rules.match(List.of(local, relay, camera, direct),
+        List.of(cable("t"), leaf, cable("direct"), reversed)).isEmpty());
+    assertTrue(rules.match(List.of(local, relay, loss("camera", 121, 0), direct), edges).isEmpty());
+  }
+
+  @Test
+  void recoveredEpisodeEndsBeforeNewSymptomsAtTheSameTimestamp() {
+    var prior = new Fact("s", "s", LOSS, ZERO, ZERO, ZERO.plusSeconds(5), 2, "inc", true, false);
+    assertTrue(rules.match(List.of(prior, loss("a", 5, 0)), List.of(cable("a"))).isEmpty());
+    assertEquals(1, rules.match(List.of(prior, loss("a", 4, 50)), List.of(cable("a"))).size());
+  }
+
+  @Test
   void noAutomaticReassignmentOfOwnedOrRecoveredAnomalies() {
     var existing = new Fact("s", "s", LOSS, ZERO, ZERO, null, 1, "inc", true, false);
     var assigned = new Fact("a", "a", LOSS, ZERO, ZERO, null, 1, "other", false, false);

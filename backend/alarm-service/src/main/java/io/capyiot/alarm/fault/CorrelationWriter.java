@@ -93,7 +93,7 @@ final class CorrelationWriter {
     var paths = new ArrayList<Map<String,Object>>();
     for (var member : plan.additions()) {
       anomalies.add(Map.of("anomaly_id", member.fact().id(), "device_id", member.fact().device()));
-      paths.add(member.edge().evidence(root, member.fact()));
+      paths.add(member.evidence(root));
     }
     String incident = create.incident(park, root, anomalies);
     Instant now = Instant.now();
@@ -131,7 +131,7 @@ final class CorrelationWriter {
     var extra = plan.additions().stream().map(m -> m.fact().id()).toList();
     link(db, incident, extra, "fault-correlation", true);
     var paths = array(current.get("evidence_path_json"));
-    for (var member : plan.additions()) paths.add(json.<JsonNode>valueToTree(member.edge().evidence(root, member.fact())));
+    for (var member : plan.additions()) paths.add(json.<JsonNode>valueToTree(member.evidence(root)));
     // Read all historical members, including ones already recovered. A late report can extend
     // the impact snapshot, never erase a device the operator has already seen.
     var links = db.queryForList("""

@@ -4,7 +4,7 @@ import java.time.*;
 import java.util.*;
 
 /**
- * Matches direct network dependencies only. Input is one park's snapshot. No clock, I/O,
+ * Matches direct dependencies and corroborated two-hop failures in one park. No clock, I/O,
  * work orders or probability estimates. A topology window is never a message delay budget.
  */
 final class NetworkCorrelation {
@@ -47,7 +47,18 @@ final class NetworkCorrelation {
     }
   }
 
-  record Member(Fact fact, Edge edge) {}
+  record Member(Fact fact, Edge edge, Fact relay) {
+    Member(Fact fact, Edge edge) {
+      this(fact, edge, null);
+    }
+
+    Map<String, Object> evidence(Fact root) {
+      // Persist one actual hop per member, never an invented root-to-camera cable.
+      var hop = edge.evidence(relay == null ? root : relay, fact);
+      if (relay != null) hop.put("depth", 2);
+      return hop;
+    }
+  }
   record Clue(Fact fact, String reason) {}
   record Plan(Fact root, List<Member> additions, List<Clue> clues) {}
 
@@ -73,8 +84,16 @@ final class NetworkCorrelation {
       switches.add(edge.parent);
     }
     var roots = new HashMap<String,List<Fact>>();
+    var trunkOwners = new HashSet<String>();
+    for (var fact : facts)
+      if (fact.automaticRoot && !fact.vetoed && fact.recovered == null && "SWITCH_DEVICE_ERROR".equals(fact.type))
+        trunkOwners.add(fact.owner);
     for (var fact : facts) {
-      if (!switches.contains(fact.device) || fact.vetoed || !(fact.automaticRoot || fact.available())) continue;
+      if (!switches.contains(fact.device) || fact.vetoed) continue;
+      // An already linked relay can explain a late leaf, but cannot start a second incident.
+      boolean linkedRelay = fact.owner != null && trunkOwners.contains(fact.owner)
+          && fact.recovered == null && LOSS.equals(fact.type);
+      if (!(fact.automaticRoot || fact.available() || linkedRelay)) continue;
       if (!Set.of(LOSS, "SWITCH_OVERHEAT", "SWITCH_DEVICE_ERROR").contains(fact.type)) continue;
       roots.computeIfAbsent(fact.device, k -> new ArrayList<>()).add(fact);
     }
@@ -82,13 +101,13 @@ final class NetworkCorrelation {
     var added = new LinkedHashMap<Fact,List<Member>>();
     var clues = new LinkedHashMap<Fact,List<Clue>>();
     for (var child : facts) {
-      if (!child.available() || !LOSS.equals(child.type)) continue;
+      if (!child.available() || child.vetoed || !LOSS.equals(child.type)) continue;
       var edges = byChild.getOrDefault(child.device, List.of());
       var candidates = new LinkedHashSet<Fact>();
       for (var edge : edges) {
         for (var root : roots.getOrDefault(edge.parent, List.of())) {
           if (Duration.between(root.started, child.started).abs().compareTo(window) > 0) continue;
-          if (root.recovered != null && child.started.isAfter(root.recovered)) continue;
+          if (root.recovered != null && !child.started.isBefore(root.recovered)) continue;
           if (edge.overlaps(earlier(root, child), later(root, child))) candidates.add(root);
         }
       }
@@ -105,8 +124,10 @@ final class NetworkCorrelation {
       }
     }
 
+    joinBranches(roots, byChild, added, clues);
     var plans = new ArrayList<Plan>();
     for (var root : facts) {
+      if (root.owner != null && !root.automaticRoot) continue;
       var members = added.getOrDefault(root, List.of());
       var hints = clues.getOrDefault(root, List.of());
       if (members.isEmpty() && hints.isEmpty()) continue;
@@ -114,6 +135,66 @@ final class NetworkCorrelation {
       plans.add(new Plan(root, List.copyOf(members), List.copyOf(hints)));
     }
     return List.copyOf(plans);
+  }
+
+  private record Branch(Fact relay, Edge trunk, List<Member> leaves) {}
+
+  /**
+   * A local equipment error is stronger than simultaneous reachability loss. Require
+   * independent branches and an observed relay outage on every indirect path. Resolve
+   * from the original direct matches, so this is bounded to two hops even in a cycle.
+   */
+  private void joinBranches(Map<String,List<Fact>> roots, Map<String,List<Edge>> byChild,
+                            Map<Fact,List<Member>> added, Map<Fact,List<Clue>> clues) {
+    var branches = new LinkedHashMap<Fact,List<Branch>>();
+    for (var entry : added.entrySet()) {
+      Fact relay = entry.getKey();
+      if (!LOSS.equals(relay.type) || relay.automaticRoot || relay.recovered != null
+          || roots.get(relay.device).size() != 1) continue;
+      // Inspect every historical parent, then prove uniqueness across the full interval.
+      for (var trunk : byChild.getOrDefault(relay.device, List.of())) {
+        var upstream = roots.getOrDefault(trunk.parent, List.of());
+        if (upstream.size() != 1) continue;
+        Fact root = upstream.getFirst();
+        if (!"SWITCH_DEVICE_ERROR".equals(root.type) || root.recovered != null || late(root)
+            || relay.owner != null && !relay.owner.equals(root.owner)) continue;
+        if (entry.getValue().stream().allMatch(leaf -> stable(root, relay, trunk, leaf, byChild))) {
+          branches.computeIfAbsent(root, k -> new ArrayList<>())
+              .add(new Branch(relay, trunk, entry.getValue()));
+        }
+      }
+    }
+    branches.forEach((root, paths) -> {
+      int count = added.getOrDefault(root, List.of()).size() + paths.size();
+      if (!root.automaticRoot && count < 2) return;
+      var members = added.computeIfAbsent(root, k -> new ArrayList<>());
+      var hints = clues.computeIfAbsent(root, k -> new ArrayList<>());
+      for (var branch : paths) {
+        var relay = branch.relay;
+        added.remove(relay);
+        hints.removeIf(clue -> clue.fact.equals(relay));
+        if (relay.available()) members.add(new Member(relay, branch.trunk));
+        for (var leaf : branch.leaves) members.add(new Member(leaf.fact, leaf.edge, relay));
+        hints.addAll(clues.getOrDefault(relay, List.of()));
+        clues.remove(relay);
+      }
+    });
+  }
+
+  private boolean stable(Fact root, Fact relay, Edge trunk, Member leaf, Map<String,List<Edge>> byChild) {
+    Instant first = earlier(root, relay), last = later(root, relay);
+    if (leaf.fact.started.isBefore(first)) first = leaf.fact.started;
+    if (leaf.fact.started.isAfter(last)) last = leaf.fact.started;
+    for (var edge : byChild.getOrDefault(root.device, List.of()))
+      if (edge.parent.equals(relay.device) && edge.overlaps(first, last)) return false;
+    return Duration.between(first, last).compareTo(window) <= 0
+        && uninterrupted(trunk, first, last, byChild)
+        && uninterrupted(leaf.edge, first, last, byChild);
+  }
+
+  private boolean uninterrupted(Edge edge, Instant first, Instant last, Map<String,List<Edge>> byChild) {
+    return edge.covers(first, last) && byChild.get(edge.child).stream()
+        .filter(e -> e.overlaps(first, last)).limit(2).count() == 1;
   }
 
   private static Instant earlier(Fact a, Fact b) {
