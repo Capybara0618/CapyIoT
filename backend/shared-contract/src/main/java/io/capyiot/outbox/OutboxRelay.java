@@ -144,11 +144,11 @@ public final class OutboxRelay implements AutoCloseable {
 
     private boolean deliver(List<Delivery> ready, String lease) {
         var pending = new ArrayList<Pending>(ready.size());
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+        long submitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         for (var item : ready) {
             if (closed || Thread.currentThread().isInterrupted()
-                    || io.capyiot.contract.RuntimeGate.draining() || System.nanoTime() >= deadline) {
-                break; // Never send the remainder of an old lease. Unsent rows are reclaimable.
+                    || io.capyiot.contract.RuntimeGate.draining() || System.nanoTime() >= submitUntil) {
+                break;
             }
             try (var scope = Telemetry.parent(item.traceParent())) {
                 pending.add(new Pending(item, kafka.send(item.topic(), item.key(), item.json())));
@@ -156,6 +156,20 @@ public final class OutboxRelay implements AutoCloseable {
                 pending.add(new Pending(item, CompletableFuture.failedFuture(failedSend)));
             }
         }
+        if (pending.size() < ready.size()) {
+            // These rows never reached the producer. Do not charge them an attempt
+            // or park unrelated devices until the 60-second lease expires.
+            var args = new ArrayList<Object>();
+            args.add(lease);
+            for (int i = pending.size(); i < ready.size(); i++) args.add(ready.get(i).id());
+            jdbc.update("""
+                    UPDATE outbox_event SET delivery_token=NULL,next_retry_at=CURRENT_TIMESTAMP(3)
+                    WHERE delivery_token=? AND id IN (%s)
+                    """.formatted(parameters(ready.size() - pending.size())), args.toArray());
+        }
+        // Start the shared ACK budget after the last possibly blocking send.
+        // Device producer limits: 15s to submit + 5s max block + 15s for ACKs < 60s lease.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         var sent = new ArrayList<Long>();
         for (var result : pending) {
             try {
@@ -164,6 +178,11 @@ public final class OutboxRelay implements AutoCloseable {
             } catch (InterruptedException stopping) {
                 Thread.currentThread().interrupt();
                 return false;
+            } catch (java.util.concurrent.TimeoutException unknown) {
+                // A local wait timeout does not cancel an in-flight Kafka send.
+                // Only a terminal producer failure can be retried immediately.
+                LOG.log(System.Logger.Level.WARNING, "Unconfirmed outbox delivery {0}; retaining lease",
+                        result.item().eventId());
             } catch (Exception failure) {
                 retryLater(result.item(), lease, failure);
             }

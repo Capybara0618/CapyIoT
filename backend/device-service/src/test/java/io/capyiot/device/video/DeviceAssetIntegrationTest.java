@@ -1332,6 +1332,42 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void drainingReleasesOnlyUnsubmittedRowsAndKeepsUncertainSendFenced() {
+    @SuppressWarnings("unchecked")
+    org.springframework.kafka.core.KafkaTemplate<String, String> sender =
+        org.mockito.Mockito.mock(org.springframework.kafka.core.KafkaTemplate.class);
+    var uncertain = new CompletableFuture<org.springframework.kafka.support.SendResult<String,String>>() {
+      @Override public org.springframework.kafka.support.SendResult<String,String> get(
+          long wait, java.util.concurrent.TimeUnit unit) throws java.util.concurrent.TimeoutException {
+        throw new java.util.concurrent.TimeoutException();
+      }
+    };
+    try (var relay = new io.capyiot.outbox.OutboxRelay(
+        store.db, sender, json, store.tx.getTransactionManager(), false, 8, 8)) {
+      org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers.eq("events"),
+          org.mockito.ArgumentMatchers.eq("A"), org.mockito.ArgumentMatchers.anyString()))
+          .thenAnswer(call -> {
+            relay.close();
+            return uncertain;
+          });
+      store.tx.executeWithoutResult(tx -> {
+        for (String key : List.of("A", "B"))
+          relay.enqueue("CAMPUS-A", "DEVICE", key, "changed", UUID.randomUUID().toString(),
+              "events", Map.of("key", key));
+      });
+      relay.dispatch();
+      assertEquals(List.of("A"), store.db.queryForList(
+          "SELECT message_key FROM outbox_event WHERE delivery_token IS NOT NULL AND next_retry_at>CURRENT_TIMESTAMP(3)",
+          String.class));
+      assertEquals(List.of("B"), store.db.queryForList(
+          "SELECT message_key FROM outbox_event WHERE delivery_token IS NULL AND next_retry_at<=CURRENT_TIMESTAMP(3)",
+          String.class));
+      assertEquals(2, store.db.queryForObject(
+          "SELECT COUNT(*) FROM outbox_event WHERE retry_count=0 AND status='PENDING'", Integer.class));
+    }
+  }
+
+  @Test
   void batchRelayPipelinesIndependentKeysAndFencesPartialFailures() throws Exception {
     @SuppressWarnings("unchecked")
     org.springframework.kafka.core.KafkaTemplate<String, String> sender =
