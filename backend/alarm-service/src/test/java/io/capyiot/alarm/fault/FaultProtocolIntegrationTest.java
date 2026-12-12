@@ -1189,6 +1189,27 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void latestCollectorResultOverridesPreviousGoodSampleWithoutCreatingTransientIncidents() {
+    faults.observation(cameraReport(1, "AVAILABLE"));
+    assertEquals("HEALTHY", faults.deviceHealth(Set.of("ipc-1")).get("ipc-1"));
+    faults.observation(cameraReport(2, "NOT_CHECKED"));
+    var denied = faults.conditions(Set.of("ipc-1")).get("ipc-1");
+    assertEquals("UNKNOWN", denied.status());
+    assertTrue(denied.reason().contains("访问鉴权失败"));
+    faults.observation(cameraReport(3, "AUTH_FAILED"));
+    assertTrue(faults.conditions(Set.of("ipc-1")).get("ipc-1").reason().contains("取流鉴权失败"));
+    assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM anomaly", Integer.class));
+    faults.observation(cameraReport(4, "UNAVAILABLE"));
+    assertEquals("FAULT", faults.deviceHealth(Set.of("ipc-1")).get("ipc-1"));
+    faults.observation(cameraReport(5, "VERIFYING"));
+    assertEquals("FAULT", faults.deviceHealth(Set.of("ipc-1")).get("ipc-1"));
+    faults.observation(cameraReport(6, "AVAILABLE"));
+    assertEquals("HEALTHY", faults.deviceHealth(Set.of("ipc-1")).get("ipc-1"));
+    store.db.update("UPDATE fault_observation_cursor SET camera_sample_at=TIMESTAMPADD(SECOND,-40,CURRENT_TIMESTAMP(3))");
+    assertEquals("UNKNOWN", faults.deviceHealth(Set.of("ipc-1")).get("ipc-1"));
+  }
+
+  @Test
   void repeatedMediaProbeFailuresOpenOneStreamIssueAndOnlyConfirmedVideoRecoversIt() {
     Instant start = Instant.now().minusSeconds(120);
     String[] signals = {"AUTH_FAILED", "AVAILABLE", "ERROR", "AUTH_FAILED",

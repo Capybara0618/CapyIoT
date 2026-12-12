@@ -210,7 +210,7 @@ final class IssueQueries {
     } catch (io.capyiot.service.ServiceFailure unavailable) {
       progressAvailable = false;
     }
-    var health = faults.deviceHealth(all);
+    var health = faults.conditions(all);
     for (var row : rows) {
       var ids = perRow.get(row.get("issueKey").toString());
       var items = new ArrayList<Map<String, Object>>();
@@ -225,7 +225,10 @@ final class IssueQueries {
         item.put(
             "connectivityStatus",
             runtime.containsKey(id) ? runtime.get(id).connectivityStatus() : "UNKNOWN");
-        item.put("healthStatus", health.getOrDefault(id, "UNKNOWN"));
+        var condition = health.get(id);
+        item.put("healthStatus", condition.status());
+        item.put("healthReason", condition.reason());
+        item.put("healthObservedAt", condition.observedAt());
         items.add(item);
       }
       row.put("devices", items);

@@ -123,10 +123,16 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   @Override
   public Map<String, String> deviceHealth(Set<String> ids) {
     Map<String, String> result = new HashMap<>();
+    conditions(ids).forEach((id, value) -> result.put(id, value.status()));
+    return result;
+  }
+
+  Map<String, DeviceCondition> conditions(Set<String> ids) {
+    Map<String, DeviceCondition> result = new HashMap<>();
     if (ids.isEmpty()) return result;
     // Completeness is a park-wide consumer condition, not a per-device database lookup.
     if (!progress.healthComplete()) {
-      ids.forEach(id -> result.put(id, "UNKNOWN"));
+      ids.forEach(id -> result.put(id, new DeviceCondition("UNKNOWN", "事件消费尚未追平", null)));
       return result;
     }
     String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
@@ -139,17 +145,29 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       severity.merge(id, row.get("severity").toString(),
           (left, right) -> left.equals("FAULT") || right.equals("FAULT") ? "FAULT" : "WARNING");
     }
-    var args = new ArrayList<Object>();
-    args.add(-healthySeconds);
+    var observed = new HashMap<String, Instant>();
+    var args = new ArrayList<Object>(ids);
+    args.add(io.capyiot.contract.CameraReport.STREAM);
     args.addAll(ids);
-    Set<String> observed = new HashSet<>(store.db.queryForList(
-        "SELECT device_id FROM fault_device_observation WHERE"
-            + " last_good_observed_at>TIMESTAMPADD(SECOND,?,CURRENT_TIMESTAMP(3))"
-            + " AND device_id IN (" + placeholders + ")", String.class, args.toArray()));
-    for (String id : ids) {
-      result.put(id, "FAULT".equals(severity.get(id)) ? "FAULT"
-          : severity.containsKey(id) ? "WARNING" : observed.contains(id) ? "HEALTHY" : "UNKNOWN");
+    var evidence = store.db.queryForList(
+        "SELECT device_id,last_good_observed_at,NULL AS camera_sample_at,NULL AS camera_access,"
+            + " NULL AS camera_stream FROM fault_device_observation WHERE device_id IN (" + placeholders + ")"
+            + " UNION ALL SELECT device_id,NULL,camera_sample_at,camera_access,camera_stream"
+            + " FROM fault_observation_cursor WHERE stream_key=? AND device_id IN (" + placeholders + ")",
+        args.toArray());
+    Instant now = Instant.now();
+    for (var row : evidence) {
+      var id = row.get("device_id").toString();
+      if (row.get("last_good_observed_at") != null)
+        observed.put(id, DbTime.instant(row.get("last_good_observed_at")));
+      else if (row.get("camera_sample_at") != null)
+        result.put(id, DeviceCondition.resolve(severity.get(id), null,
+            DbTime.instant(row.get("camera_sample_at")), (String) row.get("camera_access"),
+            (String) row.get("camera_stream"), now, healthySeconds));
     }
+    for (String id : ids)
+      result.computeIfAbsent(id, key -> DeviceCondition.resolve(severity.get(key), observed.get(key),
+          null, null, null, now, healthySeconds));
     return result;
   }
 
@@ -1209,17 +1227,22 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                 .observe(payload.path("deviceAccess").asText(), payload.path("streamStatus").asText(), occurred);
             if (failures.confirmedFrom() != null) anomalyType = "CAMERA_STREAM_UNAVAILABLE";
           }
+          boolean cameraSample = io.capyiot.contract.CameraReport.TYPE.equals(body.path("eventType").asText())
+              && io.capyiot.contract.CameraReport.STREAM.equals(stream);
           store.db.update("""
               INSERT INTO fault_observation_cursor
                 (device_id, stream_key, session_epoch, sequence_no, received_at,
-                 media_older_failure_at, media_last_failure_at)
-              VALUES (?,?,?,?,?,?,?)
+                 media_older_failure_at, media_last_failure_at,camera_sample_at,camera_access,camera_stream)
+              VALUES (?,?,?,?,?,?,?,?,?,?)
               ON DUPLICATE KEY UPDATE
                 session_epoch=VALUES(session_epoch), sequence_no=VALUES(sequence_no),
                 received_at=VALUES(received_at), media_older_failure_at=VALUES(media_older_failure_at),
-                media_last_failure_at=VALUES(media_last_failure_at)
+                media_last_failure_at=VALUES(media_last_failure_at),camera_sample_at=VALUES(camera_sample_at),
+                camera_access=VALUES(camera_access),camera_stream=VALUES(camera_stream)
               """, deviceId, stream, epoch, sequence, DbTime.sql(received),
-              DbTime.sql(failures.older()), DbTime.sql(failures.latest()));
+              DbTime.sql(failures.older()), DbTime.sql(failures.latest()), cameraSample ? DbTime.sql(occurred) : null,
+              cameraSample ? body.at("/payload/deviceAccess").asText() : null,
+              cameraSample ? body.at("/payload/streamStatus").asText() : null);
           if (type.equals("DeviceObservationAccepted")
               && (body.path("eventType").asText().equals("CAMERA_REPORT") && io.capyiot.contract.CameraReport.good(body.path("payload"))
                   || body.path("eventType").asText().equals("DEVICE_RECOVERED")
