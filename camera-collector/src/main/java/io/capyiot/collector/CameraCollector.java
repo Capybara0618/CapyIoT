@@ -1,54 +1,191 @@
 package io.capyiot.collector;
 
 import com.fasterxml.jackson.databind.*;
+import java.io.IOException;
 import java.nio.file.*;
-import java.time.*;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public final class CameraCollector {
-  private static final ObjectMapper JSON=new ObjectMapper().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-      .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-  public static void main(String[] args) {
-    try { run(args); }
-    catch(Exception failure){System.err.println("采集器未启动：请核对本地配置、凭据文件与证书。错误详情不会输出凭据。");System.exit(1);}
+  private static final ObjectMapper JSON =
+      new ObjectMapper()
+          .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+          .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+
+  enum Mode {
+    CONTINUOUS,
+    ONCE,
+    PROBE,
+    TELEMETRY;
+
+    static Mode parse(String[] args) {
+      if (args.length == 1) return CONTINUOUS;
+      if (args.length != 2) throw new IllegalArgumentException("CONFIG_PATH_REQUIRED");
+      return switch (args[1]) {
+        case "--probe" -> PROBE;
+        case "--once" -> ONCE;
+        case "--telemetry" -> TELEMETRY;
+        default -> throw new IllegalArgumentException("INVALID_COLLECTOR_MODE");
+      };
+    }
   }
-  static void run(String[] args)throws Exception {
-    if(args.length<1||args.length>2||args.length==2&&!args[1].equals("--once")&&!args[1].equals("--probe"))throw new IllegalArgumentException("CONFIG_PATH_REQUIRED");
-    var root=JSON.readTree(Files.readString(Path.of(args[0])));
-    if(!root.isObject()||root.size()!=6||!root.has("collectorId")||!root.has("apiUrl")||!root.has("mqttUrl")||!root.has("caFile")||!root.has("intervalSeconds")||!root.has("cameras"))throw new IllegalArgumentException("INVALID_CONFIG");
-    String collector=root.path("collectorId").asText();
-    int interval=root.path("intervalSeconds").asInt();
-    if(!collector.matches("[A-Za-z0-9_-]{1,64}")||interval<5||interval>10||!root.path("cameras").isArray()||root.path("cameras").size()<1||root.path("cameras").size()>4)throw new IllegalArgumentException("INVALID_CONFIG");
-    boolean probe=args.length==2&&args[1].equals("--probe"),once=args.length==2;
-    var workers=Executors.newScheduledThreadPool(root.path("cameras").size());
-    var failures=new java.util.concurrent.atomic.AtomicInteger();
-    var publishers=new ArrayList<PlatformPublisher>();var ids=new HashSet<String>();
+
+  public static void main(String[] args) {
     try {
-      for(var node:root.path("cameras")) {
-        var config=JSON.treeToValue(node,CameraConfig.class);if(!ids.add(config.deviceId()))throw new IllegalArgumentException("DUPLICATE_DEVICE");
-        var camera=new CameraProbe();String password=PlatformPublisher.secret(config.passwordFile());
-        PlatformPublisher publisher=probe?null:new PlatformPublisher(config,collector,root.path("apiUrl").asText(),root.path("mqttUrl").asText(),root.path("caFile").asText());
-        if(publisher!=null)publishers.add(publisher);
-        var evidence=new CameraEvidence();
-        Runnable task=()->{
-          try {
-            var sample=camera.inspect(config,password);var checkedAt=Instant.now();
-            if(probe) {
-              System.out.println(JSON.createObjectNode().put("deviceId",config.deviceId()).put("deviceAccess",sample.access()).put("streamStatus",sample.stream())
-                  .put("model",sample.model()).put("firmware",sample.firmware()).put("serialNumber",sample.serial()));return;
-            }
-            publisher.report(evidence.accept(sample,checkedAt),checkedAt);
-          } catch(Exception failure) { failures.incrementAndGet();System.err.println("采集或平台上报未完成；保留状态待核查，不输出网络响应或凭据。"); }
-        };
-        if(once)task.run();else workers.scheduleWithFixedDelay(task,0,interval,TimeUnit.SECONDS);
+      run(args);
+    } catch (Exception failure) {
+      System.err.println("采集器运行失败，请核对本地配置、凭据文件与证书。");
+      System.exit(1);
+    }
+  }
+
+  static void run(String[] args) throws Exception {
+    var mode = Mode.parse(args);
+    var root = JSON.readTree(Files.readString(Path.of(args[0])));
+    if (!root.isObject()
+        || root.size() != 6
+        || !root.has("collectorId")
+        || !root.has("apiUrl")
+        || !root.has("mqttUrl")
+        || !root.has("caFile")
+        || !root.has("intervalSeconds")
+        || !root.has("cameras")) throw new IllegalArgumentException("INVALID_CONFIG");
+    String collector = root.path("collectorId").asText();
+    int interval = root.path("intervalSeconds").asInt();
+    if (!collector.matches("[A-Za-z0-9_-]{1,64}")
+        || interval < 5
+        || interval > 10
+        || !root.path("cameras").isArray()
+        || root.path("cameras").size() < 1
+        || root.path("cameras").size() > 4) throw new IllegalArgumentException("INVALID_CONFIG");
+
+    var workers = Executors.newScheduledThreadPool(root.path("cameras").size());
+    var publishers = new ArrayList<PlatformPublisher>();
+    var telemetry = mode == Mode.TELEMETRY ? new CollectorTelemetry(System.out) : null;
+    var released = new CountDownLatch(1);
+    try {
+      var failures = new AtomicInteger();
+      var tasks = new ArrayList<Runnable>();
+      var ids = new HashSet<String>();
+      // Validate every camera before the first task can send an observation.
+      for (var node : root.path("cameras")) {
+        var config = JSON.treeToValue(node, CameraConfig.class);
+        if (!ids.add(config.deviceId())) throw new IllegalArgumentException("DUPLICATE_DEVICE");
+        var camera = new CameraProbe();
+        var evidence = new CameraEvidence();
+        int cameraNumber = tasks.size() + 1;
+        String password = PlatformPublisher.secret(config.passwordFile());
+        PlatformPublisher publisher =
+            mode == Mode.PROBE
+                ? null
+                : new PlatformPublisher(
+                    config,
+                    collector,
+                    root.path("apiUrl").asText(),
+                    root.path("mqttUrl").asText(),
+                    root.path("caFile").asText());
+        if (publisher != null) publishers.add(publisher);
+        tasks.add(
+            () -> {
+              try {
+                var measured = camera.measure(config, password);
+                var checkedAt = Instant.now();
+                if (mode == Mode.PROBE) {
+                  printLocalIdentity(config, measured.result());
+                  return;
+                }
+                publish(publisher, evidence, measured, checkedAt, cameraNumber, telemetry);
+              } catch (Exception failure) {
+                if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+                failures.incrementAndGet();
+                System.err.println("采集或平台上报未完成，请核查监测链路。");
+              }
+            });
       }
-      if(once&&failures.get()>0)throw new java.io.IOException("COLLECTION_INCOMPLETE");
-      if(!once) {
-        var done=new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(()->{workers.shutdownNow();done.countDown();}));
-        done.await();
+      if (mode == Mode.PROBE || mode == Mode.ONCE) {
+        tasks.forEach(Runnable::run);
+        if (failures.get() > 0) throw new IOException("COLLECTION_INCOMPLETE");
+        return;
       }
-    } finally {workers.shutdownNow();workers.awaitTermination(10,TimeUnit.SECONDS);publishers.forEach(PlatformPublisher::close);}
+      for (var task : tasks) workers.scheduleWithFixedDelay(task, 0, interval, TimeUnit.SECONDS);
+      var done = new CountDownLatch(1);
+      Runtime.getRuntime()
+          .addShutdownHook(
+              new Thread(
+                  () -> {
+                    done.countDown();
+                    try {
+                      released.await(15, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                      Thread.currentThread().interrupt();
+                    }
+                  }));
+      done.await();
+    } finally {
+      workers.shutdownNow();
+      try {
+        workers.awaitTermination(10, TimeUnit.SECONDS);
+      } finally {
+        try {
+          publishers.forEach(PlatformPublisher::close);
+          if (telemetry != null) telemetry.close();
+        } finally {
+          released.countDown();
+        }
+      }
+    }
+  }
+
+  /**
+   * Only the explicit local identity check prints a serial number. This is not a telemetry mode.
+   */
+  private static void printLocalIdentity(CameraConfig config, CameraProbe.Result sample) {
+    System.out.println(
+        JSON.createObjectNode()
+            .put("deviceId", config.deviceId())
+            .put("deviceAccess", sample.access())
+            .put("streamStatus", sample.stream())
+            .put("model", sample.model())
+            .put("firmware", sample.firmware())
+            .put("serialNumber", sample.serial()));
+  }
+
+  static void publish(
+      PlatformPublisher publisher,
+      CameraEvidence evidence,
+      CameraProbe.Measurement measured,
+      Instant checkedAt,
+      int cameraNumber,
+      Consumer<String> telemetry)
+      throws Exception {
+    var confirmed = evidence.accept(measured.result(), checkedAt);
+    long started = System.nanoTime();
+    try {
+      publisher.report(confirmed, checkedAt);
+      var cycle = publisher.cycle();
+      if (!Objects.equals(cycle.lastAckSample, cycle.sample))
+        throw new IOException("CURRENT_SAMPLE_UNACKNOWLEDGED");
+    } finally {
+      if (telemetry != null) {
+        long publishMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        try {
+          telemetry.accept(
+              CollectorTelemetry.line(
+                  cameraNumber,
+                  checkedAt,
+                  Instant.now(),
+                  measured,
+                  confirmed,
+                  publisher.cycle(),
+                  publishMs));
+        } catch (RuntimeException unavailable) {
+          // An optional observation failure must not change report delivery or its outcome.
+          System.err.println("本轮采集观测无法写出，请检查观察程序。");
+        }
+      }
+    }
   }
 }
