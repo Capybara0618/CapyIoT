@@ -272,6 +272,58 @@ class FaultProtocolIntegrationTest {
     return e;
   }
 
+  @Test
+  void repeatedDeliveryHasOneReceiptOneVersionAndOneEvidence() throws Exception {
+    store.db.update("INSERT INTO command_lock(scope_id) VALUES('PARK-A')");
+    var event = connection("ipc-1", "DeviceConnectionLost", 1);
+    var start = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(3)) {
+      var tasks = new ArrayList<Future<?>>();
+      for (int i = 0; i < 3; i++) tasks.add(executor.submit(() -> {
+        start.await();
+        faults.observation(event);
+        return null;
+      }));
+      start.countDown();
+      for (var task : tasks) task.get(10, TimeUnit.SECONDS);
+    }
+    assertEquals(1, store.db.queryForObject("SELECT COUNT(*) FROM inbox_event", Integer.class));
+    assertEquals(1L, store.db.queryForObject("SELECT version FROM fault_health_version", Long.class));
+    assertEquals(1, store.db.queryForObject("SELECT COUNT(*) FROM anomaly_evidence", Integer.class));
+  }
+
+  @Test
+  void parkReadersAllowOtherDevicesButWaitForSameDeviceAndExclusiveCommands() throws Exception {
+    store.db.update("INSERT INTO command_lock(scope_id) VALUES('PARK-A')");
+    var first = connection("ipc-1", "DeviceConnectionLost", 1);
+    var second = connection("ipc-2", "DeviceConnectionLost", 1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var sameDevice = store.tx.execute(tx -> {
+        store.db.queryForObject("SELECT scope_id FROM command_lock WHERE scope_id='PARK-A' FOR SHARE",
+            String.class);
+        progress.healthChanged("ipc-1");
+        var held = pool.submit(() -> faults.observation(first));
+        var independent = pool.submit(() -> faults.observation(second));
+        assertDoesNotThrow(() -> { independent.get(8, TimeUnit.SECONDS); });
+        assertThrows(TimeoutException.class, () -> held.get(200, TimeUnit.MILLISECONDS));
+        return held;
+      });
+      sameDevice.get(8, TimeUnit.SECONDS);
+      var afterCommand = store.tx.execute(tx -> {
+        store.db.queryForObject("SELECT scope_id FROM command_lock WHERE scope_id='PARK-A' FOR UPDATE",
+            String.class);
+        var held = pool.submit(() -> faults.observation(connection("ipc-2", "DeviceConnectionRestored", 2)));
+        assertThrows(TimeoutException.class, () -> held.get(200, TimeUnit.MILLISECONDS));
+        return held;
+      });
+      afterCommand.get(8, TimeUnit.SECONDS);
+      assertEquals(1, store.db.queryForObject(
+          "SELECT COUNT(*) FROM anomaly WHERE status='ACTIVE' AND device_id='ipc-1'", Integer.class));
+      assertEquals(1, store.db.queryForObject(
+          "SELECT COUNT(*) FROM anomaly WHERE status='RECOVERED' AND device_id='ipc-2'", Integer.class));
+    }
+  }
+
   String open() {
     faults.observation(connection("ipc-1", "DeviceConnectionLost", 1));
     String anomaly =

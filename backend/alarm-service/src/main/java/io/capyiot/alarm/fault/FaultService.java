@@ -1123,21 +1123,24 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     }
     store.tx.execute(
         status -> {
-          store.db.update(
-              "INSERT INTO command_lock(scope_id) VALUES(?) ON DUPLICATE KEY UPDATE"
-                  + " scope_id=VALUES(scope_id)",
-              park);
-          // InnoDB already holds the exclusive park row lock from this upsert, even
-          // on the duplicate-key path. Keep it through the inbox and progress commit.
-          if (Boolean.TRUE.equals(
-              store.db.queryForObject(
-                  "SELECT COUNT(*)>0 FROM inbox_event WHERE consumer_group='fault-observation-v1'"
-                      + " AND event_id=?",
-                  Boolean.class,
-                  eventId))) return false;
-          store.db.update(
-              "INSERT INTO inbox_event(consumer_group,event_id) VALUES('fault-observation-v1',?)",
-              eventId);
+          // Commands, correlation and closure hold an exclusive lock on the same park row.
+          // READ_COMMITTED lets observations share it while still fencing those writers.
+          if (store.db.queryForList("SELECT scope_id FROM command_lock WHERE scope_id=? FOR SHARE",
+                  String.class, park).isEmpty()) {
+            store.db.update(
+                "INSERT INTO command_lock(scope_id) VALUES(?) ON DUPLICATE KEY UPDATE"
+                    + " scope_id=VALUES(scope_id)", park);
+          }
+          try {
+            // V2 defines only PRIMARY KEY (consumer_group,event_id). A duplicate waits
+            // for the winner to commit; a rolled-back winner leaves this insert eligible.
+            store.db.update(
+                "INSERT INTO inbox_event(consumer_group,event_id) VALUES('fault-observation-v1',?)",
+                eventId);
+          } catch (org.springframework.dao.DuplicateKeyException duplicateReceipt) {
+            return false;
+          }
+          // The version upsert locks this device until commit, before any state/cursor read.
           progress.healthChanged(deviceId);
           String stream, anomalyType = null, resource = "device";
           boolean recovering = false;
