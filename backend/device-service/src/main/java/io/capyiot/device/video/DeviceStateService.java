@@ -16,6 +16,24 @@ public class DeviceStateService {
     private final ObjectMapper json;
     private final LocalEvents events;
     private final Instant monitoringSince = Instant.now();
+    record Observation(VideoDeviceEvent event, int partition, long offset) {}
+
+    List<String> acceptObservations(List<Observation> items) {
+        if (items.isEmpty() || items.size() > 12) throw new IllegalArgumentException("Invalid group size");
+        var group = new org.springframework.transaction.support.TransactionTemplate(store.tx.getTransactionManager());
+        // Each device is locked just before its session/receipt lookup. Do not reuse
+        // a snapshot taken for an earlier device which might predate a revocation.
+        group.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return group.execute(tx -> {
+            var results = new ArrayList<String>(items.size());
+            for (var item : items) {
+                if (!"STATUS_OBSERVATION".equals(item.event().eventType()))
+                    throw new IllegalArgumentException("Only status observations may share a commit");
+                results.add(accept(item.event(), item.partition(), item.offset()));
+            }
+            return results;
+        });
+    }
     public DeviceStateService(AssetStore store,DeviceSessions sessions,ObjectMapper json){this.store=store;this.sessions=sessions;this.json=json;events=new LocalEvents(store,json,"device");}
     public String accept(VideoDeviceEvent e,int partition,long offset) {
         // Validate keys before using them in the indexed lookup. Authentication, ordering and

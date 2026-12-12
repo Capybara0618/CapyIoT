@@ -965,6 +965,48 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void statusBatchRollsBackBeforeIsolatingBadSessionAndReplaysWithoutDoubleApply() throws Exception {
+    var created = activeDevice("IPC-STATUS-BATCH");
+    String id = created.path("device").path("deviceId").asText();
+    var session = sessions.create(
+        new DeviceSessions.SessionCommand(id, created.path("deviceSecret").asText(), "poll"));
+    var payload = Map.<String,Object>of("resourceType","DEVICE","resourceKey","device",
+        "observationType","VIDEO_SIGNAL","quality","GOOD","value","PRESENT");
+    var at = Instant.now();
+    var stream = "STATUS/DEVICE/device/VIDEO_SIGNAL";
+    var one = event(id, session, "poll", "STATUS_OBSERVATION", stream, 1, at, payload);
+    var bad = event(id, session, "other", "STATUS_OBSERVATION", stream, 2, at, payload);
+    var two = event(id, session, "poll", "STATUS_OBSERVATION", stream, 2, at, payload);
+    assertThrows(ApiProblem.class, () -> states.acceptObservations(List.of(
+        new DeviceStateService.Observation(one, 0, 11), new DeviceStateService.Observation(bad, 0, 12))));
+    String count = "SELECT COUNT(*) FROM device_event WHERE device_id=?";
+    assertEquals(0, store.db.queryForObject(count, Integer.class, id));
+    @SuppressWarnings("unchecked")
+    org.springframework.kafka.core.KafkaTemplate<String,String> producer =
+        org.mockito.Mockito.mock(org.springframework.kafka.core.KafkaTemplate.class);
+    org.mockito.Mockito.when(producer.send(org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.eq(id), org.mockito.ArgumentMatchers.anyString()))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    var runtime = new DeviceStateRuntime(states,json,producer,45,120,
+        new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
+    var batch = new ArrayList<org.apache.kafka.clients.consumer.ConsumerRecord<String,String>>();
+    for (var item : List.of(one, bad, two)) {
+      batch.add(new org.apache.kafka.clients.consumer.ConsumerRecord<>(
+          io.capyiot.contract.VideoDeviceMessage.STATUS_TOPIC,0,11+batch.size(),id,json.writeValueAsString(item)));
+    }
+    runtime.poll(batch);
+    assertEquals(2,store.db.queryForObject(count,Integer.class,id));
+    org.mockito.Mockito.verify(producer).send(
+        org.mockito.ArgumentMatchers.eq("capyiot.device.rejected.v1"),org.mockito.ArgumentMatchers.eq(id),
+        org.mockito.ArgumentMatchers.anyString());
+    runtime.poll(List.of(batch.getFirst(),batch.getLast()));
+    assertEquals(2,store.db.queryForObject(count,Integer.class,id));
+    assertEquals(2,store.db.queryForObject(
+        "SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceObservationAccepted'",
+        Integer.class,id));
+  }
+
+  @Test
   void operatingModeFollowsItsStreamEvenWhenAnotherTopicArrivesFirst() {
     var created = activeDevice("IPC-CROSS-STREAM");
     String id = created.path("device").path("deviceId").asText();

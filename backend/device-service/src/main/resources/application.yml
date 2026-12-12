@@ -40,6 +40,7 @@ spring:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:29092}
     consumer:
       enable-auto-commit: false
+      max-poll-records: 12
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -53,7 +54,8 @@ spring:
         request.timeout.ms: 10000
         delivery.timeout.ms: 14000
     listener:
-      ack-mode: record
+      # All accepted transactions and durable rejections must finish before this poll commits.
+      ack-mode: batch
 capyiot:
   read-cache:
     enabled: ${READ_CACHE_ENABLED:false}
