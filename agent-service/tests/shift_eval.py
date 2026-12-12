@@ -5,7 +5,6 @@ reporting results. Selection coverage alone is not a human task-quality grade.
 """
 
 import argparse
-from contextlib import nullcontext
 import asyncio
 import hashlib
 import json
@@ -13,11 +12,12 @@ import logging
 import sys
 import time
 from collections import defaultdict
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from mcp.shared.memory import create_connected_server_and_client_session
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from duty_cases import TASKS
