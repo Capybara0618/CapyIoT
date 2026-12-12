@@ -1332,6 +1332,36 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  void oneSignalDrainsMultipleOutboxBatchesInKeyOrderWithoutAnotherTick() throws Exception {
+    @SuppressWarnings("unchecked")
+    org.springframework.kafka.core.KafkaTemplate<String, String> sender =
+        org.mockito.Mockito.mock(org.springframework.kafka.core.KafkaTemplate.class);
+    var delivered = new CountDownLatch(43);
+    var versions = new java.util.ArrayList<Integer>();
+    org.mockito.Mockito.when(sender.send(org.mockito.ArgumentMatchers.anyString(),
+        org.mockito.ArgumentMatchers.eq("burst"), org.mockito.ArgumentMatchers.anyString()))
+        .thenAnswer(call -> {
+          var payload = json.readTree((String) call.getArgument(2));
+          versions.add(payload.path("body").path("stateVersion").asInt());
+          delivered.countDown();
+          return CompletableFuture.completedFuture(null);
+        });
+    var events = new LocalEvents(store, json, "device");
+    try (var relay = new io.capyiot.outbox.OutboxRelay(
+        store.db, sender, json, store.tx.getTransactionManager(), true, 8)) {
+      store.tx.executeWithoutResult(tx -> {
+        for (int i = 1; i <= 43; i++)
+          events.append("DeviceRuntimeStateChanged", "burst", "CAMPUS-A", null, Map.of("stateVersion", i));
+      });
+      relay.requestDispatch();
+      assertTrue(delivered.await(10, TimeUnit.SECONDS));
+    }
+    assertEquals(java.util.stream.IntStream.rangeClosed(1, 43).boxed().toList(), versions);
+    assertEquals(43, store.db.queryForObject(
+        "SELECT COUNT(*) FROM outbox_event WHERE aggregate_id='burst' AND status='SENT'", Integer.class));
+  }
+
+  @Test
   void localOutboxWakeupRunsOnceAfterCommitAndNeverForRollback() {
     var calls = new AtomicInteger();
     Runnable previous = store.outboxWakeup;

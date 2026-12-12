@@ -75,9 +75,15 @@ public final class OutboxRelay implements AutoCloseable {
         if (scheduled) dispatch();
     }
 
-    public synchronized void dispatch() {
+    public void dispatch() {
+        dispatchBatch();
+    }
+
+    // True means the batch limit was reached. A single coalesced commit notification
+    // may cover many batches, even when no further writes arrive after a burst.
+    private synchronized boolean dispatchBatch() {
         for (int i = 0; i < 20; i++) {
-            if (io.capyiot.contract.RuntimeGate.draining()) return;
+            if (io.capyiot.contract.RuntimeGate.draining() || closed) return false;
             String lease = UUID.randomUUID().toString();
             Delivery delivery = claim.execute(status -> {
                 var ready = jdbc.query("""
@@ -100,13 +106,13 @@ public final class OutboxRelay implements AutoCloseable {
                         """, lease, item.id());
                 return item;
             });
-            if (delivery == null) return;
+            if (delivery == null) return false;
             try (var scope = Telemetry.parent(delivery.traceParent())) {
                 kafka.send(delivery.topic(), delivery.key(), delivery.json()).get(15, TimeUnit.SECONDS);
             } catch (Exception failure) {
                 if (failure instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
-                    return; // The lease expires and another process reclaims it.
+                    return false; // The lease expires and another process reclaims it.
                 }
                 int attempts = delivery.attempts() + 1;
                 String error = failure.getCause() == null ? failure.getClass().getSimpleName()
@@ -119,13 +125,14 @@ public final class OutboxRelay implements AutoCloseable {
                         Math.min(60, 1 << Math.min(attempts, 6)), delivery.id(), lease);
                 LOG.log(System.Logger.Level.WARNING, "Outbox delivery failed for event {0} (attempt {1}, {2})",
                         delivery.eventId(), attempts, error);
-                return;
+                return false;
             }
             jdbc.update("""
                     UPDATE outbox_event SET status='SENT',sent_at=CURRENT_TIMESTAMP(3),delivery_token=NULL,last_error=NULL
                     WHERE id=? AND delivery_token=?
                     """, delivery.id(), lease);
         }
+        return true;
     }
 
     /** Best-effort latency hint; durable rows and scheduled retry remain authoritative. */
@@ -142,7 +149,7 @@ public final class OutboxRelay implements AutoCloseable {
             do {
                 requested.set(false);
                 if (closed || io.capyiot.contract.RuntimeGate.draining()) return;
-                dispatch();
+                if (dispatchBatch()) requested.set(true);
             } while (requested.get() && !closed);
         } catch (RuntimeException unavailable) {
             LOG.log(System.Logger.Level.WARNING, "Outbox commit wakeup failed; scheduled delivery will retry");
