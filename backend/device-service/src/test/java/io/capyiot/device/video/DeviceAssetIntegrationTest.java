@@ -257,6 +257,12 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="capyiot.fleet.output", matches=".+")
+  void replayCameraFleet() throws Exception {
+    new DeviceFleetReplay(this).write(java.nio.file.Path.of(System.getProperty("capyiot.fleet.output")));
+  }
+
+  @Test
   @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="capyiot.state.output", matches=".+")
   void replayStateTransactions() throws Exception {
     new DeviceStateReplay(this).write(java.nio.file.Path.of(System.getProperty("capyiot.state.output")));
