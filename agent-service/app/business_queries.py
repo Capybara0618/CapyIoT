@@ -35,7 +35,7 @@ CONTRACTS = {
         s.IncidentIdentity,
         s.IncidentDetail,
         "fault",
-        "核对故障根因、当前关联设备、处置决定时，按对应记录编号查详情。候选根因不等于已确认根因。当前设备以仍有效的 anomalyLinks 为准，不能用拓扑替代。",
+        "按 incidentId 读故障、关联设备和处置决定。DIAGNOSIS 是事发取证方向，不代表根因确认或当前状态。当前关联设备以仍有效的 anomalyLinks 为准。",
     ),
     "query_incidents": (
         s.QueryIncidents,
@@ -59,7 +59,7 @@ CONTRACTS = {
         s.MaintenanceQuery,
         s.Page[s.Maintenance],
         "workorder",
-        "按 deviceId 或 workOrderId 核实维修与验收。已知编号直接查，按 acceptedAt 判断最近一次验收结果。",
+        "按 deviceId 或 workOrderId 查关联故障编号、维修与验收。已知工单号直接查，按 acceptedAt 判断最近一次验收结果。",
     ),
 }
 
@@ -145,6 +145,12 @@ class BusinessQueries:
             references = raw["evidenceReferences"]
             recent_evidence_cut = len(references) > 100
             raw = {**raw, "evidenceReferences": references[-100:]}
+        if name == "get_incident_detail" and raw.get("diagnosis") is not None:
+            # Never clip a supporting ID set and silently present a partial basis.
+            diagnosis = raw["diagnosis"]
+            ids = diagnosis.get("evidenceIds") if isinstance(diagnosis, dict) else None
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 100:
+                raw = {**raw, "diagnosis": None}
         clipped, truncated = bounded_projection(raw)
         projected = CONTRACTS[name][1].model_validate(clipped).model_dump(mode="json")
         if (name == "get_device_detail" and identity != projected["deviceId"]) or (

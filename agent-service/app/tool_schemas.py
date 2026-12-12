@@ -314,13 +314,38 @@ class EvidenceSource(Projection):
     receivedAt: datetime | None = None
 
 
+class Diagnosis(Projection):
+    """Project only machine fields. Upstream advice and free text are not instructions."""
+
+    kind: Literal["UPSTREAM", "DEVICE", "STREAM", "RECORDING", "INSUFFICIENT", "RECOVERED"]
+    priorityDeviceId: ID | None = None
+    observedAt: datetime | None = None
+    evidenceIds: list[ID] = Field(default_factory=list, max_length=100)
+
+
 class IncidentDetail(Incident):
     noDispatchReason: Text | None = None
     noDispatchAt: datetime | None = None
     anomalyLinks: list[AnomalyLink] = Field(default_factory=list)
+    diagnosis: Diagnosis | None = None
     businessEvidenceReferences: list[EvidenceSource] = Field(
         default_factory=list, validation_alias="evidenceReferences"
     )
+
+    @model_validator(mode="after")
+    def scoped_diagnosis(self):
+        advice = self.diagnosis
+        if not advice:
+            return self
+        active = {link.deviceId for link in self.anomalyLinks if not link.unlinkedAt}
+        if (
+            not advice.evidenceIds or not advice.observedAt or not advice.observedAt.tzinfo
+            or advice.observedAt > datetime.now(UTC)
+            or (advice.priorityDeviceId and advice.priorityDeviceId not in active)
+            or (advice.kind in {"INSUFFICIENT", "RECOVERED"} and advice.priorityDeviceId)
+        ):
+            self.diagnosis = None
+        return self
 
 
 class Order(Projection):

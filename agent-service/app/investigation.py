@@ -5,6 +5,7 @@ identify one authorised observation in it. Query snapshots, event times and came
 samples deliberately have different meanings even when their timestamps coincide.
 """
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -221,6 +222,16 @@ def topology_fields(data, args, complete, emit):
         emit(kind, target, source, f"{at} 设备 {target} 的{label}为 {source}。", at)
 
 
+DIAGNOSIS = {
+    "UPSTREAM": "优先核对上联设备和下联受影响范围",
+    "DEVICE": "先核对单台设备的接入与供电",
+    "STREAM": "先核对取流鉴权与媒体通路",
+    "RECORDING": "先核对录像通道和写入记录",
+    "INSUFFICIENT": "证据不足，暂时无法确定排查方向",
+    "RECOVERED": "关联观测已恢复，仍需另查处置和验收记录",
+}
+
+
 def incident_fields(row, emit):
     identity, status = row["incidentId"], row["status"]
     if status in INCIDENT:
@@ -278,6 +289,18 @@ def incident_fields(row, emit):
             f"查询时故障 {identity} 的可见关联设备包括 {members}。",
             version=row["version"],
         )
+    if advice := row.get("diagnosis"):
+        direction = advice["kind"]
+        target = advice.get("priorityDeviceId")
+        at = utc(advice.get("observedAt"))
+        if at and advice.get("evidenceIds") and (not target or target in linked):
+            note = f"（优先设备 {target}）" if target else ""
+            emit(
+                "DIAGNOSIS", identity, direction,
+                f"根据故障 {identity} 截至 {at} 的观测，{DIAGNOSIS[direction]}{note}。"
+                "这是当时的排查线索，根因以人工确认记录为准。",
+                at, inference=True, version=row["version"],
+            )
 
 
 def order_fields(row, emit):
@@ -291,6 +314,12 @@ def order_fields(row, emit):
             f"查询时{origin}工单 {identity} {ORDER[status]}。",
             version=row["version"],
         )
+    if row["sourceType"] == "INCIDENT" and (incident := row.get("incidentId")):
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", incident):
+            emit(
+                "ORDER_INCIDENT", identity, incident,
+                f"查询时工单 {identity} 关联故障 {incident}。", version=row["version"],
+            )
     for record in row.get("repairRecords", []):
         kind = record["recordType"]
         label = {"DIAGNOSIS": "诊断", "ACTION": "维修操作", "RESULT": "维修结果", "NOTE": "备注"}

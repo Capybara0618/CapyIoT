@@ -45,6 +45,7 @@ def visibility_hash(data):
                 key: visible(item)
                 for key, item in value.items()
                 if key.endswith("Id")
+                or (key in {"diagnosis", "evidenceIds"} and item)
                 or (key == "acceptanceRecords" and item)
                 or key
                 in {
