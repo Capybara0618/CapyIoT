@@ -116,8 +116,10 @@ final class DiagnosticReplay {
   }
 
   void run(Path output) throws Exception {
-    var cases = DiagnosticCases.all();
-    if (cases.size() != 60 || cases.stream().map(DiagnosticCases.Case::site).distinct().count() != 60)
+    boolean extension = Boolean.getBoolean("capyiot.diagnosis.extension");
+    var cases = extension ? CascadeCases.all() : DiagnosticCases.all();
+    if (cases.size() != (extension ? 24 : 60)
+        || cases.stream().map(DiagnosticCases.Case::site).distinct().count() != cases.size())
       throw new AssertionError("Invalid diagnosis set");
     boolean requireAdvice = Boolean.getBoolean("capyiot.diagnosis.required");
     var single = new Score();
@@ -145,6 +147,22 @@ final class DiagnosticReplay {
           "advice", advice == null ? Map.of() : advice));
     }
     var report = new LinkedHashMap<String,Object>();
+    if (extension) {
+      // Same cold identifiers and duplicate-free samples in both versions. Count
+      // authority invocations, not network latency (the service boundary is mocked).
+      replay.prepare("-");
+      for (int i = 1; i <= 20; i++) {
+        replay.publish("vx:" + i);
+        replay.publish("vz:" + i);
+      }
+      long reads = org.mockito.Mockito.mockingDetails(f.devices).getInvocations().stream()
+          .filter(call -> call.getMethod().getName().equals("device")).count();
+      int receipts = f.store.db.queryForObject("SELECT COUNT(*) FROM inbox_event", Integer.class);
+      int evidence = f.store.db.queryForObject("SELECT COUNT(*) FROM anomaly_evidence", Integer.class);
+      if (receipts != 40 || evidence != 40) throw new AssertionError("Lost repeated observations");
+      report.put("repeatedDevices", Map.of("samples", 40, "referenceReads", reads,
+          "receipts", receipts, "evidence", evidence));
+    }
     report.put("revision", System.getProperty("capyiot.replay.revision", "workspace"));
     report.put("casesSha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
         .digest(f.json.writeValueAsBytes(cases))));
