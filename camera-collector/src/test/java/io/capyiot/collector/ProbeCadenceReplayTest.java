@@ -112,7 +112,7 @@ class ProbeCadenceReplayTest {
         } catch (IOException outage) {
           if (!link.interrupted) throw outage;
           missing++;
-          delay = adaptive ? cadence.incomplete() : interval;
+          delay = adaptive ? cadence.incomplete(observation) : interval;
         }
         queue = Math.max(queue, publisher.cycle().queued);
         expired += publisher.cycle().expired;

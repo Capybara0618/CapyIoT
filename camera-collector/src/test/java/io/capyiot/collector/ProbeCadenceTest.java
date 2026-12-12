@@ -28,8 +28,17 @@ final class ProbeCadenceTest {
   @Test void slowOrFailedDeliveryDoesNotCauseAnImmediateRetry() {
     var cadence = new ProbeCadence(5);
     assertThat(cadence.after(LOST, PENDING, 8000, 0)).isEqualTo(5);
-    assertThat(cadence.incomplete()).isEqualTo(5);
+    assertThat(cadence.incomplete(LOST)).isEqualTo(5);
     assertThat(cadence.after(OK, PENDING, 100, 13_000)).isEqualTo(5);
+  }
+
+  @Test void aBrokerOutageCannotOverrideAuthenticationBackoff() {
+    var cadence = new ProbeCadence(10);
+    assertThat(cadence.incomplete(AUTH)).isEqualTo(10);
+    assertThat(cadence.incomplete(AUTH)).isEqualTo(15);
+    assertThat(cadence.incomplete(null)).isEqualTo(15);
+    assertThat(cadence.incomplete(OK)).isEqualTo(10);
+    assertThat(cadence.after(AUTH, AUTH, 100, 60_000)).isEqualTo(10);
   }
 
   @Test void rejectionBackoffIsBoundedAndDoesNotBecomeAFastCredentialRetry() {

@@ -23,13 +23,7 @@ final class ProbeCadence {
 
   /** All durations use monotonic time. The next delay starts after the publish attempt. */
   long after(CameraProbe.Result raw, CameraProbe.Result confirmed, long elapsedMs, long nowMs) {
-    if (SENSITIVE.contains(raw.access()) || SENSITIVE.contains(raw.stream())) {
-      recovering = false;
-      rejections = Math.min(3, rejections + 1);
-      // Never burst on bad credentials or malformed responses. Leave headroom for
-      // the 30-second evidence gap and three media errors in the 60-second alarm window.
-      return Math.min(15, normal * (1L << (rejections - 1)));
-    }
+    if (sensitive(raw)) return backoff();
     rejections = 0;
     boolean check;
     if ("UNREACHABLE".equals(raw.access()) || "UNAVAILABLE".equals(raw.stream())) {
@@ -50,10 +44,24 @@ final class ProbeCadence {
     return Math.max(3, (normal + 2) / 3);
   }
 
-  long incomplete() {
-    // A delivery failure is not an observation of the camera.
+  long incomplete(CameraProbe.Result raw) {
+    // Lost telemetry may suppress a fast retry, never a camera credential cooldown.
     recovering = false;
-    return normal;
+    if (raw != null && sensitive(raw)) return backoff();
+    if (raw != null) rejections = 0;
+    return rejections > 1 ? 15 : normal;
+  }
+
+  private static boolean sensitive(CameraProbe.Result raw) {
+    return SENSITIVE.contains(raw.access()) || SENSITIVE.contains(raw.stream());
+  }
+
+  private long backoff() {
+    recovering = false;
+    rejections = Math.min(3, rejections + 1);
+    // Leave headroom for the 30-second evidence gap and three media errors
+    // in the 60-second alarm window.
+    return Math.min(15, normal * (1L << (rejections - 1)));
   }
 
   /** One outstanding task per camera, including during timeout and shutdown. */

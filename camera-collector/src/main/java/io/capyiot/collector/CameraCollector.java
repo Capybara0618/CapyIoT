@@ -94,9 +94,10 @@ public final class CameraCollector {
         if (publisher != null) publishers.add(publisher);
         tasks.add(
             () -> {
+              CameraProbe.Measurement measured = null;
               try {
                 long started = System.nanoTime();
-                var measured = camera.measure(config, password);
+                measured = camera.measure(config, password);
                 var checkedAt = Instant.now();
                 if (mode == Mode.DIAGNOSE) {
                   var result = measured.result();
@@ -127,7 +128,7 @@ public final class CameraCollector {
                 if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
                 failures.incrementAndGet();
                 System.err.println("采集或平台上报未完成，请核查监测链路。");
-                return cadence.incomplete();
+                return cadence.incomplete(measured == null ? null : measured.result());
               }
             });
       }
