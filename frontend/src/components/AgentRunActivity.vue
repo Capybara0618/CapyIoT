@@ -30,9 +30,19 @@ function statusLabel(value: string) {
 const running = computed(() => activeRun(props.run.status))
 const successful = computed(() => ['SUCCEEDED', 'WAITING_CONFIRMATION'].includes(props.run.status))
 const count = computed(() => Math.max(props.run.toolCallCount, props.steps.length))
-const text = computed(() =>
-  running.value ? props.phase || '正在核对查询状态' : runStatus(props.run.status),
-)
+const text = computed(() => {
+  const run = props.run
+  if (running.value) return props.phase || '正在核对查询状态'
+  // The draft is persisted independently, before the model returns its final answer.
+  if (run.draftId && !run.answer) {
+    if (run.status === 'TIMED_OUT') return '草稿已保存，回答生成超时'
+    if (run.status === 'FAILED')
+      return run.errorCode === 'MODEL_INVALID_OUTPUT'
+        ? '草稿已保存，未能生成有效总结'
+        : '草稿已保存，后续处理未完成'
+  }
+  return runStatus(run.status)
+})
 </script>
 <template>
   <details

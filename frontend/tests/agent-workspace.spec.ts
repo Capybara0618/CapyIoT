@@ -258,6 +258,51 @@ async function fixture(
   return { state, draft }
 }
 
+test('已保存草稿后模型总结失败，历史记录仍可审阅且不自动提交', async ({ page }) => {
+  const { state } = await fixture(page, { draft: true })
+  const run = state.runs[0]!
+  Object.assign(run, {
+    status: 'FAILED',
+    answer: null,
+    answerMessageId: null,
+    errorCode: 'MODEL_INVALID_OUTPUT',
+    evidenceReferences: [],
+  })
+  await page.goto('/assistant/c1')
+  const activity = page.locator('.agent-activity summary')
+  await expect(activity).toContainText('草稿已保存，未能生成有效总结')
+  await expect(page.getByRole('log')).not.toContainText(/查询失败|没有返回结果|已有执行回执/)
+  const result = page.getByRole('button', { name: /查看草稿/ })
+  await expect(result).toContainText('暂无建单回执')
+  await expect(page.getByRole('button', { name: '重新生成' })).toHaveCount(0)
+  await result.click()
+  await expect(page.getByRole('button', { name: '确认创建正式工单', exact: true })).toBeDisabled()
+  expect(state.decisions).toEqual([])
+  expect(state.messagePosts).toBe(0)
+  run.executionStatus = 'SUCCEEDED'
+  await page.reload()
+  await expect(activity).toContainText('未能生成有效总结')
+  await expect(result).toContainText('已有执行回执')
+  state.redacted = true
+  await page.reload()
+  await expect(page.getByText(/历史回答与引用已隐藏/)).toBeVisible()
+  await expect(result).toHaveCount(0)
+  await expect(page.getByRole('log')).not.toContainText(/草稿已保存|已有执行回执|没有返回结果/)
+})
+
+test('草稿保存后等待回答超时，仍按执行状态展示工单进度', async ({ page }) => {
+  const { state } = await fixture(page, { draft: true })
+  Object.assign(state.runs[0]!, {
+    status: 'TIMED_OUT',
+    answer: null,
+    executionStatus: 'RECONCILIATION_REQUIRED',
+  })
+  await page.goto('/assistant/c1')
+  await expect(page.locator('.agent-activity summary')).toContainText('草稿已保存，回答生成超时')
+  await expect(page.getByRole('button', { name: /查看草稿/ })).toContainText('执行结果待核对')
+  await expect(page.getByRole('log')).not.toContainText(/没有返回结果|已有执行回执/)
+})
+
 test('复核后的设备名称仅作文本显示，详情仍按原 ID 跳转', async ({ page }) => {
   const { state } = await fixture(page)
   const id = '12129acb-446f-4a84-80d8-0ef98b2bfc53'

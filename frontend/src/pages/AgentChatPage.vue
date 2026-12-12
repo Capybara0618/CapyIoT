@@ -7,7 +7,7 @@ import AgentDraftCard from '../components/AgentDraftCard.vue'
 import { activeRun, type AgentRun, type ChatMessage } from '../agentChat'
 import { formatTime } from '../domain'
 import { useAgentChat } from '../useAgentChat'
-import type { AgentDraft } from '../agentDrafts'
+import { draftStatus, type AgentDraft } from '../agentDrafts'
 import '../agentChat.css'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import AgentEvidence from '../components/AgentEvidence.vue'
@@ -392,6 +392,13 @@ async function draftUpdated(runId: string, draft: AgentDraft) {
     }
   }
 }
+function draftHint(status: string) {
+  if (status === 'SUCCEEDED') return '已有执行回执，点击核查'
+  if (status === 'NOT_EXECUTED') return '暂无建单回执，请核对草稿内容和状态'
+  if (['QUEUED', 'EXECUTING', 'FAILED', 'RECONCILIATION_REQUIRED'].includes(status))
+    return draftStatus(status)
+  return '查看内容与当前状态'
+}
 function submitKey(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.isComposing) {
     event.preventDefault()
@@ -608,7 +615,15 @@ async function submitWithContext() {
                   @regenerate="regenerate(turn.message, turn.run!)"
                   @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
                 />
-                <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">
+                <p
+                  v-if="
+                    turn.run.contentStatus === 'VISIBLE' &&
+                    !turn.run.draftId &&
+                    !turn.run.answer &&
+                    ['FAILED', 'TIMED_OUT'].includes(turn.run.status)
+                  "
+                  class="video-notice"
+                >
                   {{
                     turn.run.status === 'TIMED_OUT'
                       ? '查询超时，请缩小设备范围或时间段。'
@@ -633,11 +648,7 @@ async function submitWithContext() {
                 >
                   <FileText :size="23" /><span
                     ><strong>维修工单草稿</strong
-                    ><small>{{
-                      turn.run.executionStatus === 'SUCCEEDED'
-                        ? '已有执行回执，点击核查'
-                        : '查看内容与当前状态'
-                    }}</small></span
+                    ><small>{{ draftHint(turn.run.executionStatus) }}</small></span
                   ><span class="agent-result-action">查看草稿<ChevronRight :size="15" /></span>
                 </button>
               </div>
