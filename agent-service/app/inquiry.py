@@ -17,6 +17,53 @@ _TARGETS = {
     "get_maintenance_history": "workOrderId",
 }
 
+_CLOCKS = {
+    "get_device_status_history": "receivedAt",
+    "query_anomalies": "lastObservedAt",
+    "query_incidents": "openedAt",
+    "query_work_orders": "createdAt",
+    "get_maintenance_history": "createdAt",
+}
+
+
+def applicable_actions(findings, gaps):
+    """Each next step needs an observed condition or an explicit evidence gap."""
+    allowed = {"REVIEW_DRAFT"}
+    checks = {
+        "VIDEO": "CHECK_STREAM", "MONITORING": "CHECK_MONITORING",
+        "PLAYBACK": "CHECK_PLAYER", "RECORDING": "CHECK_RECORDING",
+        "HISTORY": "CHECK_HISTORY", "HANDLING": "CHECK_HANDLING",
+        "ROOT": "CHECK_HANDLING", "AMBIGUOUS": "CONFIRM_DEVICE",
+        "MISSING": "CONFIRM_DEVICE", "TIMEOUT": "RETRY", "UNAVAILABLE": "RETRY",
+        "ACCESS": "VERIFY_ACCESS", "DRAFT": "CHECK_HANDLING",
+    }
+    allowed.update(checks[gap] for gap in gaps if gap in checks)
+    for item in findings:
+        if item.kind == "STREAM" and item.value != "AVAILABLE":
+            allowed.add("CHECK_STREAM")
+        if (
+            item.kind == "ACCESS" and item.value != "AVAILABLE"
+            or item.kind == "STREAM" and item.value == "AUTH_FAILED"
+        ):
+            allowed.add("VERIFY_ACCESS")
+        if item.kind == "MONITORING" and item.value != "RUNNING":
+            allowed.add("CHECK_MONITORING")
+        if item.kind == "CONNECTIVITY" and item.value != "ONLINE":
+            allowed.update({"CHECK_HISTORY", "REVIEW_TOPOLOGY", "CHECK_MONITORING"})
+        if item.kind in {"ORDER", "ACCEPTANCE", "DISPOSITION", "INCIDENT", "ORDER_INCIDENT"}:
+            allowed.add("CHECK_HANDLING")
+        if item.kind in {"NETWORK", "COMMON_UPSTREAM", "ANOMALY", "CONNECTIVITY_CHANGE"}:
+            allowed.update({"REVIEW_TOPOLOGY", "CHECK_HISTORY"})
+        if item.kind == "ROOT_CAUSE" and item.value != "CONFIRMED":
+            allowed.update({"REVIEW_TOPOLOGY", "CHECK_HANDLING"})
+        if item.kind == "DIAGNOSIS":
+            allowed.add({
+                "UPSTREAM": "REVIEW_TOPOLOGY", "DEVICE": "VERIFY_ACCESS",
+                "STREAM": "CHECK_STREAM", "RECORDING": "CHECK_RECORDING",
+                "RECOVERED": "CHECK_HANDLING",
+            }.get(item.value, "CHECK_HISTORY"))
+    return allowed
+
 
 @dataclass
 class Inquiry:
@@ -26,6 +73,8 @@ class Inquiry:
     routes: dict = field(default_factory=dict)
     subjects: dict = field(default_factory=dict)
     topology_times: dict = field(default_factory=dict)
+    links: dict = field(default_factory=dict)
+    windows: list = field(default_factory=list)
     incomplete: set = field(default_factory=set)
     single_matches: set[str] = field(default_factory=set)
     ambiguous: set[str] = field(default_factory=set)
@@ -38,6 +87,12 @@ class Inquiry:
         self.last_page = (len(data["items"]), data["total"]) if "items" in data else None
         self.duplicate = False
         self.completed.add(key)
+        if tool in _CLOCKS and args.get("from") and args.get("to"):
+            self.windows.append({
+                "filterBy": _CLOCKS[tool], "tool": tool,
+                **{k: args[k] for k in ("from", "to", "deviceId", "incidentId", "workOrderId")
+                   if k in args},
+            })
         for label in ("deviceId", "incidentId", "workOrderId", "monitoringPointId"):
             if identity := args.get(label):
                 self.routes.setdefault((label, identity), set()).add(tool)
@@ -55,6 +110,16 @@ class Inquiry:
                 continue
             subject = (_TARGETS[tool], obs.subjectId)
             self.subjects.setdefault(subject, set()).add(obs.kind)
+            if obs.kind == "ORDER_INCIDENT":
+                self.links[subject] = {"incidentId": obs.value}
+            elif obs.kind == "LINKED_DEVICES":
+                devices = obs.value.split(",")
+                if (
+                    len(devices) <= 12 and reference.completeness == "COMPLETE"
+                    and not reference.truncated
+                    and all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item) for item in devices)
+                ):
+                    self.links[subject] = {"deviceIds": devices}
             if reference.completeness != "COMPLETE" or reference.truncated:
                 self.incomplete.add(subject)
             if (
@@ -74,10 +139,12 @@ class Inquiry:
                     "fields": sorted(self.subjects.get(key, ())),
                     "networkAt": sorted(self.topology_times.get(key, ())),
                     "partial": key in self.incomplete,
+                    **({"links": self.links[key]} if key in self.links else {}),
                 }
                 for key in list(keys)[:12]
             ],
             "limited": len(keys) > 12,
+            "windows": self.windows[-6:],
         }
 
     def guidance(self):
@@ -106,7 +173,7 @@ class Inquiry:
             "query_anomalies": "恢复仅对该异常成立。若同时问当前视频，按相应设备核对详情的 STREAM。",
             "get_topology_context": "同一时刻已覆盖目标就不重复查。逐台选 NETWORK，勿只选整组共同上联。优先用户指定时刻。查当前共同上联时按首台的 networkAt 作为其余设备的 asOf。",
             "query_work_orders": "已有工单编号和进度。仅问进度可以收尾；若问维修或验收，以对应工单 ID 查维修历史。",
-            "get_maintenance_history": "按工单和 acceptedAt 核对验收。最近一次以实际验收时间为准。没有验收记录不等于退回或通过。",
+            "get_maintenance_history": "按工单与 acceptedAt 核对验收。未验收不等于退回或通过。问来源故障先看 ORDER_INCIDENT，再按 incidentId 查详情，不按同设备推测。",
             "query_incidents": "已定位的故障可按编号查详情。只有问及处置、关联设备或缺失根因记录才补查。",
             "get_incident_detail": "用当前关联设备和处置记录区分候选根因、业务确认和是否免派修。若问关联维修进度，按故障查工单。",
         }
@@ -135,24 +202,8 @@ class Inquiry:
             and self.last_tool != "failed" and "CONFIRM_DEVICE" in actions
         ):
             actions.remove("CONFIRM_DEVICE")
-        if findings and not plan.gaps:
-            # Successful factual lookups need no generic checklist. Keep draft review
-            # and targeted checks when there is an observed operational problem.
-            applicable = {"REVIEW_DRAFT"}
-            for item in findings:
-                if item.kind == "STREAM" and item.value != "AVAILABLE":
-                    applicable.add("CHECK_STREAM")
-                if item.kind == "ACCESS" and item.value != "AVAILABLE" or item.value == "AUTH_FAILED":
-                    applicable.add("VERIFY_ACCESS")
-                if item.kind == "MONITORING" and item.value != "RUNNING":
-                    applicable.add("CHECK_MONITORING")
-                if item.kind == "CONNECTIVITY" and item.value != "ONLINE":
-                    applicable.update({"CHECK_HISTORY", "REVIEW_TOPOLOGY"})
-                if item.kind in {"ORDER", "ACCEPTANCE", "DISPOSITION", "INCIDENT"}:
-                    applicable.add("CHECK_HANDLING")
-                if item.kind in {"ROOT_CAUSE", "COMMON_UPSTREAM", "ANOMALY"}:
-                    applicable.add("REVIEW_TOPOLOGY")
-            actions = [action for action in actions if action in applicable]
+        applicable = applicable_actions(findings, plan.gaps)
+        actions = [action for action in actions if action in applicable]
         review = ["REVIEW_DRAFT"] if "REVIEW_DRAFT" in actions else []
         others = [action for action in actions if action != "REVIEW_DRAFT"]
         return Investigation(findings=findings, gaps=plan.gaps, actions=review + others[:2])

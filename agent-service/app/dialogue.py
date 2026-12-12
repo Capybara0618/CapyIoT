@@ -24,6 +24,7 @@ DIMENSIONS = frozenset({
     "CONNECTIVITY", "MONITORING", "STREAM", "ACCESS", "CONNECTIVITY_CHANGE",
     "NETWORK", "POWER", "VIDEO", "COMMON_UPSTREAM", "ANOMALY", "INCIDENT",
     "DISPOSITION", "ROOT_CAUSE", "LINKED_DEVICES", "ORDER", "REPAIR", "ACCEPTANCE",
+    "DIAGNOSIS", "ORDER_INCIDENT",
 })
 EVENT_SOURCES = {
     "CONNECTIVITY_CHANGE": "get_device_status_history",
@@ -109,6 +110,30 @@ def _selected_event(item, ref, claims):
     return None
 
 
+def _routes(ref, selected):
+    """Typed locators for a cited record, never reusable evidence or implicit permission."""
+    routes = []
+    for item in ref.get("observations", []):
+        key, kind = item.get("subjectId"), item.get("kind")
+        if key not in selected or not _identifier(key):
+            continue
+        value = item.get("value", "")
+        if (
+            ref["toolName"] in {"query_work_orders", "get_maintenance_history"}
+            and kind == "ORDER_INCIDENT" and _identifier(value)
+        ):
+            routes.append({"workOrderId": key, "incidentId": value})
+        if (
+            ref["toolName"] == "get_incident_detail" and kind == "LINKED_DEVICES"
+            and isinstance(value, str) and not ref.get("truncated")
+            and ref.get("completeness") == "COMPLETE"
+        ):
+            members = value.split(",")
+            if len(members) <= 12 and all(_identifier(member) for member in members):
+                routes.append({"incidentId": key, "deviceIds": members})
+    return routes[:12]
+
+
 def turn_hint(turn):
     """Never copy old answers, user instructions, labels, state values or citation IDs."""
     answer = turn.get("answer")
@@ -134,6 +159,7 @@ def turn_hint(turn):
         if name not in CONTRACTS:
             return None
         query = {"tool": name, **_scope(ref)}
+        selected = set()
         subjects = []
         observed = set()
         for obs in ref.get("observations", []):
@@ -148,8 +174,16 @@ def turn_hint(turn):
                 and (item["subjectId"], kind) in observed
             ):
                 dimensions.append((item["position"], kind))
+                position = item["position"]
+                if (
+                    type(position) is int and 0 <= position < len(claims)
+                    and key in claims[position].get("evidenceIds", [])
+                ):
+                    selected.add(item["subjectId"])
                 if event := _selected_event(item, ref, claims):
                     events.append(event)
+        if routes := _routes(ref, selected):
+            query["routesToRecheck"] = routes
         field = SUBJECT_FIELDS.get(name)
         if field and subjects:
             candidates = list(dict.fromkeys(subjects))
