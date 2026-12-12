@@ -1,17 +1,28 @@
 package io.capyiot.collector;
 
-/** Transitions require repeated samples. Authentication/configuration errors stay explicit. */
+/** Consecutive evidence in one dimension. A contrary result starts a new run. */
 final class EvidenceGate {
-  private String candidate="",stable="VERIFYING";
+  private String candidate;
   private int count;
+
   String accept(String value) {
-    if(value.equals("AUTH_FAILED")||value.equals("ERROR")||value.equals("NOT_CHECKED")) {
-      candidate="";count=0;stable="VERIFYING";return value;
+    int threshold =
+        switch (value) {
+          case "AVAILABLE" -> 2;
+          case "UNAVAILABLE", "UNREACHABLE" -> 3;
+          default -> 0;
+        };
+    if (threshold == 0) {
+      reset();
+      return value;
     }
-    count=value.equals(candidate)?count+1:1;candidate=value;
-    int threshold=value.equals("AVAILABLE")?2:3;
-    if(count>=threshold)stable=value;
-    // Never keep presenting a successful old result while a contrary sample is being checked.
-    return stable.equals(value)?stable:"VERIFYING";
+    count = value.equals(candidate) ? Math.min(threshold, count + 1) : 1;
+    candidate = value;
+    return count == threshold ? value : "VERIFYING";
+  }
+
+  void reset() {
+    count = 0;
+    candidate = null;
   }
 }
