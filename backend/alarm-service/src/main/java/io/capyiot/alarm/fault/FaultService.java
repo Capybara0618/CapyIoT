@@ -1198,16 +1198,25 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                 oldSeq = ((Number) prior.get("sequence_no")).longValue();
             if (epoch < oldEpoch || epoch == oldEpoch && sequence <= oldSeq) return false;
           }
-          store.db.update(
-              "INSERT INTO"
-                  + " fault_observation_cursor(device_id,stream_key,session_epoch,sequence_no,received_at)"
-                  + " VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE"
-                  + " session_epoch=VALUES(session_epoch),sequence_no=VALUES(sequence_no),received_at=VALUES(received_at)",
-              deviceId,
-              stream,
-              epoch,
-              sequence,
-              DbTime.sql(received));
+          var failures = StreamFailureWindow.EMPTY;
+          if (type.equals("DeviceObservationAccepted")
+              && io.capyiot.contract.CameraReport.TYPE.equals(body.path("eventType").asText())) {
+            var payload = body.path("payload");
+            failures = StreamFailureWindow.restore(cursors.isEmpty() ? null : cursors.getFirst(), epoch)
+                .observe(payload.path("deviceAccess").asText(), payload.path("streamStatus").asText(), occurred);
+            if (failures.confirmedFrom() != null) anomalyType = "CAMERA_STREAM_UNAVAILABLE";
+          }
+          store.db.update("""
+              INSERT INTO fault_observation_cursor
+                (device_id, stream_key, session_epoch, sequence_no, received_at,
+                 media_older_failure_at, media_last_failure_at)
+              VALUES (?,?,?,?,?,?,?)
+              ON DUPLICATE KEY UPDATE
+                session_epoch=VALUES(session_epoch), sequence_no=VALUES(sequence_no),
+                received_at=VALUES(received_at), media_older_failure_at=VALUES(media_older_failure_at),
+                media_last_failure_at=VALUES(media_last_failure_at)
+              """, deviceId, stream, epoch, sequence, DbTime.sql(received),
+              DbTime.sql(failures.older()), DbTime.sql(failures.latest()));
           if (type.equals("DeviceObservationAccepted")
               && (body.path("eventType").asText().equals("CAMERA_REPORT") && io.capyiot.contract.CameraReport.good(body.path("payload"))
                   || body.path("eventType").asText().equals("DEVICE_RECOVERED")
@@ -1291,6 +1300,17 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                     : null,
                 anomalyId);
           }
+          var summary = new LinkedHashMap<String, Object>();
+          summary.put("deviceId", deviceId);
+          summary.put("anomalyType", anomalyType);
+          summary.put("resourceKey", resource);
+          summary.put("streamKey", stream);
+          summary.put("sequence", sequence);
+          if (failures.confirmedFrom() != null) {
+            summary.put("streamStatus", body.path("payload").path("streamStatus").asText());
+            summary.put("failedProbeTimes", List.of(failures.confirmedFrom().toString(),
+                failures.older().toString(), failures.latest().toString()));
+          }
           String evidence = UUID.randomUUID().toString();
           store.db.update(
               "INSERT INTO"
@@ -1305,18 +1325,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
               DbTime.sql(occurred),
               DbTime.sql(received),
               DbTime.sql(ingested),
-              serialize(
-                  Map.of(
-                      "deviceId",
-                      deviceId,
-                      "anomalyType",
-                      anomalyType,
-                      "resourceKey",
-                      resource,
-                      "streamKey",
-                      stream,
-                      "sequence",
-                      sequence)));
+              serialize(summary));
           store.db.update(
               "UPDATE anomaly SET last_evidence_ref=? WHERE anomaly_id=?", evidence, anomalyId);
           progress.pending(park, received);

@@ -1148,6 +1148,32 @@ class FaultProtocolIntegrationTest {
   }
 
   @Test
+  void repeatedMediaProbeFailuresOpenOneStreamIssueAndOnlyConfirmedVideoRecoversIt() {
+    Instant start = Instant.now().minusSeconds(120);
+    String[] signals = {"AUTH_FAILED", "AVAILABLE", "ERROR", "AUTH_FAILED",
+                        "VERIFYING", "AUTH_FAILED", "ERROR", "VERIFYING", "AVAILABLE"};
+    for (int i = 0; i < signals.length; i++) {
+      JsonNode event = cameraReport(i + 1, signals[i]);
+      String at = start.plusSeconds(10L * i).toString();
+      ((com.fasterxml.jackson.databind.node.ObjectNode) event.path("body"))
+          .put("occurredAt", at).put("receivedAt", at);
+      faults.observation(event);
+      faults.observation(event);
+      if (i < 5) {
+        assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM anomaly", Integer.class));
+      } else {
+        assertEquals(i == 8 ? "RECOVERED" : "ACTIVE",
+            store.db.queryForObject("SELECT status FROM anomaly", String.class));
+        assertEquals("CAMERA_STREAM_UNAVAILABLE",
+            store.db.queryForObject("SELECT anomaly_type FROM anomaly", String.class));
+      }
+    }
+    assertEquals(2, store.db.queryForObject(
+        "SELECT COUNT(*) FROM anomaly_evidence WHERE JSON_LENGTH(summary_json, '$.failedProbeTimes')=3",
+        Integer.class));
+  }
+
+  @Test
   void cameraCollectorEvidenceDoesNotRecoverAStreamFaultOnAuthenticationOrUnknownResults() {
     var failed=cameraReport(1L,"UNAVAILABLE");faults.observation(failed);faults.observation(failed);
     assertEquals("CAMERA_STREAM_UNAVAILABLE",store.db.queryForObject("SELECT anomaly_type FROM anomaly",String.class));
