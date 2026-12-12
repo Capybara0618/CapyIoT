@@ -54,7 +54,7 @@ ACTIONS = {
     "CHECK_HANDLING": "请主管核对关联故障、派修和验收记录后再决定下一步。",
     "CONFIRM_DEVICE": "请补充设备编号或具体位置以确认查询对象。",
     "RETRY": "请稍后重新查询，并核对最新的业务记录。",
-    "REVIEW_DRAFT": "本轮生成的是待审阅草稿，请在草稿页核对内容和版本后决定是否确认。",
+    "REVIEW_DRAFT": "维修工单草稿已生成，尚未正式派修。请核对设备、内容和版本后再确认。",
 }
 GAPS = {
     "ACCESS": "当前无法访问所需来源，不能据此断言没有记录。",
@@ -482,6 +482,33 @@ class EvidenceBook:
             ids = [key for key in ids if key not in self.incident_targets]
         covered = set().union(*(self.device_targets[key] for key in ids))
         return all(item.deviceId in covered for item in draft.deviceItems)
+
+    def review_plan(self, draft):
+        """Select cited details for the persisted targets only, never model-authored prose."""
+        findings = []
+        for source in draft.evidenceReferenceIds:
+            if draft.incidentId:
+                if self.incident_targets.get(source) != draft.incidentId:
+                    continue
+                subjects = {draft.incidentId}
+                kinds = ("INCIDENT",)
+            else:
+                if source in self.incident_targets:
+                    continue
+                subjects = self.device_targets[source] & {item.deviceId for item in draft.deviceItems}
+                kinds = ("CONNECTIVITY", "MONITORING")
+            for key in self.entries:
+                if (
+                    key.evidenceId == source and key.subjectId in subjects and key.kind in kinds
+                    and all(len(self.values[slot]) == 1 for slot in self.entries[key][2])
+                    and not any(item.subjectId == key.subjectId for item in findings)
+                ):
+                    findings.append(key)
+                    break
+            if len(findings) == 12:
+                break
+        gaps = [] if findings else ["CONFLICT" if "CONFLICT" in self.conditions else "MISSING"]
+        return Investigation(findings=findings, actions=["REVIEW_DRAFT"], gaps=gaps)
 
     def reject_reason(self, plan):
         if not plan.findings and not plan.gaps:

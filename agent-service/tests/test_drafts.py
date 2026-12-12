@@ -135,24 +135,7 @@ async def test_incident_draft_needs_only_incident_query_and_still_revalidates_bu
                     )
                 ]
             )
-        assert results[-1]["status"] == "SUCCEEDED"
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    info.output_tools[0].name,
-                    {
-                        "findings": [
-                            {
-                                **results[0]["evidenceReferences"][0]["observations"][0],
-                                "evidenceId": evidence_id,
-                            }
-                        ],
-                        "actions": ["REVIEW_DRAFT"],
-                        "gaps": ["ROOT"],
-                    },
-                )
-            ]
-        )
+        raise AssertionError("A committed draft must not require another provider response")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http:
         business = BusinessApiClient(http, config, ServiceIdentity(config.service_key_file))
@@ -162,7 +145,8 @@ async def test_incident_draft_needs_only_incident_query_and_still_revalidates_bu
         answer = await agent.run(
             "请为指定故障准备维修草稿", AgentDeps(principal, business, run, "trace")
         )
-    assert answer.facts
+    assert answer.facts and "incident-one" in answer.facts[0].statement
+    assert "尚未正式派修" in answer.recommendations[0]
     view = repo.run_view(owner, run)
     assert view["toolCallCount"] == 2 and view["draftId"]
     assert view["executionStatus"] == "NOT_EXECUTED"
@@ -171,6 +155,69 @@ async def test_incident_draft_needs_only_incident_query_and_still_revalidates_bu
         ("GET", "/api/v1/incidents/incident-one"),
         ("POST", "/api/v1/workorders/validate"),
     ]
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_manual_draft_stops_at_verified_receipt_only(database, settings, allowed):
+    from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from app.agent import AgentDeps, OpsAgent
+    from app.business_client import Principal
+    from app.drafts import DraftService
+    from app.tools import ToolRunner
+
+    repo, owner, run = running(database)
+    actor = Principal(owner, "session", 1, frozenset({
+        "agent.use", "device.read", "agent.draft.prepare", "workorder.create",
+    }), "token")
+
+    class Business:
+        async def read(self, *_, identity, **kwargs):
+            return {"deviceId": identity, "connectivityStatus": "OFFLINE"}
+
+        async def validate_work_order(self, *_):
+            if not allowed:
+                raise ServiceError("DRAFT_INVALIDATED", 409, "状态变化")
+            return {"priority": "P3", "parkId": "site"}
+
+    responses = []
+
+    def model(messages, info):
+        results = [
+            part.content for message in messages for part in message.parts
+            if isinstance(part, ToolReturnPart)
+        ]
+        responses.append(len(results))
+        if not results:
+            return ModelResponse(parts=[ToolCallPart("get_device_detail", {"deviceId": "ipc-1"})])
+        if len(results) == 1:
+            evidence = results[0]["evidenceReferences"][0]["evidenceId"]
+            return ModelResponse(parts=[
+                ToolCallPart("prepare_work_order", payload(evidenceReferenceIds=[evidence]))
+            ])
+        assert not allowed and results[-1]["status"] == "REJECTED"
+        return ModelResponse(parts=[ToolCallPart(
+            info.output_tools[0].name, {"findings": [], "actions": [], "gaps": ["DRAFT"]}
+        )])
+
+    runner = ToolRunner(settings, repo)
+    business = Business()
+    drafts = DraftService(settings, repo, runner, business)
+    ops = OpsAgent(settings, model=FunctionModel(model), tools=(*runner.tools(), drafts.tool()))
+    deps = AgentDeps(actor, business, run, "trace")
+    answer = await ops.run("请准备维修工单草稿，等我确认。", deps)
+    repo.finish_run(owner, run, "SUCCEEDED", answer.model_dump(), selection=deps.book.selection)
+    saved = repo.run_view(owner, run)
+    assert saved["executionStatus"] == "NOT_EXECUTED"
+    if allowed:
+        assert responses == [0, 1]
+        assert saved["status"] == "WAITING_CONFIRMATION" and saved["draftId"]
+        assert set(answer.facts[0].evidenceIds) == deps.evidence_ids
+        assert "尚未正式派修" in answer.recommendations[0]
+    else:
+        assert responses == [0, 1, 2] and not saved["draftId"]
+        assert answer.unknowns and not answer.recommendations and not answer.facts
 
 
 def test_draft_tool_idempotency_revision_and_owner(database):

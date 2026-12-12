@@ -389,6 +389,14 @@ class DraftService:
                 checked["parkId"],
                 self.settings.draft_lifetime_seconds,
             )
+            digest = fingerprint({"payload": payload, "evidenceReferenceIds": parsed.evidenceReferenceIds})
+            if (
+                view["runId"] != deps.run_id or not view["draftId"]
+                or view["status"] != "PENDING_CONFIRMATION" or view["execution"] is not None
+                or view["contentHash"] != digest or view["revision"] < 1
+                or view["relatedEvidenceReferences"] != parsed.evidenceReferenceIds
+            ):
+                raise ServiceError("DRAFT_RECEIPT_INVALID", 409, "草稿回执与请求不一致")
             result = ToolResult(
                 toolName="prepare_work_order",
                 status="SUCCEEDED",
@@ -415,6 +423,8 @@ class DraftService:
         if result.status == "SUCCEEDED":
             deps.book.draft_ready = True
             deps.book.conditions.discard("DRAFT")
+            if deps.draft_requested:
+                deps.draft_plan = deps.book.review_plan(parsed)
         else:
             deps.book.draft_ready = False
             deps.book.conditions.add("DRAFT")

@@ -70,6 +70,7 @@ class AgentDeps:
     book: EvidenceBook = field(default_factory=EvidenceBook, repr=False)
     query_fingerprints: set[str] = field(default_factory=set, repr=False)
     draft_requested: bool = False
+    draft_plan: Investigation | None = field(default=None, repr=False)
     time_zone: str | None = None
     inquiry: Inquiry | None = field(default=None, repr=False)
 
@@ -240,18 +241,39 @@ class OpsAgent:
                 raise ModelRetry(reason)
             return output
 
+    async def _investigate(self, content, deps, **options):
+        if not deps.draft_requested or "prepare_work_order" not in self.registered_tools:
+            return (await self.agent.run(content, deps=deps, **options)).output
+        # Iteration yields each node before it runs. Once our own draft tool has
+        # committed a verified proposal, no provider-generated summary is needed.
+        async with self.agent.iter(content, deps=deps, **options) as run:
+            async for node in run:
+                if deps.draft_plan is not None and self.agent.is_model_request_node(node):
+                    plan = deps.draft_plan
+                    if (
+                        not deps.book.draft_ready
+                        or any(item.evidenceId not in deps.evidence_ids for item in plan.findings)
+                        or deps.book.reject_reason(plan)
+                    ):
+                        raise ServiceError("DRAFT_EVIDENCE_INVALID", 409, "草稿证据无法核实")
+                    return plan
+        if run.result is None:
+            raise ServiceError("MODEL_INVALID_OUTPUT", 502, "模型未返回可核查的有效回答")
+        return run.result.output
+
     async def run(self, content: str, deps: AgentDeps, *, history=None) -> Answer:
         deps.principal.require("agent.use")
         if not content.strip() or len(content) > self.settings.max_input_chars:
             raise ServiceError("INVALID_ARGUMENT", 400, "消息为空或超出输入上限")
         deps.draft_requested = requested_proposal(content)
+        deps.draft_plan = None
         deps.time_zone = conversation_zone(content) or getattr(history, "time_zone", None)
         deps.inquiry = make_inquiry()
         usage = RunUsage()
         try:
             async with asyncio.timeout(self.settings.run_timeout_seconds):
                 async with self.slots:
-                    result = await self.agent.run(
+                    result = await self._investigate(
                         content,
                         deps=deps,
                         message_history=history,
@@ -262,7 +284,7 @@ class OpsAgent:
                             output_tokens_limit=self.settings.run_output_token_budget,
                         ),
                     )
-                    plan = deps.inquiry.finish(result.output) if deps.inquiry else result.output
+                    plan = deps.inquiry.finish(result) if deps.inquiry else result
                     return deps.book.render(plan)
         except (TimeoutError, ModelRequestTimeout, ModelTimeoutError):
             raise ServiceError("MODEL_TIMEOUT", 504, "模型运行超时，请稍后重试") from None
