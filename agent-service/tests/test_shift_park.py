@@ -1,7 +1,7 @@
 """Fast contract checks; never contact a provider or inspect a live environment."""
 
 import pytest
-from shift_eval import contains
+from shift_eval import HANDOVERS, contains
 from shift_park import EARLY, LATE, Park
 from shift_questions import DIALOGUES
 
@@ -40,3 +40,15 @@ def test_historical_edges_and_time_scoring():
     assert not contains(data, "NETWORK P SW7 07:12")
     assert not contains([], "NETWORK P3 SW7")
     assert len(DIALOGUES) % 2 == 0
+    assert len(HANDOVERS) % 2 == 0
+
+
+def test_intended_transition_time_cannot_be_replaced_by_start_of_filter():
+    wrong_window = [
+        dict(kind="COMMON_UPSTREAM", subjectId="SW7", value="D6,K7,P3", at="2026-12-08T00:00:00Z")
+    ]
+    assert not contains(wrong_window, "NETWORK K7 SW7 07:12")
+    assert not contains(
+        [dict(kind="CONNECTIVITY_CHANGE", subjectId="K7", value="OFFLINE>ONLINE", at=LATE)],
+        "ANOMALY issue-K7 RECOVERED 07:31",
+    )

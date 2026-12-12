@@ -1,6 +1,6 @@
 """Explicit opt-in first-answer evaluation using a synthetic read-only MCP park.
 
-Run the same three shift_*.py files in each revision. Group by dialogue when
+Run the same shift_*.py files in each revision. Group by dialogue when
 reporting results. Selection coverage alone is not a human task-quality grade.
 """
 
@@ -19,6 +19,7 @@ from mcp.shared.memory import create_connected_server_and_client_session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from investigation_eval import Frozen, Snapshot
+from shift_handover import DIALOGUES as HANDOVERS
 from shift_park import CLOCK, Park
 from shift_questions import DIALOGUES
 
@@ -137,7 +138,7 @@ class Meter(logging.Handler):
             )
 
 
-async def investigate(index, settings, dest, meter):
+async def investigate(index, settings, dest, meter, dialogues):
     store = Store(f"conversation-{index}")
     key = store.name
     server = create_server(settings, store, store)
@@ -148,7 +149,7 @@ async def investigate(index, settings, dest, meter):
         ops = OpsAgent(settings, tools=runner.tools())
         runtime = QueryRuntime(settings, store, runner, store, store, ops)
         try:
-            for i, (content, rubric) in enumerate(DIALOGUES[index]):
+            for i, (content, rubric) in enumerate(dialogues[index]):
                 run = key + f"-{i}"
                 target = dest / (run + ".json")
                 target.with_suffix(".started").touch(exist_ok=False)
@@ -199,7 +200,9 @@ def main():
     cli.add_argument("--revision", required=True)
     cli.add_argument("--execute", action="store_true", required=True)
     cli.add_argument("--offset", type=int, choices=[0, 1], required=True)
+    cli.add_argument("--suite", choices=["shift", "handover"], default="shift")
     args = cli.parse_args()
+    dialogues = HANDOVERS if args.suite == "handover" else DIALOGUES
     folder = args.report_dir.resolve()
     if "var" not in folder.parts or not args.key_file.is_file():
         cli.error("Choose a private var report directory and an existing key file")
@@ -224,7 +227,7 @@ def main():
         for n in (
             "shift_eval.py",
             "shift_park.py",
-            "shift_questions.py",
+            "shift_handover.py" if args.suite == "handover" else "shift_questions.py",
             "investigation_cases.py",
             "investigation_eval.py",
         )
@@ -233,7 +236,8 @@ def main():
         revision=args.revision,
         model=settings.deepseek_model,
         clock=CLOCK,
-        sessionCount=len(DIALOGUES),
+        suite=args.suite,
+        sessionCount=len(dialogues),
         scope="synthetic/MCP SDK/real model/read only",
         inputs=hashes,
     )
@@ -248,9 +252,9 @@ def main():
         patch("app.agent.datetime", Frozen, create=True),
     ):
         # Concurrent processes start at opposite ends of each pair of dialogues.
-        for i in range(len(DIALOGUES)):
+        for i in range(len(dialogues)):
             pair = i ^ args.offset
-            asyncio.run(investigate(pair, settings, folder, meter))
+            asyncio.run(investigate(pair, settings, folder, meter, dialogues))
 
 
 if __name__ == "__main__":
