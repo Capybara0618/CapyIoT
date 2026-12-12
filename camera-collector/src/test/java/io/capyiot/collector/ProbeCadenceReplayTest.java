@@ -54,7 +54,8 @@ class ProbeCadenceReplayTest {
         access.equals("AVAILABLE") ? "synthetic" : null);
   }
 
-  private static Trial run(Scenario scenario, int phase, int interval, boolean adaptive) throws Exception {
+  private static Trial run(Scenario scenario, int phase, int interval, boolean adaptive,
+      int periodMs) throws Exception {
     var cadence = new ProbeCadence(interval);
     var gate = new CameraEvidence();
     var link = new LocalLink();
@@ -75,7 +76,7 @@ class ProbeCadenceReplayTest {
         }
         boolean bounce = affected && scenario == Scenario.FALSE_RECOVERY
             && (start - onset) % 24_000 < 2000 && start - onset >= 24_000;
-        boolean unstable = scenario == Scenario.FLAPPING && (start - onset) % 12_000 >= 4500;
+        boolean unstable = scenario == Scenario.FLAPPING && (start - onset) % periodMs >= 4500;
         var observation = !affected || bounce || unstable ? raw("AVAILABLE", "AVAILABLE")
             : switch (scenario) {
                 case LOST, LINK_GLITCH, FALSE_RECOVERY, FLAPPING -> raw("UNREACHABLE", "NOT_CHECKED");
@@ -150,8 +151,8 @@ class ProbeCadenceReplayTest {
     for (int interval : new int[] {5, 10}) {
       for (var scenario : Scenario.values()) {
         for (int phase = 0; phase < interval * 1000; phase += 1000) {
-          var old = run(scenario, phase, interval, false);
-          var updated = run(scenario, phase, interval, true);
+          var old = run(scenario, phase, interval, false, 12_000);
+          var updated = run(scenario, phase, interval, true, 12_000);
           cases.add(old);
           cases.add(updated);
           for (var t : List.of(old, updated)) {
@@ -190,6 +191,21 @@ class ProbeCadenceReplayTest {
         .put("protocol", "200 s per trial, fault starts at 40 s + phase, duration 90 s (glitches 5 s), healthy/fast observations 180 ms, link loss 2000 ms, RTSP timeout 8100 ms. Reconnect flicker 2 s every 24 s. Flapping is exploratory.")
         .put("historyScope", "Optional historical physical telemetry replay at observed timestamps. Not a timing comparison or a downstream alarm count.");
     report.set("trials", JSON.valueToTree(cases));
+    // Blind spots vary with the error duration plus sleep interval. Retain both
+    // regressions and improvements across a contiguous range of cycle lengths.
+    var periodic = report.putArray("periodSweep");
+    for (int seconds = 9; seconds <= 24; seconds++) {
+      if (seconds == 12) continue; // already included above
+      for (int interval : new int[] {5, 10}) {
+        for (int phase = 0; phase < interval * 1000; phase += 1000) {
+          for (boolean adaptive : new boolean[] {false, true}) {
+            var row = periodic.addObject().put("periodSeconds", seconds);
+            row.set("trial", JSON.valueToTree(
+                run(Scenario.FLAPPING, phase, interval, adaptive, seconds * 1000)));
+          }
+        }
+      }
+    }
     for (String key : List.of("history", "spot")) {
       String source = System.getProperty("camera.replay." + key);
       if (source != null) report.set(key, JSON.valueToTree(replayHistory(Path.of(source))));

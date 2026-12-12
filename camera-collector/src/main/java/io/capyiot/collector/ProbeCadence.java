@@ -14,6 +14,7 @@ final class ProbeCadence {
   private final ArrayDeque<Long> accelerated = new ArrayDeque<>(FAST_SLOTS_PER_MINUTE);
   private final int normal;
   private int rejections;
+  private int deferral;
   private boolean recovering;
 
   ProbeCadence(int seconds) {
@@ -39,7 +40,16 @@ final class ProbeCadence {
     if (!check || elapsedMs >= normal * 1000L) return normal;
     while (!accelerated.isEmpty() && nowMs - accelerated.getFirst() >= 60_000)
       accelerated.removeFirst();
-    if (accelerated.size() >= FAST_SLOTS_PER_MINUTE) return normal;
+    if (accelerated.size() >= FAST_SLOTS_PER_MINUTE) {
+      if (!recovering) return normal;
+      // Flapping can exhaust the fast budget. A fixed cadence then repeatedly samples
+      // the same phase of a periodic outage. Rotate only positive offsets so that
+      // inconclusive negative observations cost no extra probes. A positive
+      // recovery observation still uses the regular interval above.
+      int step = Math.max(1, normal / 4);
+      deferral = (deferral + 1) % (step + 1);
+      return normal + step + deferral;
+    }
     accelerated.addLast(nowMs);
     return Math.max(3, (normal + 2) / 3);
   }

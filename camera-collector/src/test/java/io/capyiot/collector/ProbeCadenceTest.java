@@ -20,7 +20,11 @@ final class ProbeCadenceTest {
     for (int i = 0; i < 3; i++)
       assertThat(cadence.after(LOST, PENDING, 0, 4000L * i)).isEqualTo(4);
     assertThat(cadence.after(OK, PENDING, 0, 12_000)).isEqualTo(10);
-    assertThat(cadence.after(LOST, PENDING, 0, 59_999)).isEqualTo(10);
+    long first = cadence.after(LOST, PENDING, 0, 24_000);
+    long second = cadence.after(LOST, PENDING, 0, 40_000);
+    assertThat(first).isBetween(11L, 15L);
+    assertThat(second).isBetween(11L, 15L).isNotEqualTo(first);
+    assertThat(cadence.after(LOST, PENDING, 0, 59_999)).isGreaterThan(10);
     assertThat(cadence.after(LOST, PENDING, 0, 60_000)).isEqualTo(4);
     assertThat(cadence.after(LOST, LOST, 0, 64_000)).isEqualTo(10);
   }
