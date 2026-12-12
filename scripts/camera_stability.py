@@ -6,17 +6,17 @@ confirms work orders. Use a fresh verification project per attempt. Stop with
 """
 
 import argparse
-from collections import Counter
-from datetime import UTC, datetime
 import json
 import math
 import os
-from pathlib import Path
 import shutil
 import socket
 import subprocess
 import threading
 import time
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
 from urllib.error import URLError
 
 from fault_baseline import ApiError
@@ -121,20 +121,20 @@ class Coverage:
             self.anomalies.update(row["anomalyId"] for row in anomalies)
 
     def summary(self):
-        return dict(
-            plannedSeconds=self.duration,
-            observedSeconds=round(self.end, 3),
-            confirmedCoverageSeconds=round(self.covered, 3),
-            confirmedCoverageOfPlan=round(self.covered / self.duration, 8),
-            longestUncoveredSeconds=round(self.max_blank, 3),
-            longestNoNewVisibleSampleSeconds=round(
+        return {
+            "plannedSeconds": self.duration,
+            "observedSeconds": round(self.end, 3),
+            "confirmedCoverageSeconds": round(self.covered, 3),
+            "confirmedCoverageOfPlan": round(self.covered / self.duration, 8),
+            "longestUncoveredSeconds": round(self.max_blank, 3),
+            "longestNoNewVisibleSampleSeconds": round(
                 max(self.max_gap, self.end - self.last_new), 3
             ),
-            distinctVisibleSamples=self.new_samples,
-            observerGapSeconds=round(self.unobserved, 3),
-            polls=dict(self.polls),
-            activeAnomaliesObserved=len(self.anomalies),
-        )
+            "distinctVisibleSamples": self.new_samples,
+            "observerGapSeconds": round(self.unobserved, 3),
+            "polls": dict(self.polls),
+            "activeAnomaliesObserved": len(self.anomalies),
+        }
 
 
 class Cycles:
@@ -455,7 +455,13 @@ class Stability(PhysicalBaseline):
                 for stream in self.logs:
                     stream.close()
                 self.api.logout()
-            except Exception as error:
+            except (
+                ApiError,
+                OSError,
+                subprocess.SubprocessError,
+                RuntimeError,
+                ValueError,
+            ) as error:
                 self.report["cleanupIssue"] = type(error).__name__
             self.report["finishedAt"] = datetime.now(UTC).isoformat()
             self.checkpoint(status)

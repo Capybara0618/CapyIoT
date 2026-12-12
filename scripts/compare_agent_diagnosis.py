@@ -116,7 +116,7 @@ def worker(directory, key_file, model, output):
         request = {**task, "content": question + task["content"]}
         try:
             result = asyncio.run(run_case(request, settings, offline=False))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate each first attempt, never log provider details
             result = {"name": name, "status": "FAILED", "errorCode": type(exc).__name__}
         result.update(
             inputHash=identity(task),
