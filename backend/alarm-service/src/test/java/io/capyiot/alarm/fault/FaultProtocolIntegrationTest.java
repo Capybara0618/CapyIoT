@@ -878,6 +878,130 @@ class FaultProtocolIntegrationTest {
     assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM outbox_event", Integer.class));
   }
 
+  private static final Instant BEGIN = Instant.parse("2026-11-20T00:00:00Z");
+
+  private void loss(String id, long seconds, long delay) {
+    var event = connection(id, "DeviceConnectionLost", 1);
+    var at = BEGIN.plusSeconds(seconds);
+    ((com.fasterxml.jackson.databind.node.ObjectNode) event.path("body"))
+        .put("receivedAt", at.toString()).put("occurredAt", at.toString())
+        .put("ingestedAt", at.plusSeconds(delay).toString());
+    faults.observation(event);
+  }
+
+  private void networkFixture() {
+    List<Map<String,Object>> edges = new ArrayList<>();
+    for (int i=1; i<=4; i++) edges.add(Map.of(
+        "upstreamSwitchId", "sw-1", "downstreamDeviceId", "ipc-" + i,
+        "validFrom", BEGIN.minusSeconds(10), "version", 3L, "relationId", "uplink-" + i));
+    doReturn(edges).when(devices).networkRelations(eq("PARK-A"), any(), any());
+    doReturn(edges).when(devices).networkRelations(eq("PARK-A"), any());
+    loss("sw-1", 0, 0);
+    loss("ipc-1", 1, 0);
+    loss("ipc-2", 2, 0);
+  }
+
+  private String singleIncident() {
+    return store.db.queryForObject("SELECT incident_id FROM incident", String.class);
+  }
+
+  @Test
+  void delayedLinkExpandsOnePendingIncidentOnceAndInvalidatesEarlierReview() {
+    networkFixture();
+    faults.correlate("PARK-A");
+    String id = singleIncident();
+    assertEquals(0, version(id));
+    loss("ipc-3", 4, 20);
+    faults.correlate("PARK-A");
+    faults.correlate("PARK-A");
+    assertEquals(id, singleIncident());
+    assertEquals(1, version(id));
+    assertEquals(1, store.db.queryForObject(
+        "SELECT COUNT(*) FROM outbox_event WHERE event_type='IncidentImpactExpanded'", Integer.class));
+    assertThrows(ApiProblem.class, () -> faults.review(actor(), key(), id,
+        new FaultModels.Review(FaultModels.Decision.CONFIRM, "旧范围", 0L)));
+    JsonNode detail = json.valueToTree(faults.detail(actor(), id));
+    assertEquals(4, detail.at("/impactSnapshot/actualDeviceIds").size());
+    assertEquals(4, detail.path("anomalyLinks").size());
+    var candidate = detail.at("/correlationCandidates/0");
+    assertEquals(4, candidate.path("relatedAnomalyIdsJson").size());
+    assertEquals(3, candidate.path("evidencePathJson").size());
+    assertEquals("ipc-3", candidate.at("/evidencePathJson/2/downstreamDeviceId").asText());
+    assertEquals(4, candidate.at("/evidencePathJson/2/deltaSeconds").asInt());
+    assertEquals(3, candidate.at("/evidencePathJson/2/version").asLong());
+    assertEquals("DIRECT_UPLINK", candidate.path("rule").asText());
+    assertEquals(120, candidate.path("windowSeconds").asLong());
+    assertEquals("UNCONFIRMED", detail.path("rootCauseStatus").asText());
+  }
+
+  @Test
+  void cluesDoNotChangeAuthorityAndRequireSeparateAnomalyScope() {
+    networkFixture();
+    loss("ipc-3", 4, 301);
+    faults.correlate("PARK-A");
+    String id = singleIncident();
+    faults.review(actor(), key(), id, new FaultModels.Review(FaultModels.Decision.CONFIRM, "已核查", 0L));
+    loss("ipc-4", 5, 0);
+    faults.correlate("PARK-A");
+    faults.correlate("PARK-A");
+    assertEquals(1, version(id));
+    assertEquals(3, store.db.queryForObject("SELECT COUNT(*) FROM incident_anomaly_link", Integer.class));
+    assertEquals(2, store.db.queryForObject("SELECT COUNT(*) FROM incident_correlation_clue", Integer.class));
+    JsonNode hidden = json.valueToTree(faults.detail(actor(), id));
+    assertTrue(hidden.at("/correlationCandidates/0/lateClues").isEmpty());
+    assertFalse(hidden.toString().contains("ipc-3"));
+    assertFalse(hidden.toString().contains("ipc-4"));
+    doReturn(Set.of("ipc-3")).when(devices).visibleDeviceIds(any(), eq("anomaly.read"));
+    JsonNode visible = json.valueToTree(faults.detail(actor(), id));
+    assertEquals(1, visible.at("/correlationCandidates/0/lateClues").size());
+    assertEquals(NetworkCorrelation.DELAYED, visible.at("/correlationCandidates/0/lateClues/0/reason").asText());
+    assertFalse(visible.toString().contains("ipc-4"));
+  }
+
+  @Test
+  void topologyReadDoesNotHoldParkLockAndCannotRestoreARecoveredDownstream() {
+    networkFixture();
+    var once = new java.util.concurrent.atomic.AtomicBoolean();
+    doAnswer(call -> {
+      outside();
+      if (once.compareAndSet(false, true))
+        faults.observation(connection("ipc-2", "DeviceConnectionRestored", 2));
+      return List.of(Map.of("upstreamSwitchId", "sw-1", "downstreamDeviceId", "ipc-1", "validFrom", BEGIN),
+          Map.of("upstreamSwitchId", "sw-1", "downstreamDeviceId", "ipc-2", "validFrom", BEGIN));
+    }).when(devices).networkRelations(eq("PARK-A"), any(), any());
+    faults.correlate("PARK-A");
+    assertTrue(once.get());
+    assertEquals(0, store.db.queryForObject("SELECT COUNT(*) FROM incident", Integer.class));
+  }
+
+  private FaultService correlationService(CorrelationCoordinator.Mode mode) {
+    return new FaultService(store, devices, null, gate, progress, orders, json,
+        "stable-fault-test-fingerprint-key-over-32-chars", 120, 300, mode, 120);
+  }
+
+  @Test
+  void shadowPreservesLegacyResultAndRollbackCannotReviveRejectedEvidence() {
+    networkFixture();
+    var shadow = correlationService(CorrelationCoordinator.Mode.SHADOW);
+    shadow.correlate("PARK-A");
+    String id = singleIncident();
+    loss("ipc-3", 7, 0);
+    shadow.correlate("PARK-A");
+    assertEquals(0, version(id));
+    assertEquals(3, store.db.queryForObject("SELECT COUNT(*) FROM incident_anomaly_link", Integer.class));
+    // Simulate a pre-upgrade record without a separate ingestion timestamp or window metadata.
+    store.db.update("UPDATE anomaly_evidence SET ingested_at=NULL");
+    faults.correlate("PARK-A");
+    assertEquals(1, version(id));
+    faults.review(actor(), key(), id, new FaultModels.Review(FaultModels.Decision.REJECT, "已排除", 1L));
+    correlationService(CorrelationCoordinator.Mode.LEGACY).correlate("PARK-A");
+    faults.correlate("PARK-A");
+    assertEquals(id, singleIncident());
+    assertEquals("REJECTED", gate.incident(id).get("status"));
+    assertEquals(0, store.db.queryForObject(
+        "SELECT COUNT(*) FROM incident_anomaly_link WHERE unlinked_at IS NULL", Integer.class));
+  }
+
   @Test
   @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named = "capyiot.replay.output", matches = ".+")
   void replayCorrelationCases() throws Exception {

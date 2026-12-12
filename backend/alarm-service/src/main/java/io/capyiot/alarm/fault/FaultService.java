@@ -24,6 +24,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   private final CommandJournal commands;
   private final LocalEvents events;
   private final long correlationSeconds, healthySeconds;
+  private final CorrelationCoordinator correlation;
+  private final CorrelationCoordinator.Mode mode;
 
   public FaultService(
       FaultStore store,
@@ -35,6 +37,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       ObjectMapper json,
       @Value("${capyiot.faults.command-fingerprint-key}") String key,
       @Value("${capyiot.faults.correlation-window-seconds:120}") long correlationSeconds,
+      @Value("${capyiot.faults.correlation-lateness-seconds:300}") long latenessSeconds,
+      @Value("${capyiot.faults.correlation-mode:ACTIVE}") CorrelationCoordinator.Mode mode,
       @Value("${capyiot.faults.health-observation-seconds:120}") long healthySeconds) {
     this.authority = authority;
     this.gate = gate;
@@ -49,6 +53,13 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       throw new IllegalArgumentException("Fault observation windows must be positive");
     this.correlationSeconds = correlationSeconds;
     this.healthySeconds = healthySeconds;
+    this.mode = mode;
+    var writer = new CorrelationWriter(store.db, json, events, correlationSeconds,
+        (park, root, group) -> createIncident(
+            park, "交换机及下联设备通信异常（待研判）", "P2",
+            "上游交换机发生异常，至少两台直连设备在相近时段失联。请核查现场原因。",
+            group, root.device(), "fault-correlation", "NETWORK/" + root.id(), null));
+    this.correlation = new CorrelationCoordinator(store, devices, correlationSeconds, latenessSeconds, writer);
   }
 
   private Map<String, Object> anomaly(String id) {
@@ -334,7 +345,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   }
 
   public Map<String, Object> detail(AuthorizationContext actor, String id) {
-    requireIncident(actor, "incident.read", id);
+    var authorized = requireIncident(actor, "incident.read", id);
     var raw = incident(id);
     var result = incidentSummary(raw);
     result.put("impactSnapshot", parse(raw.get("impact_snapshot_json").toString()));
@@ -362,6 +373,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
             .map(Views::row)
             .toList());
     var allowed = incidentDevices(id);
+    var clues = raw.get("candidate_root_device_id") == null || "REJECTED".equals(raw.get("status"))
+        ? List.of() : visibleClues(actor, id);
     result.put(
         "correlationCandidates",
         store
@@ -386,6 +399,14 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                           ? "COMPLETE"
                           : "INCOMPLETE");
                   candidate.put("evidencePathJson", filtered);
+                  candidate.put("rule", "DIRECT_UPLINK");
+                  candidate.put("lateClues", clues);
+                  var missing = new ArrayList<String>();
+                  if (candidate.get("windowSeconds") == null || "INCOMPLETE".equals(candidate.get("evidencePathCompleteness")))
+                    missing.add("历史记录缺少完整的上联或时间信息");
+                  if (!"CONFIRMED".equals(raw.get("root_cause_status")) && !"REJECTED".equals(raw.get("status")))
+                    missing.add("共同上联仅是排查线索，仍需核实现场原因");
+                  candidate.put("missingEvidence", missing);
                   if (!allowed.contains(candidate.get("candidateRootDeviceId")))
                     candidate.put("candidateRootDeviceId", null);
                   return candidate;
@@ -414,7 +435,24 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
       result.put("workOrdersAvailability", "UNAVAILABLE");
       result.put("completeness", "PARTIAL");
     }
+    // An incremental expansion may have added devices outside this reader's scope between
+    // the authorization lookup and the detail queries. Force a fresh authorization in that case.
+    Views.version(incident(id), authorized.version());
     return result;
+  }
+
+  private List<Map<String,Object>> visibleClues(AuthorizationContext actor, String id) {
+    if (!actor.permissions().contains("anomaly.read")) return List.of();
+    var rows = store.db.queryForList("""
+        SELECT a.anomaly_id,a.device_id,a.first_observed_at AS observed_at,h.reason
+        FROM incident_correlation_clue h JOIN anomaly a ON a.anomaly_id=h.anomaly_id
+        WHERE h.incident_id=? AND a.status='ACTIVE' AND NOT EXISTS (
+          SELECT 1 FROM incident_anomaly_link l WHERE l.anomaly_id=a.anomaly_id AND l.unlinked_at IS NULL)
+        ORDER BY a.first_observed_at,a.device_id,a.anomaly_id
+        """, id);
+    if (rows.isEmpty()) return List.of();
+    var visible = devices.visibleDeviceIds(actor, "anomaly.read");
+    return rows.stream().filter(row -> visible.contains(row.get("device_id"))).map(Views::row).toList();
   }
 
   public JsonNode create(AuthorizationContext actor, String key, Create c) {
@@ -1027,17 +1065,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
         correlation,
         actor);
     store.db.update("INSERT INTO incident_work_order_gate(incident_id) VALUES(?)", id);
-    for (var anomaly : anomalies)
-      store.db.update(
-          "INSERT INTO"
-              + " incident_anomaly_link(link_id,incident_id,anomaly_id,relation_kind,confidence,linked_at,linked_by,evidence_json)"
-              + " VALUES(?,?,?,'PRIMARY',?,CURRENT_TIMESTAMP(3),?,?)",
-          UUID.randomUUID().toString(),
-          id,
-          anomaly.get("anomaly_id"),
-          root == null ? 1.0 : 0.95,
-          actor,
-          serialize(Map.of("source", "ANOMALY_EVIDENCE", "candidateOnly", root != null)));
+    CorrelationWriter.link(store.db, id,
+        anomalies.stream().map(a -> a.get("anomaly_id").toString()).toList(), actor, root != null);
     events.append(
         "IncidentCreated",
         id,
@@ -1099,6 +1128,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                   : Instant.parse(event.path("occurredAt").asText());
           Instant occurred =
               body.has("occurredAt") ? Instant.parse(body.path("occurredAt").asText()) : received;
+          Instant ingested = body.hasNonNull("ingestedAt")
+              ? Instant.parse(body.path("ingestedAt").asText()) : received;
           boolean connectivityFact =
               Set.of("DeviceConnectionLost", "DeviceConnectionRestored").contains(type);
           if (connectivityFact) {
@@ -1263,8 +1294,8 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
           String evidence = UUID.randomUUID().toString();
           store.db.update(
               "INSERT INTO"
-                  + " anomaly_evidence(evidence_id,anomaly_id,source_context,source_type,source_id,event_id,evidence_type,occurred_at,received_at,summary_json)"
-                  + " VALUES(?,?,'DEVICE',?,?,?,?,?,?,?)",
+                  + " anomaly_evidence(evidence_id,anomaly_id,source_context,source_type,source_id,event_id,evidence_type,occurred_at,received_at,ingested_at,summary_json)"
+                  + " VALUES(?,?,'DEVICE',?,?,?,?,?,?,?,?)",
               evidence,
               anomalyId,
               type,
@@ -1273,6 +1304,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
               recovering ? "RECOVERY" : "OBSERVATION",
               DbTime.sql(occurred),
               DbTime.sql(received),
+              DbTime.sql(ingested),
               serialize(
                   Map.of(
                       "deviceId",
@@ -1344,6 +1376,15 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
   }
 
   public void correlate(String park) {
+    if (mode == CorrelationCoordinator.Mode.ACTIVE) {
+      correlation.apply(park);
+      return;
+    }
+    if (mode == CorrelationCoordinator.Mode.SHADOW) correlation.shadow(park);
+    correlateLegacy(park);
+  }
+
+  private void correlateLegacy(String park) {
     // Read topology before the short Fault transaction. The candidate records its evidence
     // snapshot.
     Instant at = Instant.now();
@@ -1376,7 +1417,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                       + " IN('DEVICE_CONNECTION_LOST','SWITCH_DEVICE_ERROR','SWITCH_OVERHEAT') AND"
                       + " a.last_observed_at>=? AND a.first_observed_at<=? AND NOT EXISTS(SELECT 1"
                       + " FROM incident_anomaly_link l WHERE l.anomaly_id=a.anomaly_id AND"
-                      + " l.unlinked_at IS NULL)",
+                      + " l.unlinked_at IS NULL) AND NOT " + CorrelationCoordinator.ROOT_REJECTED,
                   park,
                   DbTime.sql(asOf.minusSeconds(correlationSeconds)),
                   DbTime.sql(asOf));

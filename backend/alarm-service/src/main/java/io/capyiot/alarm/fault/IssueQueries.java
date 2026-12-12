@@ -329,7 +329,7 @@ final class IssueQueries {
             .queryForList(
                 "SELECT event_type,payload_json,created_at FROM outbox_event WHERE aggregate_id=?"
                     + " AND event_type IN"
-                    + " ('IncidentCreated','IncidentReviewed','IssueNoDispatch','IssueReopened','IncidentClosed','IncidentPriorityChanged','IncidentRootCauseChanged')"
+                    + " ('IncidentCreated','IncidentImpactExpanded','IncidentReviewed','IssueNoDispatch','IssueReopened','IncidentClosed','IncidentPriorityChanged','IncidentRootCauseChanged')"
                     + " ORDER BY id DESC LIMIT 100",
                 p[1])
             .stream()
