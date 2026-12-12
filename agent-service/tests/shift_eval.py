@@ -163,8 +163,15 @@ def plain_history(history, store, settings):
     return [ModelRequest(parts=[UserPromptPart(question)]), ModelResponse(parts=[TextPart(text)])]
 
 
-async def investigate(index, settings, dest, meter, dialogues, arm="full"):
+async def investigate(index, settings, dest, meter, dialogues, arm="full", *, suite="shift"):
     store = Store(f"conversation-{index}")
+    score = measure
+    if suite == "triad":
+        from triad_cases import Yard
+        from triad_eval import grade
+
+        store.site = Yard()
+        score = grade
     key = store.name
     server = create_server(settings, store, store)
     async with create_connected_server_and_client_session(server) as session:
@@ -198,7 +205,7 @@ async def investigate(index, settings, dest, meter, dialogues, arm="full"):
                     error = exc.code
                 elapsed = round((time.monotonic() - started) * 1000)
                 store.remember(run, question, answer, getattr(deps.book, "selection", []))
-                reports = measure(answer, deps.book, store.calls, rubric, visibility)
+                reports = score(answer, deps.book, store.calls, rubric, visibility)
                 report = {
                     "dialogue": index,
                     "turn": i,
@@ -234,14 +241,19 @@ async def evaluate(settings, folder, meter, dialogues, args):
 
     async def one(index):
         async with slots:
-            await investigate(index, settings, folder, meter, dialogues, args.arm)
+            await investigate(index, settings, folder, meter, dialogues, args.arm, suite=args.suite)
 
     # No cross-turn concurrency within a dialogue or re-asking a failed question.
     indices = [i ^ args.offset for i in range(len(dialogues))]
     await asyncio.gather(*(one(i) for i in indices))
-    if args.suite == "duty":
+    if args.suite in {"duty", "triad"}:
+        summary = summarize
+        if args.suite == "triad":
+            from triad_eval import summarize as triad_summary
+
+            summary = triad_summary
         (folder / "tasks.json").write_text(
-            json.dumps(summarize(folder), ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(summary(folder), ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
 
@@ -274,13 +286,17 @@ def main():
     cli.add_argument("--revision", required=True)
     cli.add_argument("--execute", action="store_true", required=True)
     cli.add_argument("--offset", type=int, choices=[0, 1], required=True)
-    cli.add_argument("--suite", choices=["shift", "handover", "duty"], default="shift")
+    cli.add_argument("--suite", choices=["shift", "handover", "duty", "triad"], default="shift")
     cli.add_argument("--arm", choices=["original", "plain", "context", "full"], default="full")
     cli.add_argument("--parallel", type=int, choices=range(1, 5), default=1)
     args = cli.parse_args()
     dialogues = HANDOVERS if args.suite == "handover" else DIALOGUES
     if args.suite == "duty":
         dialogues = [turns for _, turns in TASKS]
+    if args.suite == "triad":
+        from triad_cases import TASKS as triad_tasks
+
+        dialogues = [turns for _, turns in triad_tasks]
     folder = args.report_dir.resolve()
     if "var" not in folder.parts or not args.key_file.is_file():
         cli.error("Choose a private var report directory and an existing key file")
@@ -309,6 +325,7 @@ def main():
             "shift_handover.py" if args.suite == "handover" else "shift_questions.py",
             "investigation_cases.py",
             "investigation_eval.py",
+            *(("triad_eval.py", "triad_cases.py") if args.suite == "triad" else ()),
         )
     }
     manifest = dict(
@@ -316,6 +333,7 @@ def main():
         arm=args.arm,
         parallel=args.parallel,
         model=settings.deepseek_model,
+        limits=dict(modelRequests=6, toolCalls=6, maxOutputTokens=2048, outputBudget=8192),
         clock=CLOCK,
         suite=args.suite,
         sessionCount=len(dialogues),
