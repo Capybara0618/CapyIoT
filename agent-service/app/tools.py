@@ -321,13 +321,27 @@ class ToolRunner(BusinessQueries):
         ):
             return denied
 
+        # Resolve labels from the *newly authorized* response. They are display
+        # metadata only, not persisted facts, route keys, or model instructions.
+        current_names = {}
+
         async def check(item):
             try:
                 async with asyncio.timeout(self.settings.tool_timeout_seconds), self._recheck_slots:
                     data, *_ = await self.fetch(
                         item["toolName"], item["arguments"], principal, business, correlation
                     )
-                return "VISIBLE" if visibility_hash(data) == item["resultHash"] else denied
+                if visibility_hash(data) != item["resultHash"]:
+                    return denied
+                if item["toolName"] in {"get_device_detail", "query_devices"}:
+                    for row in data.get("items", [data]):
+                        identity, label = row.get("deviceId"), row.get("name")
+                        if (
+                            identity and isinstance(label, str) and label.isprintable()
+                            and 0 < len(label.strip()) <= 80 and label.strip() != identity
+                        ):
+                            current_names.setdefault(identity, set()).add(label.strip())
+                return "VISIBLE"
             except ServiceError as error:
                 return "RECHECK_UNAVAILABLE" if error.status >= 500 or error.status == 429 else denied
             except (ValidationError, ValueError, TimeoutError):
@@ -344,4 +358,15 @@ class ToolRunner(BusinessQueries):
                 return denied
             if statuses != {"VISIBLE"}:
                 return "RECHECK_UNAVAILABLE"
+        for ref in evidence:
+            if "sourceObjects" not in ref:
+                continue
+            sources = []
+            for obj in ref["sourceObjects"]:
+                source = {k: v for k, v in obj.items() if k != "currentName"}
+                labels = current_names.get(source.get("sourceId"))
+                if source.get("sourceType") == "DEVICE" and labels and len(labels) == 1:
+                    source["currentName"] = next(iter(labels))
+                sources.append(source)
+            ref["sourceObjects"] = sources
         return "VISIBLE"

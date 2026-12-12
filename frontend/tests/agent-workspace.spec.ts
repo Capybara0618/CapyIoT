@@ -258,6 +258,23 @@ async function fixture(
   return { state, draft }
 }
 
+test('复核后的设备名称仅作文本显示，详情仍按原 ID 跳转', async ({ page }) => {
+  const { state } = await fixture(page)
+  const id = '12129acb-446f-4a84-80d8-0ef98b2bfc53'
+  const run = state.runs[0]!
+  Object.assign(run.evidenceReferences[0]!.sourceObjects[0]!, {
+    sourceId: id,
+    currentName: '南门 <em>入口</em>',
+  })
+  run.answer!.facts[0]!.statement = '设备 ' + id + ' 连接异常。'
+  await page.goto('/assistant/c1')
+  const card = page.locator('.agent-objects a')
+  await expect(card).toContainText('南门 <em>入口</em>')
+  await expect(card).toHaveAttribute('href', '/devices?id=' + id)
+  await expect(page.locator('.agent-markdown').first()).toContainText('12129acb…')
+  await expect(page.locator('.agent-answer em')).toHaveCount(0)
+})
+
 test('已核实的 UUID 仅在正文与卡片缩写，链接、代码、来源和复制保留全号', async ({ page }) => {
   const { state } = await fixture(page)
   const id = '8512dbec-446f-4a84-80d8-0ef98b2bfc53'

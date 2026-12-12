@@ -13,10 +13,25 @@ export function objectAliases(references: EvidenceReference[]) {
     const prefix = id.slice(0, 8).toLowerCase()
     prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1)
   }
+  const names = new Map<string, Set<string>>()
+  for (const ref of references) {
+    for (const obj of ref.sourceObjects ?? []) {
+      const name = obj.currentName?.trim()
+      if (obj.sourceType !== 'DEVICE' || !name || name.length > 80 || /[\p{C}]/u.test(name))
+        continue
+      const variants = names.get(obj.sourceId) ?? new Set<string>()
+      variants.add(name)
+      names.set(obj.sourceId, variants)
+    }
+  }
   const aliases = new Map<string, string>()
   for (const id of ids) {
     const prefix = id.slice(0, 8)
-    if (uuid.test(id) && prefixes.get(prefix.toLowerCase()) === 1) aliases.set(id, prefix + '…')
+    if (uuid.test(id) && prefixes.get(prefix.toLowerCase()) === 1) {
+      const labels = names.get(id)
+      const short = prefix + '…'
+      aliases.set(id, labels?.size === 1 ? '「' + [...labels][0] + '」(' + short + ')' : short)
+    }
   }
   return aliases
 }

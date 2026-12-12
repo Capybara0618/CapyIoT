@@ -6,6 +6,7 @@ export interface EvidenceObject {
   sourceType: string
   sourceId: string
   sourceVersion?: number
+  currentName?: string
 }
 export interface EvidenceReference {
   evidenceId: string
