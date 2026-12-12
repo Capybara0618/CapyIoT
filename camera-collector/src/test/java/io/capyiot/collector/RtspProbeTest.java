@@ -13,7 +13,12 @@ import org.junit.jupiter.api.io.TempDir;
 class RtspProbeTest {
   @TempDir Path temp;
   @Test void authenticatesSetsUpVideoTrackAndRequiresActualInterleavedRtp()throws Exception {
+    assertThat(replay(temp, 1, 2)).isEqualTo("AVAILABLE");
+  }
+  static String replay(Path temp, int... sequences)throws Exception {
+    var finished = new CountDownLatch(1);
     try(var server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));var workers=Executors.newSingleThreadExecutor()) {
+      server.setSoTimeout(3000);
       var fixture=workers.submit(()->{
         try(var socket=server.accept()) {
           socket.setSoTimeout(3000);
@@ -34,15 +39,36 @@ class RtspProbeTest {
             } else if(first.startsWith("PLAY "))assertThat(headers.get("session")).isEqualTo("fixture-session");
             output.write(("RTSP/1.0 "+status+" Response\r\nCSeq: "+headers.get("cseq")+"\r\n"+extra+"Content-Length: "+body.getBytes(StandardCharsets.UTF_8).length+"\r\n\r\n"+body).getBytes(StandardCharsets.UTF_8));
             if(first.startsWith("PLAY ")) {
-              byte[] packet=new byte[17];packet[0]='$';packet[1]=0;packet[2]=0;packet[3]=13;packet[4]=(byte)0x80;packet[5]=96;packet[16]=1;output.write(packet);
+              var data = new ByteArrayOutputStream();
+              for (int sequence : sequences) {
+                byte[] packet = new byte[17];
+                packet[0] = '$';
+                packet[3] = 13;
+                packet[4] = (byte) 0x80;
+                packet[5] = 96;
+                packet[6] = (byte) (sequence >>> 8);
+                packet[7] = (byte) sequence;
+                packet[16] = 1;
+                data.write(packet);
+              }
+              output.write(data.toByteArray());
             }
             output.flush();
           }
+          finished.await(4, TimeUnit.SECONDS);
         }return null;
       });
       var config=new CameraConfig("fixture","127.0.0.1",80,server.getLocalPort(),"http","admin",temp.resolve("camera").toString(),temp.resolve("platform").toString(),"SERIAL","/Streaming/Channels/101");
-      assertThat(new RtspProbe(config,"fixture-password").receiveVideo()).isEqualTo("AVAILABLE");
+      String result;
+      try {
+        result = new RtspProbe(config,"fixture-password").receiveVideo();
+      } catch (SocketTimeoutException timeout) {
+        result = "UNAVAILABLE";
+      } finally {
+        finished.countDown();
+      }
       fixture.get(3,TimeUnit.SECONDS);
+      return result;
     }
   }
 }

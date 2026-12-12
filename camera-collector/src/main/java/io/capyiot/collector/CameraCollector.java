@@ -30,7 +30,7 @@ public final class CameraCollector {
         var camera=new CameraProbe();String password=PlatformPublisher.secret(config.passwordFile());
         PlatformPublisher publisher=probe?null:new PlatformPublisher(config,collector,root.path("apiUrl").asText(),root.path("mqttUrl").asText(),root.path("caFile").asText());
         if(publisher!=null)publishers.add(publisher);
-        var access=new EvidenceGate();var stream=new EvidenceGate();
+        var evidence=new CameraEvidence();
         Runnable task=()->{
           try {
             var sample=camera.inspect(config,password);var checkedAt=Instant.now();
@@ -38,10 +38,7 @@ public final class CameraCollector {
               System.out.println(JSON.createObjectNode().put("deviceId",config.deviceId()).put("deviceAccess",sample.access()).put("streamStatus",sample.stream())
                   .put("model",sample.model()).put("firmware",sample.firmware()).put("serialNumber",sample.serial()));return;
             }
-            String observedAccess=access.accept(sample.access());
-            String observedStream=observedAccess.equals("AVAILABLE")?stream.accept(sample.stream()):"NOT_CHECKED";
-            if(!observedAccess.equals("AVAILABLE"))stream.accept("NOT_CHECKED");
-            publisher.report(new CameraProbe.Result(observedAccess,observedStream,sample.model(),sample.firmware(),sample.serial()),checkedAt);
+            publisher.report(evidence.accept(sample,checkedAt),checkedAt);
           } catch(Exception failure) { failures.incrementAndGet();System.err.println("采集或平台上报未完成；保留状态待核查，不输出网络响应或凭据。"); }
         };
         if(once)task.run();else workers.scheduleWithFixedDelay(task,0,interval,TimeUnit.SECONDS);
