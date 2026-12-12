@@ -86,11 +86,17 @@ public final class OutboxRelay implements AutoCloseable {
             if (io.capyiot.contract.RuntimeGate.draining() || closed) return false;
             String lease = UUID.randomUUID().toString();
             Delivery delivery = claim.execute(status -> {
+                // Bound the ordered locking read using only the delivery index (which includes
+                // the primary key). Otherwise LIMIT 1 can walk the entire sent history per row.
+                // This is a lower bound, not a claim: recheck eligibility and key order below.
                 var ready = jdbc.query("""
                         SELECT candidate.id,candidate.event_id,candidate.topic,candidate.message_key,
                             candidate.payload_json,candidate.retry_count,candidate.trace_parent
                         FROM outbox_event candidate
-                        WHERE candidate.status IN ('PENDING','RETRY') AND candidate.next_retry_at<=CURRENT_TIMESTAMP(3)
+                        WHERE candidate.id >= (
+                            SELECT MIN(due.id) FROM outbox_event due FORCE INDEX (ix_outbox_delivery)
+                            WHERE due.status IN ('PENDING','RETRY') AND due.next_retry_at<=CURRENT_TIMESTAMP(3))
+                          AND candidate.status IN ('PENDING','RETRY') AND candidate.next_retry_at<=CURRENT_TIMESTAMP(3)
                           AND NOT EXISTS (
                             SELECT 1 FROM outbox_event predecessor
                             WHERE predecessor.topic=candidate.topic AND predecessor.message_key=candidate.message_key
