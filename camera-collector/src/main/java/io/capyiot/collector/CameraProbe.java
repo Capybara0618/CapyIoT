@@ -14,7 +14,11 @@ final class CameraProbe {
     }
   }
 
-  record Measurement(Result result, long isapiMs, Long rtspMs) {}
+  record Measurement(Result result, long isapiMs, Long rtspMs, String phase, int status) {
+    Measurement(Result result, long isapiMs, Long rtspMs) {
+      this(result, isapiMs, rtspMs, "NOT_STARTED", 0);
+    }
+  }
 
   Result inspect(CameraConfig config, String password) {
     return measure(config, password).result();
@@ -27,8 +31,9 @@ final class CameraProbe {
     long isapiMs = TimeUnit.NANOSECONDS.toMillis(identified - began);
     if (!"AVAILABLE".equals(info.access())) return new Measurement(info, isapiMs, null);
     String stream;
+    var rtsp = new RtspProbe(config, password);
     try {
-      stream = new RtspProbe(config, password).receiveVideo();
+      stream = rtsp.receiveVideo();
     } catch (SocketTimeoutException | ConnectException | NoRouteToHostException e) {
       stream = "UNAVAILABLE";
     } catch (Exception e) {
@@ -36,7 +41,7 @@ final class CameraProbe {
     }
     var result = new Result("AVAILABLE", stream, info.model(), info.firmware(), info.serial());
     return new Measurement(
-        result, isapiMs, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - identified));
+        result, isapiMs, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - identified), rtsp.phase(), rtsp.status());
   }
 
   private Result identify(CameraConfig config, String password) {

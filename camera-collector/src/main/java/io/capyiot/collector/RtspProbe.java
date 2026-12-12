@@ -15,6 +15,12 @@ final class RtspProbe {
   private long deadline;
   private int sequence;
   private String challenge, session;
+  private final DigestAuth.Exchange digest = new DigestAuth.Exchange();
+  private String phase = "CONNECT";
+  private int status;
+
+  String phase() { return phase; }
+  int status() { return status; }
 
   private record Response(int status, Map<String, String> headers, byte[] body) {}
 
@@ -74,29 +80,43 @@ final class RtspProbe {
           || !Arrays.asList(transport.split(";")).contains("interleaved=0-1")) return "ERROR";
       session = setup.headers.getOrDefault("session", "").split(";", 2)[0];
       if (!session.matches("[A-Za-z0-9._-]{1,128}")) return "ERROR";
-      var play = request("PLAY", config.rtspUri(), "Range: npt=0.000-\r\n");
-      if (play.status == 401 || play.status == 403) return "AUTH_FAILED";
-      if (play.status != 200) return "ERROR";
-      var progress = new VideoProgress();
-      while (System.nanoTime() < deadline) {
+      try {
+        return readStream(payloads);
+      } finally {
+        // Release the server session even on malformed media or PLAY denial.
+        // RTP can still be interleaved here. Do not parse a binary frame as an RTSP response.
         try {
-          if (read(1)[0] != '$') throw new IOException("INVALID_INTERLEAVED_DATA");
-        } catch (EOFException ended) {
-          return "UNAVAILABLE";
+          send("TEARDOWN", config.rtspUri(), "");
+        } catch (IOException | IllegalArgumentException ignored) {
+          // The TCP close is the fallback; cleanup cannot change the observed result.
         }
-        byte[] header = read(3);
-        int channel = header[0] & 255, size = ((header[1] & 255) << 8) | (header[2] & 255);
-        if (size == 0 || size > 32768) throw new IOException("INVALID_RTP_SIZE");
-        byte[] packet = read(size);
-        if (channel == 0 && validVideoPacket(packet, payloads) && progress.advanced(packet))
-          return "AVAILABLE";
-        if (channel > 1) throw new IOException("UNEXPECTED_INTERLEAVED_CHANNEL");
       }
-      return "UNAVAILABLE";
     } catch (IllegalArgumentException invalid) {
       throw new IOException("INVALID_RTSP_RESPONSE");
     }
-    // Closing TCP tears down this short observation session, including on timeout.
+  }
+
+  private String readStream(Set<Integer> payloads) throws IOException {
+    var play = request("PLAY", config.rtspUri(), "Range: npt=0.000-\r\n");
+    if (play.status == 401 || play.status == 403) return "AUTH_FAILED";
+    if (play.status != 200) return "ERROR";
+    phase = "RTP";
+    var progress = new VideoProgress();
+    while (System.nanoTime() < deadline) {
+      try {
+        if (read(1)[0] != '$') throw new IOException("INVALID_INTERLEAVED_DATA");
+      } catch (EOFException ended) {
+        return "UNAVAILABLE";
+      }
+      byte[] header = read(3);
+      int channel = header[0] & 255, size = ((header[1] & 255) << 8) | (header[2] & 255);
+      if (size == 0 || size > 32768) throw new IOException("INVALID_RTP_SIZE");
+      byte[] packet = read(size);
+      if (channel == 0 && validVideoPacket(packet, payloads) && progress.advanced(packet))
+        return "AVAILABLE";
+      if (channel > 1) throw new IOException("UNEXPECTED_INTERLEAVED_CHANNEL");
+    }
+    return "UNAVAILABLE";
   }
 
   /**
@@ -132,30 +152,39 @@ final class RtspProbe {
     return header < packet.length - padding && ((packet[0] & 0x20) == 0 || padding > 0);
   }
 
+  private int send(String method, String uri, String extra) throws IOException {
+    int cseq = ++sequence;
+    String headers =
+        method
+            + " "
+            + uri
+            + " RTSP/1.0\r\nCSeq: "
+            + cseq
+            + "\r\nUser-Agent: CapyIoT-Collector/1\r\n"
+            + extra;
+    if (session != null) headers += "Session: " + session + "\r\n";
+    if (challenge != null) {
+      headers +=
+          "Authorization: "
+              + digest.authorization(challenge, method, uri, config.username(), password)
+              + "\r\n";
+    }
+    output.write((headers + "\r\n").getBytes(StandardCharsets.UTF_8));
+    output.flush();
+    return cseq;
+  }
+
   private Response request(String method, String uri, String extra) throws IOException {
     for (int attempt = 0; attempt < 2; attempt++) {
-      int cseq = ++sequence;
-      String headers =
-          method
-              + " "
-              + uri
-              + " RTSP/1.0\r\nCSeq: "
-              + cseq
-              + "\r\nUser-Agent: CapyIoT-Collector/1\r\n"
-              + extra;
-      if (session != null) headers += "Session: " + session + "\r\n";
-      if (challenge != null) {
-        try {
-          headers +=
-              "Authorization: "
-                  + DigestAuth.authorization(challenge, method, uri, config.username(), password)
-                  + "\r\n";
-        } catch (IllegalArgumentException unsupported) {
-          return new Response(401, Map.of(), new byte[0]);
-        }
+      phase = method;
+      status = 0;
+      int cseq;
+      try {
+        cseq = send(method, uri, extra);
+      } catch (IllegalArgumentException unsupported) {
+        phase = "CHALLENGE";
+        return new Response(401, Map.of(), new byte[0]);
       }
-      output.write((headers + "\r\n").getBytes(StandardCharsets.UTF_8));
-      output.flush();
       String status = line();
       String[] parts = status.split(" ", 3);
       if (parts.length < 2 || !parts[0].equals("RTSP/1.0"))
@@ -178,6 +207,7 @@ final class RtspProbe {
       int length = Integer.parseInt(fields.getOrDefault("content-length", "0"));
       if (length < 0 || length > 65536) throw new IOException("RTSP_BODY_TOO_LARGE");
       var response = new Response(Integer.parseInt(parts[1]), fields, read(length));
+      this.status = response.status;
       if (response.status != 401 || attempt == 1) return response;
       challenge = fields.get("www-authenticate");
       if (challenge == null) return response;

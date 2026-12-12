@@ -19,6 +19,7 @@ public final class CameraCollector {
     CONTINUOUS,
     ONCE,
     PROBE,
+    DIAGNOSE,
     TELEMETRY;
 
     static Mode parse(String[] args) {
@@ -26,6 +27,7 @@ public final class CameraCollector {
       if (args.length != 2) throw new IllegalArgumentException("CONFIG_PATH_REQUIRED");
       return switch (args[1]) {
         case "--probe" -> PROBE;
+        case "--diagnose" -> DIAGNOSE;
         case "--once" -> ONCE;
         case "--telemetry" -> TELEMETRY;
         default -> throw new IllegalArgumentException("INVALID_COLLECTOR_MODE");
@@ -79,7 +81,7 @@ public final class CameraCollector {
         int cameraNumber = tasks.size() + 1;
         String password = PlatformPublisher.secret(config.passwordFile());
         PlatformPublisher publisher =
-            mode == Mode.PROBE
+            mode == Mode.PROBE || mode == Mode.DIAGNOSE
                 ? null
                 : new PlatformPublisher(
                     config,
@@ -93,6 +95,17 @@ public final class CameraCollector {
               try {
                 var measured = camera.measure(config, password);
                 var checkedAt = Instant.now();
+                if (mode == Mode.DIAGNOSE) {
+                  var result = measured.result();
+                  System.out.println(JSON.createObjectNode()
+                      .put("camera", cameraNumber)
+                      .put("checkedAt", checkedAt.toString())
+                      .put("identityMatches", config.expectedSerial().equals(result.serial()))
+                      .put("access", result.access()).put("stream", result.stream())
+                      .put("phase", measured.phase()).put("rtspStatus", measured.status())
+                      .put("isapiMs", measured.isapiMs()).put("rtspMs", measured.rtspMs()));
+                  return;
+                }
                 if (mode == Mode.PROBE) {
                   printLocalIdentity(config, measured.result());
                   return;
@@ -105,7 +118,7 @@ public final class CameraCollector {
               }
             });
       }
-      if (mode == Mode.PROBE || mode == Mode.ONCE) {
+      if (mode == Mode.PROBE || mode == Mode.DIAGNOSE || mode == Mode.ONCE) {
         tasks.forEach(Runnable::run);
         if (failures.get() > 0) throw new IOException("COLLECTION_INCOMPLETE");
         return;

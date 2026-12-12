@@ -15,7 +15,23 @@ class RtspProbeTest {
   @Test void authenticatesSetsUpVideoTrackAndRequiresActualInterleavedRtp()throws Exception {
     assertThat(replay(temp, 1, 2)).isEqualTo("AVAILABLE");
   }
+  @Test void digestCountTracksTheChallengeRatherThanTheMethod() {
+    var session = new DigestAuth.Exchange();
+    String challenge = "Digest realm=\"camera\",nonce=\"first\",qop=\"auth\"";
+    String first = session.authorization(challenge,"DESCRIBE","/url","user","secret");
+    String next = session.authorization(challenge,"SETUP","/track","user","secret");
+    assertThat(first).contains("nc=00000001");
+    assertThat(next).contains("nc=00000002").endsWith(first.substring(first.indexOf("cnonce=")));
+    assertThat(session.authorization(challenge.replace("first","new"),"PLAY","/url","user","secret"))
+        .contains("nc=00000001").doesNotEndWith(first.substring(first.indexOf("cnonce=")));
+  }
+  @Test void tearsDownAnEstablishedSessionWithoutWaitingForMoreMedia() throws Exception {
+    assertThat(replaySession(temp, true, 42, 43)).isEqualTo("AVAILABLE");
+  }
   static String replay(Path temp, int... sequences)throws Exception {
+    return replaySession(temp, false, sequences);
+  }
+  static String replaySession(Path temp, boolean checkRelease, int... sequences)throws Exception {
     var finished = new CountDownLatch(1);
     try(var server=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));var workers=Executors.newSingleThreadExecutor()) {
       server.setSoTimeout(3000);
@@ -54,6 +70,13 @@ class RtspProbeTest {
               output.write(data.toByteArray());
             }
             output.flush();
+          }
+          if (checkRelease) {
+            assertThat(input.readLine()).startsWith("TEARDOWN ");
+            var seen = new ArrayList<String>();
+            String header;
+            while (!(header = input.readLine()).isEmpty()) seen.add(header);
+            assertThat(seen).contains("Session: fixture-session", "CSeq: 5");
           }
           finished.await(4, TimeUnit.SECONDS);
         }return null;
