@@ -62,7 +62,7 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
     var writer = new CorrelationWriter(store.db, json, events, correlationSeconds,
         (park, root, group) -> createIncident(
             park, "交换机及下联设备通信异常（待研判）", "P2",
-            "上游交换机发生异常，至少两台直连设备在相近时段失联。请核查现场原因。",
+            "上游交换机发生异常，至少两条下联支路在相近时段受影响。请核查现场原因。",
             group, root.device(), "fault-correlation", "NETWORK/" + root.id(), null));
     this.correlation = new CorrelationCoordinator(store, devices, correlationSeconds, latenessSeconds, writer);
     this.diagnosis = new FaultDiagnosis(correlationSeconds, latenessSeconds);
@@ -413,10 +413,11 @@ public class FaultService implements HealthQueryPort, IncidentLookup, EvidenceQu
                           ? "COMPLETE"
                           : "INCOMPLETE");
                   candidate.put("evidencePathJson", filtered);
-                  boolean relayed = false;
+                  int depth = 1;
                   for (var edge : filtered)
-                    if (edge.path("depth").asInt() == 2) relayed = true;
-                  candidate.put("rule", relayed ? "TWO_HOP_UPLINK" : "DIRECT_UPLINK");
+                    depth = Math.max(depth, edge.path("depth").asInt(1));
+                  candidate.put("rule", depth >= 3 ? "THREE_HOP_UPLINK"
+                      : depth == 2 ? "TWO_HOP_UPLINK" : "DIRECT_UPLINK");
                   candidate.put("lateClues", clues);
                   var missing = new ArrayList<String>();
                   if (candidate.get("windowSeconds") == null || "INCOMPLETE".equals(candidate.get("evidencePathCompleteness")))

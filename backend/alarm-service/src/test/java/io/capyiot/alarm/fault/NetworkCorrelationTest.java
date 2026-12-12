@@ -74,6 +74,32 @@ class NetworkCorrelationTest {
   }
 
   @Test
+  void deepBranchesNeedLocalCorroborationAndEachPhysicalHop() {
+    var local = new Fact("error", "s", "SWITCH_DEVICE_ERROR", ZERO, ZERO, null, 1, null, false, false);
+    var first = loss("t", 2, 0);
+    var second = loss("u", 4, 0);
+    var camera = loss("camera", 6, 0);
+    var direct = loss("direct", 3, 0);
+    var trunk = new Edge("trunk", "t", "u", "p", 1, ZERO, null);
+    var leaf = new Edge("leaf", "u", "camera", "p", 1, ZERO, null);
+    var network = List.of(cable("t"), cable("direct"), trunk, leaf);
+    var input = List.of(camera, first, second, direct, local);
+    var plan = rules.match(input, network).getFirst();
+    assertEquals(4, plan.additions().size());
+    var proof = plan.additions().stream().filter(m -> m.fact().equals(camera))
+        .findFirst().orElseThrow().evidence(local);
+    assertEquals("u", proof.get("upstreamSwitchId"));
+    assertEquals(3, proof.get("depth"));
+    assertTrue(rules.match(List.of(camera, first, second, local), network).isEmpty());
+    assertTrue(rules.match(List.of(camera, first, direct, local), network).isEmpty());
+    var loop = new Edge("loop", "u", "s", "p", 1, ZERO, null);
+    assertTrue(rules.match(input, List.of(cable("t"), cable("direct"), trunk, leaf, loop)).isEmpty());
+    var fourth = new Edge("fourth", "camera", "extra", "p", 1, ZERO, null);
+    assertTrue(rules.match(List.of(camera, first, second, direct, local, loss("extra", 7, 0)),
+        List.of(cable("t"), cable("direct"), trunk, leaf, fourth)).isEmpty());
+  }
+
+  @Test
   void recoveredEpisodeEndsBeforeNewSymptomsAtTheSameTimestamp() {
     var prior = new Fact("s", "s", LOSS, ZERO, ZERO, ZERO.plusSeconds(5), 2, "inc", true, false);
     assertTrue(rules.match(List.of(prior, loss("a", 5, 0)), List.of(cable("a"))).isEmpty());

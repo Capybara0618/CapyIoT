@@ -130,12 +130,27 @@ final class FaultDiagnosis {
           || parents.put(child.device, parent.device) != null || !covers(hop, parent, child))
         return trace.defer("接线关系、异常对象或时间窗口存在冲突。");
     }
-    int direct = 0;
-    for (var parent : parents.values()) {
-      if (parent.equals(root.device)) direct++;
-      else if (!root.device.equals(parents.get(parent))) return trace.defer("无法还原唯一的两跳以内网络路径。");
+    int direct = 0, deepest = 0;
+    for (String device : parents.keySet()) {
+      var first = root.started;
+      var last = root.started;
+      int depth = 0;
+      for (String node = device; !root.device.equals(node); node = parents.get(node)) {
+        if (node == null || ++depth > NetworkCorrelation.MAX_HOPS)
+          return trace.defer("无法还原有界且无环的网络路径。");
+        Instant at = members.get(node).started;
+        if (at.isBefore(first)) first = at;
+        if (at.isAfter(last)) last = at;
+      }
+      if (Duration.between(first, last).compareTo(window) > 0)
+        return trace.defer("整条支路的异常发生时间跨度超出关联窗口。");
+      if (depth == 1) direct++;
+      deepest = Math.max(deepest, depth);
     }
     if (direct < 2) return trace.defer("缺少两条独立下联支路的共同异常。");
+    if (deepest > 1 && !"SWITCH_DEVICE_ERROR".equals(root.type))
+      return trace.defer("级联失联缺少上游交换机本地故障证据。");
+    if (deepest > 1) trace.support.add("最长网络路径为 " + deepest + " 跳，沿途交换机均有同期异常。");
     trace.support.add("事发时有 " + direct + " 条直连支路受影响，共核对 " + edges.size() + " 条有效网络关系。");
     trace.support.add("SWITCH_DEVICE_ERROR".equals(root.type)
         ? "上游交换机同时报告设备故障。" : "上游交换机也有同期异常记录。");
