@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Plus,
@@ -42,7 +42,9 @@ const route = useRoute(),
   canManage = allowed('device.manage'),
   canRelations = allowed('topology.manage')
 const taskDevices = computed(() => taskRole(me.value?.roleCodes ?? []) === 'REPAIR_TECH')
-const videoFiltersOpen = ref(false)
+const filtersOpen = ref(false)
+const workspace = ref<HTMLElement>()
+let lastSelection: HTMLElement | undefined
 const viewMode = (value: unknown) => (value === 'list' || value === 'video' ? value : 'topology')
 const mode = ref(viewMode(route.query.view)),
   kind = ref(
@@ -272,8 +274,18 @@ async function nextPage(value: number) {
   void refresh(true)
 }
 async function selectDevice(id: string) {
+  const narrow = mode.value !== 'video' && window.matchMedia('(max-width: 1100px)').matches
+  if (narrow)
+    lastSelection =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   selectedId.value = id
   await syncQuery()
+  if (narrow && selectedId.value === id) {
+    await nextTick()
+    const inspector = workspace.value?.querySelector<HTMLElement>('.monitor-inspector')
+    inspector?.scrollIntoView({ block: 'nearest' })
+    inspector?.querySelector<HTMLButtonElement>('header button')?.focus({ preventScroll: true })
+  }
 }
 async function previewDevice(id: string) {
   selectedId.value = id
@@ -285,6 +297,12 @@ async function previewDevice(id: string) {
 async function closeInspector() {
   selectedId.value = ''
   await syncQuery()
+  await nextTick()
+  if (window.matchMedia('(max-width: 1100px)').matches) {
+    if (lastSelection?.isConnected && lastSelection !== document.body) lastSelection.focus()
+    else workspace.value?.querySelector<HTMLButtonElement>('.monitor-view-switch .active')?.focus()
+  }
+  lastSelection = undefined
 }
 async function showContext(id: string) {
   contextId.value = id
@@ -439,17 +457,17 @@ onBeforeUnmount(() => {
     />
     <div
       v-if="!noAssignedDevices"
+      ref="workspace"
       class="monitor-workspace"
       :class="{ 'has-inspector': !!selectedId && mode !== 'video', 'is-video': mode === 'video' }"
     >
       <button
-        v-if="mode === 'video'"
-        class="monitor-video-filter-toggle"
+        class="monitor-filter-toggle"
         aria-controls="monitor-filters"
-        :aria-expanded="videoFiltersOpen"
-        @click="videoFiltersOpen = !videoFiltersOpen"
+        :aria-expanded="filtersOpen"
+        @click="filtersOpen = !filtersOpen"
       >
-        <Search :size="15" />{{ videoFiltersOpen ? '收起筛选' : '搜索与筛选' }}
+        <Search :size="15" />{{ filtersOpen ? '收起筛选' : '搜索与筛选' }}
       </button>
       <aside id="monitor-filters" class="monitor-navigator">
         <form class="monitor-search" @submit.prevent="search">
@@ -512,10 +530,23 @@ onBeforeUnmount(() => {
       <main class="monitor-center">
         <div class="monitor-toolbar">
           <div class="monitor-view-switch" role="group" aria-label="设备视图">
-            <button :class="{ active: mode === 'topology' }" @click="changeView('topology')">
+            <button
+              :aria-pressed="mode === 'topology'"
+              :class="{ active: mode === 'topology' }"
+              @click="changeView('topology')"
+            >
               拓扑</button
-            ><button :class="{ active: mode === 'list' }" @click="changeView('list')">列表</button
-            ><button :class="{ active: mode === 'video' }" @click="changeView('video')">
+            ><button
+              :aria-pressed="mode === 'list'"
+              :class="{ active: mode === 'list' }"
+              @click="changeView('list')"
+            >
+              列表</button
+            ><button
+              :aria-pressed="mode === 'video'"
+              :class="{ active: mode === 'video' }"
+              @click="changeView('video')"
+            >
               实时视频
             </button>
           </div>
@@ -531,6 +562,7 @@ onBeforeUnmount(() => {
               v-for="k in ['NETWORK', 'POWER', 'VIDEO']"
               :key="k"
               :class="{ active: kind === k }"
+              :aria-pressed="kind === k"
               @click="changeKind(k)"
             >
               {{ { NETWORK: '网络', POWER: '供电', VIDEO: '视频' }[k] }}
@@ -693,7 +725,7 @@ onBeforeUnmount(() => {
 </template>
 <style src="../device-monitor.css"></style>
 <style scoped>
-.video-page .monitor-video-filter-toggle {
+.video-page .monitor-filter-toggle {
   display: none;
 }
 .monitor-metrics > div,
@@ -732,21 +764,60 @@ onBeforeUnmount(() => {
   .monitor-metrics .monitor-status-dot {
     display: none;
   }
-  .monitor-workspace.is-video {
+  .monitor-workspace,
+  .monitor-workspace.has-inspector {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    height: auto;
+    min-height: 0;
   }
-  .video-page .monitor-video-filter-toggle {
+  .monitor-workspace.has-inspector .monitor-center {
+    min-height: 0;
+  }
+  .monitor-graph-tools {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  .monitor-graph-tools .monitor-display-options {
+    flex-direction: row;
+    gap: 18px;
+    margin-left: 0;
+  }
+  .monitor-toolbar .monitor-view-switch {
+    width: 100%;
+  }
+  .monitor-view-switch > button {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .monitor-workspace .monitor-list-wrap {
+    max-height: 60svh;
+  }
+  .device-monitor-page .monitor-switch {
+    width: 42px;
+    min-height: 24px;
+    height: 24px;
+    padding: 3px;
+  }
+  .monitor-switch > span {
+    width: 18px;
+    height: 18px;
+  }
+  .device-monitor-page .monitor-switch[aria-checked='true'] > span {
+    transform: translateX(18px);
+  }
+  .video-page .monitor-filter-toggle {
     display: flex;
     margin: 12px 12px 0;
   }
-  .monitor-video-filter-toggle[aria-expanded='false'] + .monitor-navigator {
+  .monitor-filter-toggle[aria-expanded='false'] + .monitor-navigator {
     display: none;
   }
-  .monitor-workspace.is-video .monitor-navigator {
+  .monitor-workspace .monitor-navigator {
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
-  .monitor-workspace.is-video .monitor-pager {
+  .monitor-workspace .monitor-pager {
     flex-wrap: wrap;
   }
 }

@@ -234,6 +234,31 @@ async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assign
   else await expect(page.locator('.monitor-node')).toHaveCount(4)
   return state
 }
+test('窄屏拓扑和列表可收起筛选，打开详情后可回到原操作', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page)
+  const filters = page.getByRole('button', { name: '搜索与筛选' })
+  await expect(filters).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('.monitor-navigator')).toBeHidden()
+  expect(await page.locator('.monitor-graph').evaluate((el) => el.clientWidth)).toBeGreaterThan(300)
+  const toggle = page.getByRole('switch', { name: '自动更新设备状态' })
+  expect(await toggle.evaluate((el) => el.clientWidth > el.clientHeight)).toBe(true)
+  await filters.click()
+  await expect(page.getByLabel('搜索设备')).toBeVisible()
+  await page.getByRole('button', { name: '收起筛选' }).click()
+  await page.getByRole('button', { name: '列表', exact: true }).click()
+  const list = page.locator('.monitor-list-wrap')
+  await expect(list).toBeVisible()
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  const detail = list.getByRole('button', { name: '详情' }).first()
+  await detail.click()
+  const close = page.getByRole('button', { name: '关闭设备详情' })
+  await expect(close).toBeFocused()
+  await expect(close).toBeInViewport()
+  await close.click()
+  await expect(detail).toBeFocused()
+})
+
 test('physical camera shows access and video evidence separately and hides expired success', async ({
   page,
 }) => {

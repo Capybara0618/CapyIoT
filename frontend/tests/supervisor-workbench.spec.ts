@@ -278,7 +278,7 @@ test('keyboard tabs and narrow screens preserve all task controls without horizo
     'true',
   )
   await page.keyboard.press('Home')
-  for (const width of [1600, 1440, 1280, 1024]) {
+  for (const width of [1600, 1440, 1280, 1024, 390, 360]) {
     await page.setViewportSize({ width, height: 900 })
     await expect(page.getByLabel('待办优先级', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

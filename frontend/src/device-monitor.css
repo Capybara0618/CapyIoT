@@ -164,20 +164,16 @@
   gap: 6px;
   flex: 1;
 }
-.video-page .monitor-search input {
-  min-height: 24px;
+.video-page .monitor-search input:not([type='checkbox']):not([type='radio']) {
+  min-height: 30px;
   border: 0;
-  padding: 0;
-  border-radius: 0;
-}
-.video-page .monitor-search input {
-  border: 0;
-  background: transparent;
   padding: 2px 0;
-  min-width: 0;
-  width: 100%;
-  box-shadow: none;
-  font-size: 12px;
+  font-size: 13px;
+  background: transparent;
+}
+.monitor-search:focus-within {
+  border-color: var(--focus-border);
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 10%);
 }
 .video-page .monitor-search button {
   padding: 0;
@@ -895,4 +891,67 @@
   place-content: center;
   justify-items: center;
   gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .monitor-graph .vue-flow__minimap {
+    display: none;
+  }
+  .monitor-legend {
+    left: 6px;
+    bottom: auto;
+    top: 6px;
+    gap: 9px;
+    flex-wrap: wrap;
+    max-width: calc(100% - 12px);
+  }
+  .monitor-inspector {
+    scroll-margin: 72px 0 12px;
+    border-left: 0;
+  }
+  .monitor-search input:not([type='checkbox']):not([type='radio']) {
+    font-size: 16px;
+  }
+  .monitor-list.video-table {
+    min-width: 0;
+    width: 100%;
+  }
+  .monitor-list thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .monitor-list tbody {
+    display: block;
+  }
+  .monitor-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .monitor-list.video-table td {
+    display: block;
+    border: 0;
+    padding: 4px;
+    text-align: left;
+  }
+  .monitor-list td:nth-child(2) {
+    grid-area: 2/1;
+    color: var(--text-muted);
+  }
+  .monitor-list td:nth-child(4)::before {
+    content: '健康 · ';
+    color: var(--text-muted);
+  }
+  .monitor-list td:last-child {
+    grid-column: 1/-1;
+  }
+  .monitor-list td:last-child button {
+    min-height: 32px;
+    padding: 0 10px;
+  }
 }

@@ -364,9 +364,33 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .wb-tabs {
-    gap: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    border: none;
+  }
+  .video-page .wb-tabs button {
+    min-height: 42px;
+    padding: 0 6px;
+    background: var(--surface-tint);
+    border-radius: var(--radius-control);
+  }
+  .video-page .wb-tabs button[aria-selected='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--focus-border);
+  }
+  .wb-tabs button[aria-selected='true']::after {
+    display: none;
+  }
+  .supervisor-workbench .page-header {
+    flex-direction: row;
+    align-items: center;
     justify-content: space-between;
   }
+  .supervisor-workbench .page-actions {
+    width: auto;
+  }
+
   .video-page .wb-tabs button {
     gap: 5px;
     font-size: 13px;
