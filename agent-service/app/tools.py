@@ -101,6 +101,7 @@ def visibility_hash(data):
                 key: visible(item)
                 for key, item in value.items()
                 if key.endswith("Id")
+                or (key == "acceptanceRecords" and item)
                 or key
                 in {
                     "items",
@@ -239,6 +240,10 @@ class BusinessQueries:
             raw = {**raw, "evidenceReferences": references[-100:]}
         clipped, truncated = bounded_projection(raw)
         projected = CONTRACTS[name][1].model_validate(clipped).model_dump(mode="json")
+        if (name == "get_device_detail" and identity != projected["deviceId"]) or (
+            name == "get_incident_detail" and identity != projected["incidentId"]
+        ):
+            raise ValueError("Business response target mismatch")
         cut = truncated() or recent_evidence_cut
         if len(json.dumps(projected, ensure_ascii=False)) > self.settings.max_tool_result_chars:
             key = (
@@ -319,6 +324,9 @@ class ToolRunner(BusinessQueries):
             self.settings.max_tool_calls,
         )
         await deps.emit("tool.started", {"toolCallId": call_id, "toolName": name})
+        query_key = fingerprint({"name": name, "arguments": safe_arguments})
+        repeated = query_key in deps.query_fingerprints
+        deps.query_fingerprints.add(query_key)
         start, provenance, digest = time.monotonic(), None, None
         try:
             async with asyncio.timeout(self.settings.tool_timeout_seconds):
@@ -350,6 +358,7 @@ class ToolRunner(BusinessQueries):
                 summary=query_summary(name, data, empty, observed_at),
                 sourceObjects=source_objects(data, effective),
             )
+            reference.observations = deps.book.register(name, effective, data, reference)
             result = s.ToolResult[dict](
                 toolName=name,
                 status="EMPTY" if empty else "SUCCEEDED",
@@ -366,8 +375,6 @@ class ToolRunner(BusinessQueries):
                 "sourceObjects": reference.sourceObjects,
             }
             digest = visibility_hash(data)
-            if data.get("rootCauseStatus") == "CONFIRMED":
-                deps.confirmed_root_evidence.add(evidence_id)
         except (ValidationError, ValueError):
             result = s.ToolResult(
                 toolName=name,
@@ -419,14 +426,19 @@ class ToolRunner(BusinessQueries):
             deps.evidence_ids.add(reference.evidenceId)
         if result.status in {"FAILED", "REJECTED", "TIMED_OUT"}:
             deps.incomplete = True
+            if result.authorization == "DENIED":
+                deps.book.conditions.add("ACCESS")
+            if result.status == "TIMED_OUT":
+                deps.book.conditions.add("TIMEOUT")
         LOG.info(
-            "tool_completed correlation=%s run=%s tool_call=%s name=%s status=%s latency_ms=%s",
+            "tool_completed correlation=%s run=%s tool_call=%s name=%s status=%s latency_ms=%s repeated_query=%s",
             deps.correlation_id,
             deps.run_id,
             call_id,
             name,
             result.status,
             duration,
+            repeated,
         )
         await deps.emit(
             "tool.completed",

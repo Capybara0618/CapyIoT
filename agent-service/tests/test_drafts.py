@@ -141,15 +141,14 @@ async def test_incident_draft_needs_only_incident_query_and_still_revalidates_bu
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [
+                        "findings": [
                             {
-                                "statement": "故障已核查，维修草稿等待人工确认",
-                                "evidenceIds": [evidence_id],
+                                **results[0]["evidenceReferences"][0]["observations"][0],
+                                "evidenceId": evidence_id,
                             }
                         ],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": ["现场原因待核查"],
+                        "actions": ["REVIEW_DRAFT"],
+                        "gaps": ["ROOT"],
                     },
                 )
             ]
@@ -414,10 +413,14 @@ async def test_full_length_draft_uses_bounded_audit_and_permission_denials_are_r
     from app.business_client import Principal
     from app.drafts import DraftService
     from app.models import ToolCall
+    from app.tools import ToolRunner
 
     repo, owner, run = running(database)
 
     class Core:
+        async def read(self, *_, **__):
+            return {"deviceId": "ipc-1", "name": "入口摄像机"}
+
         async def validate_work_order(self, *_):
             return {"parkId": "park-1", "priority": "P3"}
 
@@ -428,16 +431,31 @@ async def test_full_length_draft_uses_bounded_audit_and_permission_denials_are_r
         frozenset({"agent.use", "workorder.create", "agent.draft.prepare"}),
         "not-persisted",
     )
-    service = DraftService(settings, repo, None, Core())
+    runner = ToolRunner(settings, repo)
+    service = DraftService(settings, repo, runner, Core())
+    deps = AgentDeps(principal, service.business, run, "trace")
+    missing = await service.prepare(payload(), deps, "missing")
+    assert missing["errorCode"] == "DRAFT_TARGET_UNSUPPORTED"
+    assert repo.run_view(owner, run)["draftId"] is None
+    device = await runner.execute("get_device_detail", {"deviceId": "ipc-1"}, deps)
     result = await service.prepare(
-        payload(description="检" * 2000),
-        AgentDeps(principal, service.business, run, "trace"),
+        payload(
+            description="检" * 2000,
+            evidenceReferenceIds=[device["evidenceReferences"][0]["evidenceId"]],
+        ),
+        deps,
         "full-length",
     )
     assert result["status"] == "SUCCEEDED"
     assert len(repo.draft(owner, result["data"]["draftId"])["payload"]["description"]) == 2000
     with database.sessions() as session:
-        call = session.scalar(select(ToolCall).where(ToolCall.run_id == run))
+        call = session.scalar(
+            select(ToolCall).where(
+                ToolCall.run_id == run,
+                ToolCall.tool_name == "prepare_work_order",
+                ToolCall.status == "SUCCEEDED",
+            )
+        )
         assert len(call.input_summary) < 1000 and json.loads(call.input_summary)["argumentsHash"]
     unauthorized = Principal(owner, "session", 1, frozenset({"agent.use"}), "not-persisted")
     denied = await service.prepare(

@@ -198,12 +198,14 @@ async def test_agent_really_uses_mcp_and_keeps_evidence_budget_and_revalidation(
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [
-                            {"statement": "已查询当前可见设备", "evidenceIds": [evidence_id]}
+                        "findings": [
+                            {
+                                **results[-1]["evidenceReferences"][0]["observations"][0],
+                                "evidenceId": evidence_id,
+                            }
                         ],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": [],
+                        "actions": [],
+                        "gaps": [],
                     },
                 )
             ]

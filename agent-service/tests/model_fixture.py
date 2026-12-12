@@ -123,42 +123,29 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
 
-            def refs(tool):
-                return [r["evidenceId"] for r in by_name[tool]["evidenceReferences"]]
+            def selected(tool, kind):
+                return [
+                    {**field, "evidenceId": ref["evidenceId"]}
+                    for ref in by_name[tool]["evidenceReferences"]
+                    for field in ref["observations"]
+                    if field["kind"] == kind
+                ][:1]
 
+            findings = selected("query_devices", "CONNECTIVITY")
             if draft_mode:
+                ready = by_name["prepare_work_order"]["status"] == "SUCCEEDED"
                 arguments = {
-                    "facts": [
-                        {
-                            "statement": "已查询设备状态，草稿仍需人工审阅确认",
-                            "evidenceIds": refs("query_devices"),
-                        }
-                    ],
-                    "inferences": [],
-                    "recommendations": ["请在草稿审阅页核对后确认；尚未创建正式工单"],
-                    "unknowns": ["现场实际原因尚待核查"],
+                    "findings": findings,
+                    "actions": ["REVIEW_DRAFT"] if ready else ["CHECK_HANDLING"],
+                    "gaps": ["ROOT"] if ready else ["DRAFT"],
                 }
             else:
                 arguments = {
-                    "facts": [
-                        {
-                            "statement": "已查询当前可见摄像机的连接状态与状态历史",
-                            "evidenceIds": refs("query_devices")
-                            + refs("get_device_status_history"),
-                        },
-                        {
-                            "statement": "故障根因仍为未确认状态",
-                            "evidenceIds": refs("get_incident_detail"),
-                        },
-                    ],
-                    "inferences": [
-                        {
-                            "statement": "交换机与下联设备存在网络关联，这是待人工核查的候选线索",
-                            "evidenceIds": refs("get_topology_context"),
-                        }
-                    ],
-                    "recommendations": ["结合交换机和下联设备证据进一步核查，不自动创建工单"],
-                    "unknowns": ["实际现场故障原因尚待确认，当前为模拟设备输入"],
+                    "findings": findings
+                    + selected("get_incident_detail", "ROOT_CAUSE")
+                    + selected("get_topology_context", "COMMON_UPSTREAM"),
+                    "actions": ["REVIEW_TOPOLOGY"],
+                    "gaps": ["ROOT"],
                 }
         body = json.dumps(
             {

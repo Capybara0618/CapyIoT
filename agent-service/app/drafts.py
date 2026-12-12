@@ -364,6 +364,12 @@ class DraftService:
         )
         await deps.emit("tool.started", {"toolCallId": call_id, "toolName": "prepare_work_order"})
         try:
+            deps.principal.require("agent.draft.prepare")
+            deps.principal.require("workorder.create")
+            if not deps.book.covers_draft(parsed):
+                raise ServiceError(
+                    "DRAFT_TARGET_UNSUPPORTED", 409, "请先核对草稿对象和对应的查询证据"
+                )
             checked = await self.validate(
                 deps.principal,
                 parsed.command(),
@@ -406,6 +412,12 @@ class DraftService:
         await run_in_threadpool(
             self.repository.finish_tool, deps.principal.user_id, deps.run_id, call_id, result
         )
+        if result.status == "SUCCEEDED":
+            deps.book.draft_ready = True
+            deps.book.conditions.discard("DRAFT")
+        else:
+            deps.book.draft_ready = False
+            deps.book.conditions.add("DRAFT")
         await deps.emit(
             "tool.completed",
             {"toolCallId": call_id, "toolName": "prepare_work_order", "status": result.status},

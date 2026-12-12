@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import time
 from datetime import UTC, datetime
 
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
@@ -20,8 +21,9 @@ class QueryRuntime:
         self.business, self.auth, self.agent = business, auth, agent
         self.tasks = {}
 
-    async def checked_evidence(self, principal, run_id, correlation):
+    async def checked_evidence(self, principal, run_id, correlation, answer, *, stage="read"):
         evidence = await run_in_threadpool(self.repository.evidence, principal.user_id, run_id)
+        started = time.monotonic()
         try:
             async with asyncio.timeout(min(self.settings.run_timeout_seconds, 20)):
                 status = await self.tools.visibility_status(
@@ -29,6 +31,24 @@ class QueryRuntime:
                 )
         except TimeoutError:
             status = "RECHECK_UNAVAILABLE"
+        # Do not disclose a historical answer if just one of its original
+        # citations disappeared while the remaining references still pass.
+        if status == "VISIBLE":
+            present = {item["evidenceId"] for item in evidence}
+            if any(
+                not claim.get("evidenceIds") or not set(claim["evidenceIds"]) <= present
+                for section in ("facts", "inferences")
+                for claim in answer.get(section, [])
+            ):
+                status = "REDACTED_BY_CURRENT_AUTHORIZATION"
+        LOG.info(
+            "evidence_recheck run=%s stage=%s references=%s status=%s latency_ms=%s",
+            run_id,
+            stage,
+            len(evidence),
+            status,
+            round((time.monotonic() - started) * 1000),
+        )
         if status != "VISIBLE":
             return status, []
         return status, [
@@ -45,7 +65,7 @@ class QueryRuntime:
         view["contentStatus"], view["evidenceReferences"] = "VISIBLE", []
         if view["answer"] is not None:
             view["contentStatus"], view["evidenceReferences"] = await self.checked_evidence(
-                principal, run_id, correlation
+                principal, run_id, correlation, view["answer"]
             )
             if view["contentStatus"] != "VISIBLE":
                 view["answer"] = None
@@ -156,10 +176,14 @@ class QueryRuntime:
                     current = await self.auth.authenticate(
                         principal.token, request.state.correlation_id
                     )
-                    visibility, _ = await self.checked_evidence(
-                        current, run_id, request.state.correlation_id
-                    )
                     serialized = answer.model_dump(mode="json")
+                    visibility, _ = await self.checked_evidence(
+                        current,
+                        run_id,
+                        request.state.correlation_id,
+                        serialized,
+                        stage="before_stream",
+                    )
                     status = "PARTIAL_SUCCEEDED" if deps.incomplete else "SUCCEEDED"
                     message = await run_in_threadpool(
                         self.repository.finish_run, current.user_id, run_id, status, serialized
@@ -172,12 +196,16 @@ class QueryRuntime:
                         return
                     # Apply the same disclosure check to SSE as to history and replay.
                     # Keep the structured event shape even when no text can be shared.
-                    released = serialized if visibility == "VISIBLE" else {
-                        "facts": [],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": ["本次回答暂无可复核的来源，请刷新对话核对。"],
-                    }
+                    released = (
+                        serialized
+                        if visibility == "VISIBLE"
+                        else {
+                            "facts": [],
+                            "inferences": [],
+                            "recommendations": [],
+                            "unknowns": ["本次回答暂无可复核的来源，请刷新对话核对。"],
+                        }
+                    )
                     await emit(
                         "answer.delta", {"contentDelta": json.dumps(released, ensure_ascii=False)}
                     )

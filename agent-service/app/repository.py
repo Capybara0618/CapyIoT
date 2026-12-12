@@ -439,6 +439,8 @@ class Repository:
                             "completeness": reference.completeness,
                             "truncated": reference.truncated,
                             "observedAt": reference.observedAt,
+                            "observations": [obs.model_dump(mode="json") for obs in reference.observations],
+                            "observationsTruncated": reference.observationsTruncated,
                         },
                         result_hash=result_hash,
                     )
@@ -461,6 +463,8 @@ class Repository:
                     else [],
                     "retrievedAt": row.retrieved_at.replace(tzinfo=UTC).isoformat(),
                     "observedAt": (row.query_json or {}).get("observedAt"),
+                    "observations": (row.query_json or {}).get("observations", []),
+                    "observationsTruncated": (row.query_json or {}).get("observationsTruncated"),
                     "completeness": (row.query_json or {}).get("completeness", "UNKNOWN"),
                     "truncated": (row.query_json or {}).get("truncated"),
                     "sourceContext": row.source_context,

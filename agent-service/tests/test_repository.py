@@ -276,15 +276,14 @@ def test_query_run_stream_persists_answer_and_rechecks_historical_evidence(datab
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [
+                        "findings": [
                             {
-                                "statement": "当前可见摄像机连接状态为离线",
-                                "evidenceIds": [result["evidenceReferences"][0]["evidenceId"]],
+                                **result["evidenceReferences"][0]["observations"][0],
+                                "evidenceId": result["evidenceReferences"][0]["evidenceId"],
                             }
                         ],
-                        "inferences": [],
-                        "recommendations": ["核查上游网络"],
-                        "unknowns": ["根因尚未确认"],
+                        "actions": ["REVIEW_TOPOLOGY"],
+                        "gaps": ["ROOT"],
                     },
                 )
             ]
@@ -324,7 +323,8 @@ def test_query_run_stream_persists_answer_and_rechecks_historical_evidence(datab
         assert reference["completeness"] == "INCOMPLETE" and not reference["truncated"]
         assert reference["observedAt"] is None and reference["retrievedAt"]
         assert not {"arguments", "authorizationVersion", "resultHash"}.intersection(reference)
-        assert "event: answer.delta" in response.text and "当前可见摄像机连接状态为离线" in response.text
+        assert "event: answer.delta" in response.text and "设备 ipc-one 的连接状态为离线" in response.text
+        assert reference["observations"][0]["value"] == "OFFLINE"
         assert (
             client.post(path, headers=headers, json={"content": "为什么离线"}).json()["data"][
                 "runId"
@@ -354,7 +354,7 @@ def test_query_run_stream_persists_answer_and_rechecks_historical_evidence(datab
         assert replay["contentStatus"] == "RECHECK_UNAVAILABLE"
         assert replay["answer"] is None and replay["evidenceReferences"] == []
         history = client.get("/api/v1/agent/conversations/" + identity, headers=headers).json()["data"]
-        assert "当前可见摄像机连接状态为离线" not in json.dumps(history, ensure_ascii=False)
+        assert "ipc-one" not in json.dumps(history, ensure_ascii=False)
         assert all(m["run"]["contentStatus"] == "RECHECK_UNAVAILABLE" for m in history["messages"])
         outage = False
         restored = client.get("/api/v1/agent/runs/" + run_id, headers=headers).json()["data"]
@@ -366,11 +366,12 @@ def test_query_run_stream_persists_answer_and_rechecks_historical_evidence(datab
             evidence = session.scalar(select(Evidence).where(Evidence.run_id == run_id))
             evidence.query_json = {
                 key: value for key, value in evidence.query_json.items()
-                if key not in {"observedAt", "truncated", "completeness"}
+                if key not in {"observedAt", "truncated", "completeness", "observations"}
             }
         legacy = client.get("/api/v1/agent/runs/" + run_id, headers=headers).json()["data"]
         assert legacy["evidenceReferences"][0]["completeness"] == "UNKNOWN"
         assert legacy["evidenceReferences"][0]["truncated"] is None
+        assert legacy["evidenceReferences"][0]["observations"] == []
         visible = False
         view = client.get("/api/v1/agent/runs/" + run_id, headers=headers).json()["data"]
         assert (

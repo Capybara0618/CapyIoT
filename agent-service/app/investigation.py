@@ -1,0 +1,445 @@
+"""Typed, run-local support for model selections. No model prose enters a finding.
+
+An evidence ID identifies a whole query (often a page). The remaining coordinates
+identify one authorised observation in it. Query snapshots, event times and camera
+samples deliberately have different meanings even when their timestamps coincide.
+"""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    kind: str = Field(min_length=1, max_length=48)
+    subjectId: str = Field(min_length=1, max_length=64)
+    value: str = Field(min_length=1, max_length=500)
+    at: str = Field(min_length=1, max_length=40)
+
+
+class Finding(Observation):
+    evidenceId: str = Field(min_length=1, max_length=64)
+
+
+class Investigation(BaseModel):
+    """Select only observations returned by this run and the documented action/gap codes."""
+
+    model_config = ConfigDict(extra="forbid")
+    findings: list[Finding] = Field(max_length=12)
+    actions: list[str] = Field(max_length=5)
+    gaps: list[str] = Field(max_length=5)
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statement: str = Field(min_length=1, max_length=2000)
+    evidenceIds: list[str] = Field(min_length=1, max_length=20)
+
+
+class Answer(BaseModel):
+    """Stable public contract, including for older persisted messages."""
+
+    model_config = ConfigDict(extra="forbid")
+    facts: list[Claim] = Field(max_length=20)
+    inferences: list[Claim] = Field(max_length=20)
+    recommendations: list[str] = Field(max_length=20)
+    unknowns: list[str] = Field(max_length=20)
+
+
+ACTIONS = {
+    "VERIFY_ACCESS": "请核对当前账号权限或设备访问凭据，请勿在会话中发送密码。",
+    "CHECK_STREAM": "请分别核查设备访问和媒体通路，等待下一次有效取流观测。",
+    "CHECK_PLAYER": "请核对浏览器播放错误和预览服务的首帧记录。",
+    "CHECK_RECORDING": "请在录像端核对通道、写入记录并抽查对应时段的回放。",
+    "CHECK_MONITORING": "请核对采集进程、设备时钟和平台最近收件时间。",
+    "CHECK_HISTORY": "请按事发时间核对连接变化与异常记录。",
+    "REVIEW_TOPOLOGY": "请按事发时的网络关系核对上联端口，供电依赖需单独排查。",
+    "CHECK_HANDLING": "请主管核对关联故障、派修和验收记录后再决定下一步。",
+    "CONFIRM_DEVICE": "请补充设备编号或具体位置以确认查询对象。",
+    "RETRY": "请稍后重新查询，并核对最新的业务记录。",
+    "REVIEW_DRAFT": "本轮生成的是待审阅草稿，请在草稿页核对内容和版本后决定是否确认。",
+}
+GAPS = {
+    "ACCESS": "当前无法访问所需来源，不能据此断言没有记录。",
+    "TIMEOUT": "查询超时，暂时无法给出该项结论。",
+    "MONITORING": "缺少有效的监测证据，无法判断设备是否发生物理故障。",
+    "VIDEO": "尚不能确认对应时刻的视频取流结果。",
+    "PLAYBACK": "设备侧采样无法证明浏览器能够播放。",
+    "RECORDING": "没有录像写入、完整性或回放的直接证据。",
+    "ROOT": "现场根因仍需结合业务确认记录核实。",
+    "HISTORY": "当前观测不能还原事发时的状态。",
+    "HANDLING": "设备恢复不能代替派修决定或维修验收。",
+    "PARTIAL": "查询只覆盖部分记录，无法据此排除其他结果。",
+    "AMBIGUOUS": "存在多个匹配对象，无法确认所指设备。",
+    "CONFLICT": "来源之间存在冲突，暂不采用有争议的状态。",
+    "MISSING": "现有证据不足以支持进一步结论。",
+    "DRAFT": "草稿没有通过业务校验，请核对当前处置阶段和权限。",
+}
+
+CONNECTIVITY = {"ONLINE": "在线", "OFFLINE": "离线", "UNKNOWN": "未知"}
+ACCESS = {
+    "AVAILABLE": "可访问",
+    "UNREACHABLE": "不可达",
+    "AUTH_FAILED": "鉴权失败",
+    "ERROR": "访问出错",
+    "VERIFYING": "仍在核验",
+    "UNKNOWN": "未知",
+}
+STREAM = {
+    "AVAILABLE": "采样时收到视频 RTP 数据，不代表录像或网页播放正常",
+    "UNAVAILABLE": "取流不可用",
+    "AUTH_FAILED": "取流鉴权失败",
+    "ERROR": "取流出错",
+    "NOT_CHECKED": "本轮未检查视频",
+    "VERIFYING": "取流仍在核验，尚不能确认恢复",
+    "UNKNOWN": "取流状态未知",
+}
+ORDER = {
+    "OPEN": "待分派",
+    "ASSIGNED": "已派发",
+    "ACCEPTED": "已接单",
+    "IN_PROGRESS": "处理中",
+    "VERIFYING": "待验收",
+    "RETURNED": "已退回",
+    "CLOSED": "已关闭",
+    "CANCELLED": "已取消",
+}
+INCIDENT = {
+    "PENDING_REVIEW": "待研判",
+    "OPEN": "待处理",
+    "PROCESSING": "处理中",
+    "PENDING_CLOSE": "待关闭",
+    "CLOSED": "已关闭",
+    "REJECTED": "已否决",
+}
+
+
+def utc(value):
+    if not value:
+        return None
+    stamp = datetime.fromisoformat(value)
+    if stamp.tzinfo is None:
+        return None
+    return stamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def camera_fields(row, emit):
+    device = row["deviceId"]
+    observation = row.get("cameraObservation")
+    if not observation or not (at := utc(observation["checkedAt"])):
+        return
+    running = observation["monitoringStatus"] == "RUNNING"
+    state = "运行中" if running else "已中断或采样时钟无效，不能据此判断设备离线"
+    emit(
+        "MONITORING",
+        device,
+        observation["monitoringStatus"],
+        f"设备 {device} 监测{state}，采样时间 {at}。",
+        at,
+    )
+    if not running:
+        return
+    access, stream = observation["deviceAccess"], observation["streamStatus"]
+    emit("ACCESS", device, access, f"{at} 设备 {device} 访问探测结果为{ACCESS[access]}。", at)
+    if access == "AVAILABLE" or stream in {"NOT_CHECKED", "UNKNOWN"}:
+        emit("STREAM", device, stream, f"{at} 设备 {device} 的视频观测结果为{STREAM[stream]}。", at)
+
+
+def topology_fields(data, args, complete, emit):
+    at = utc(data["asOf"])
+    if not at or (args.get("asOf") and utc(args["asOf"]) != at):
+        return
+    nodes = {node["deviceId"] for node in data["nodes"]}
+    edges = defaultdict(set)
+    parents = defaultdict(set)
+    visible_edges = []
+    for row in data["relations"]:
+        source, target = row["sourceDeviceId"], row["targetDeviceId"]
+        if source == target or source not in nodes or target not in nodes:
+            continue
+        start, end = utc(row.get("validFrom")), utc(row.get("validTo"))
+        if (
+            row.get("validFrom")
+            and (not start or datetime.fromisoformat(start) > datetime.fromisoformat(at))
+        ) or (
+            row.get("validTo")
+            and (not end or datetime.fromisoformat(end) <= datetime.fromisoformat(at))
+        ):
+            continue
+        kind = row["relationType"]
+        if kind == "NETWORK":
+            edges[source].add(target)
+            parents[target].add(source)
+        visible_edges.append((kind, source, target))
+    if complete and not data["unknownRelations"]:
+        for source, children in edges.items():
+            members = ",".join(sorted(children))
+            if (
+                2 <= len(children)
+                and len(members) <= 500
+                and all(len(parents[c]) == 1 for c in children)
+            ):
+                emit(
+                    "COMMON_UPSTREAM",
+                    source,
+                    members,
+                    f"{at}，{members} 的共同网络上联为 {source}。这条关联可以用于排查，尚不足以判定根因。",
+                    at,
+                    inference=True,
+                )
+    for kind, source, target in visible_edges:
+        label = {"NETWORK": "网络上联", "POWER": "供电上游", "VIDEO": "录像关联设备"}[kind]
+        emit(kind, target, source, f"{at} 设备 {target} 的{label}为 {source}。", at)
+
+
+def incident_fields(row, emit):
+    identity, status = row["incidentId"], row["status"]
+    if status in INCIDENT:
+        emit(
+            "INCIDENT",
+            identity,
+            status,
+            f"查询时故障 {identity} {INCIDENT[status]}。",
+            version=row["version"],
+        )
+    if (
+        status == "NO_DISPATCH"
+        and row.get("noDispatchReason")
+        and (at := utc(row.get("noDispatchAt")))
+    ):
+        emit(
+            "DISPOSITION",
+            identity,
+            status,
+            f"故障 {identity} 于 {at} 已记录本次无需派修，设备是否恢复需另查。",
+            at,
+        )
+    root = row["rootCauseStatus"]
+    if root == "CONFIRMED" and (text := (row.get("confirmedRootCauseText") or "").strip()):
+        emit(
+            "ROOT_CAUSE",
+            identity,
+            root,
+            f"故障 {identity} 的根因已由业务确认，记录为“{text}”。",
+            version=row["version"],
+        )
+    elif root in {"UNKNOWN", "UNCONFIRMED", "CANDIDATE"}:
+        candidate = row.get("candidateRootDeviceId")
+        note = f"候选设备为 {candidate}，" if candidate else ""
+        emit(
+            "ROOT_CAUSE",
+            identity,
+            root,
+            f"故障 {identity} {note}根因未确认。",
+            version=row["version"],
+        )
+    linked = sorted(
+        {
+            item["deviceId"]
+            for item in row.get("anomalyLinks", [])
+            if item.get("deviceId") and not item.get("unlinkedAt")
+        }
+    )
+    members = ",".join(linked)
+    if members and len(members) <= 500:
+        emit(
+            "LINKED_DEVICES",
+            identity,
+            members,
+            f"查询时故障 {identity} 的可见关联设备包括 {members}。",
+            version=row["version"],
+        )
+
+
+def order_fields(row, emit):
+    identity, status = row["workOrderId"], row["status"]
+    if status in ORDER:
+        origin = "手工" if row["sourceType"] == "MANUAL" else ""
+        emit(
+            "ORDER",
+            identity,
+            status,
+            f"查询时{origin}工单 {identity} {ORDER[status]}。",
+            version=row["version"],
+        )
+    for record in row.get("acceptanceRecords", []):
+        result, at = record["result"], utc(record.get("acceptedAt"))
+        if not at:
+            continue
+        if result == "PASS" and status == "CLOSED":
+            emit("ACCEPTANCE", identity, result, f"工单 {identity} 于 {at} 验收通过。", at)
+        elif result in {"RETURN", "REJECT", "RETURNED"}:
+            emit("ACCEPTANCE", identity, result, f"工单 {identity} 于 {at} 验收退回。", at)
+
+
+@dataclass
+class EvidenceBook:
+    """Maps exact source coordinates to server-rendered, authorized observations."""
+
+    entries: dict = field(default_factory=dict)
+    values: dict = field(default_factory=lambda: defaultdict(set))
+    conditions: set[str] = field(default_factory=set)
+    device_targets: dict[str, set[str]] = field(default_factory=dict)
+    incident_targets: dict[str, str] = field(default_factory=dict)
+    draft_ready: bool = False
+
+    def register(self, tool, args, data, reference):
+        observed = []
+        queried = utc(reference.retrievedAt)
+        complete = reference.completeness == "COMPLETE" and not reference.truncated
+
+        def emit(kind, subject, value, text, at=None, *, version=None, inference=False):
+            stamp = at or queried
+            if not stamp or not subject or len(subject) > 64:
+                return
+            key = Finding(
+                kind=kind, subjectId=subject, value=value, at=stamp, evidenceId=reference.evidenceId
+            )
+            slots = [(kind, subject, stamp)]
+            if version:
+                slots.append((kind, subject, version))
+            for slot in slots:
+                self.values[slot].add(value)
+                if len(self.values[slot]) > 1:
+                    self.conditions.add("CONFLICT")
+            # Enforce the bound on what the model may cite, even with a long history.
+            if len(observed) < 48:
+                self.entries[key] = (text, inference, slots)
+                observed.append(Observation(kind=kind, subjectId=subject, value=value, at=stamp))
+            else:
+                self.conditions.add("PARTIAL")
+                reference.observationsTruncated = True
+
+        if not complete:
+            self.conditions.add("PARTIAL")
+        targets = set()
+        if tool in {"query_devices", "get_device_detail"}:
+            targets = {row["deviceId"] for row in data.get("items", [data])}
+        if tool == "get_incident_detail" and data["status"] in {"OPEN", "PROCESSING"}:
+            self.incident_targets[reference.evidenceId] = data["incidentId"]
+            targets = {
+                row["deviceId"]
+                for row in data["anomalyLinks"]
+                if row.get("deviceId") and not row.get("unlinkedAt")
+            }
+        self.device_targets[reference.evidenceId] = targets
+        if "items" in data:
+            if tool == "query_devices" and args.get("keyword") and data["total"] > 1:
+                self.conditions.add("AMBIGUOUS")
+            if not data["items"] and not data["total"] and complete:
+                emit("RESULT_COUNT", tool, "0", "本次筛选在查询时的可见范围内没有匹配记录。")
+            elif data["total"] > len(data["items"]):
+                size, total = len(data["items"]), data["total"]
+                emit(
+                    "PAGE",
+                    tool,
+                    f"{size}/{total}",
+                    f"查询时有 {total} 条可见记录符合筛选条件，本次只返回了 {size} 条。",
+                )
+        if tool == "get_topology_context":
+            topology_fields(data, args, complete, emit)
+        for row in data.get("items", [data]):
+            if tool in {"get_device_detail", "query_devices"}:
+                identity, state = row["deviceId"], row["connectivityStatus"]
+                interrupted = row.get("managedSource") == "HIKVISION" and (
+                    row.get("dataFreshness") == "STALE"
+                    or (
+                        tool == "get_device_detail"
+                        and (row.get("cameraObservation") or {}).get("monitoringStatus")
+                        != "RUNNING"
+                    )
+                )
+                if state in CONNECTIVITY and not (interrupted and state != "UNKNOWN"):
+                    emit(
+                        "CONNECTIVITY",
+                        identity,
+                        state,
+                        f"查询时设备 {identity} 的连接状态为{CONNECTIVITY[state]}。",
+                        version=row.get("stateVersion"),
+                    )
+                if tool == "get_device_detail" and row.get("managedSource") == "HIKVISION":
+                    camera_fields(row, emit)
+            elif tool == "get_device_status_history":
+                before, after = row.get("oldValue"), row["newValue"]
+                stamp = utc(row.get("occurredAt"))
+                if (
+                    row["stateDimension"] == "CONNECTIVITY"
+                    and stamp
+                    and before in CONNECTIVITY
+                    and after in CONNECTIVITY
+                ):
+                    received = utc(row.get("receivedAt"))
+                    extra = f"平台收件时间为 {received}。" if received and received != stamp else ""
+                    emit(
+                        "CONNECTIVITY_CHANGE",
+                        args["deviceId"],
+                        f"{before}>{after}",
+                        f"{stamp} 设备 {args['deviceId']} 由{CONNECTIVITY[before]}变为{CONNECTIVITY[after]}。{extra}",
+                        stamp,
+                    )
+            elif tool == "query_anomalies":
+                state, identity = row["status"], row["anomalyId"]
+                if state == "RECOVERED" and (at := utc(row.get("recoveredAt"))):
+                    emit("ANOMALY", identity, state, f"异常 {identity} 于 {at} 恢复。", at)
+                elif state == "ACTIVE":
+                    emit(
+                        "ANOMALY",
+                        identity,
+                        state,
+                        f"查询时异常 {identity} 仍处于活动状态。",
+                        version=row["version"],
+                    )
+            elif tool in {"get_incident_detail", "query_incidents"}:
+                incident_fields(row, emit)
+            elif tool in {"query_work_orders", "get_maintenance_history"}:
+                order_fields(row, emit)
+        return observed
+
+    def covers_draft(self, draft):
+        ids = draft.evidenceReferenceIds
+        if not ids or any(key not in self.device_targets for key in ids):
+            return False
+        if draft.incidentId:
+            # Do not borrow an unrelated incident's devices, nor substitute a
+            # device listing for the selected incident's current membership.
+            ids = [key for key in ids if self.incident_targets.get(key) == draft.incidentId]
+        else:
+            ids = [key for key in ids if key not in self.incident_targets]
+        covered = set().union(*(self.device_targets[key] for key in ids))
+        return all(item.deviceId in covered for item in draft.deviceItems)
+
+    def reject_reason(self, plan):
+        if not plan.findings and not plan.gaps:
+            return "请选择有依据的事实，无法核实时必须说明缺少什么。"
+        for key in plan.findings:
+            if key not in self.entries:
+                return "引用与对象、时刻、字段或取值不匹配。请复制本轮 observations 中的完整条目或说明未知。"
+            if any(len(self.values[slot]) > 1 for slot in self.entries[key][2]):
+                return "同一时刻或版本的证据冲突，请重新核查或使用 CONFLICT。"
+        if any(code not in ACTIONS for code in plan.actions):
+            return "只能选择查询和人工核查建议，不可替主管作出处置决定。"
+        if "REVIEW_DRAFT" in plan.actions and not self.draft_ready:
+            return "没有本轮成功生成的待审阅草稿。"
+        for code in plan.gaps:
+            if code not in GAPS or (
+                code in {"ACCESS", "TIMEOUT", "PARTIAL", "AMBIGUOUS", "CONFLICT", "DRAFT"}
+                and code not in self.conditions
+            ):
+                return "未取得对应的限制记录，请核实原因或使用 MISSING。"
+        return None
+
+    def render(self, plan):
+        facts, inferences = [], []
+        for key in dict.fromkeys(plan.findings):
+            text, inference, _ = self.entries[key]
+            target = inferences if inference else facts
+            target.append(Claim(statement=text, evidenceIds=[key.evidenceId]))
+        return Answer(
+            facts=facts,
+            inferences=inferences,
+            recommendations=[ACTIONS[code] for code in dict.fromkeys(plan.actions)],
+            unknowns=[GAPS[code] for code in dict.fromkeys(plan.gaps)],
+        )

@@ -1,12 +1,10 @@
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from openai import AsyncOpenAI
-from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import (
     Agent,
     InstructionCapabilityPart,
@@ -34,6 +32,7 @@ from pydantic_ai.usage import RunUsage
 from app.business_client import BusinessApiClient, Principal
 from app.config import Settings
 from app.errors import ServiceError
+from app.investigation import Answer, EvidenceBook, Investigation
 
 ALLOWLIST = frozenset(
     {
@@ -51,35 +50,6 @@ ALLOWLIST = frozenset(
 )
 
 
-class Claim(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    statement: str = Field(min_length=1, max_length=2000)
-    evidenceIds: list[str] = Field(min_length=1, max_length=20)
-
-
-class Answer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    facts: list[Claim] = Field(max_length=20)
-    inferences: list[Claim] = Field(max_length=20)
-    recommendations: list[str] = Field(max_length=20)
-    unknowns: list[str] = Field(max_length=20)
-
-
-def asserts_confirmed_root(statement: str) -> bool:
-    """Conservative wording guard; explicit denials are not positive confirmations.
-
-    Evaluate clauses separately so a preceding denial cannot exempt a later
-    positive assertion. This supplements evidence checking, not semantic proof.
-    """
-    pattern = r"已确认[^，,。；;！？!?\n]*根因|已证实[^，,。；;！？!?\n]*根因|确定根因|根因是|确认为[^，,。；;！？!?\n]*根因|\bCONFIRMED\b"
-    denial = r"(?:尚未|没有|无法|不能|不是|并非|不代表|不等于|不可|未|不)(?:被|能|够|直接|据此|认定|视为|确认为|确认|为|是|已|达到|根因|状态|[“\" ])*$"
-    for clause in re.split(r"[，,。；;！？!?\n]", statement):
-        for match in re.finditer(pattern, clause):
-            if not re.search(denial, clause[: match.start()]):
-                return True
-    return False
-
-
 async def no_event(_event, _data):
     pass
 
@@ -93,7 +63,8 @@ class AgentDeps:
     evidence_ids: set[str] = field(default_factory=set)
     incomplete: bool = False
     emit: Callable[[str, dict], Awaitable[None]] = field(default=no_event, repr=False)
-    confirmed_root_evidence: set[str] = field(default_factory=set)
+    book: EvidenceBook = field(default_factory=EvidenceBook, repr=False)
+    query_fingerprints: set[str] = field(default_factory=set, repr=False)
 
 
 @dataclass(kw_only=True)
@@ -149,7 +120,7 @@ class QueryBudget(AbstractCapability[AgentDeps]):
                 BudgetNotice(
                     content=OperatorText(
                         f"运行剩余预算：模型响应 {requests} 次，业务工具 {tools} 次，输出 Token {tokens}。"
-                        "请及时完成结构化最终回答；查询工具不可用时必须使用已有证据作答，缺失或未查询信息放入 unknowns，"
+                        "请及时完成结构化最终回答。查询工具不可用时使用已有证据作答，缺失或未查询信息放入 gaps，"
                         "不要重复查询相同事实或宣称未经查询的结论。每次响应的工具调用总数不能超过剩余业务工具次数；"
                         "次数不足时只选择最必要的缺失证据，已有设备列表、故障或工单列表无需重新查询。"
                     ),
@@ -192,7 +163,7 @@ class OpsAgent:
         self.agent = Agent(
             model,
             deps_type=AgentDeps,
-            output_type=Answer,
+            output_type=Investigation,
             instructions=prompt,
             tools=tools,
             retries=1,
@@ -208,31 +179,15 @@ class OpsAgent:
         logging.getLogger("httpx2").setLevel(logging.WARNING)
 
         @self.agent.output_validator
-        def verify_evidence(ctx: RunContext[AgentDeps], output: Answer):
-            statements = [claim.statement for claim in (*output.facts, *output.inferences)]
-            for statement in [*statements, *output.recommendations, *output.unknowns]:
-                if re.search(
-                    r"已(?:经)?创建.*(?:正式工单|维修工单(?!草稿))|工单.*创建成功|成功创建.*正式工单",
-                    statement,
-                ):
-                    raise ModelRetry(
-                        "本次工具只能生成草稿，正式工单尚未创建；请说明需要用户审阅确认"
-                    )
-            for claim in (*output.facts, *output.inferences):
-                if not set(claim.evidenceIds).issubset(ctx.deps.evidence_ids):
-                    logging.getLogger("capyiot.agent").info(
-                        "answer_rejected run=%s reason=UNKNOWN_EVIDENCE", ctx.deps.run_id
-                    )
-                    raise ModelRetry("证据引用不存在或尚未授权查询，请移除该陈述并说明未知信息")
-                if asserts_confirmed_root(claim.statement) and not set(
-                    claim.evidenceIds
-                ).intersection(ctx.deps.confirmed_root_evidence):
-                    logging.getLogger("capyiot.agent").info(
-                        "answer_rejected run=%s reason=UNCONFIRMED_ROOT", ctx.deps.run_id
-                    )
-                    raise ModelRetry("只能描述候选根因或推断，未取得后端 CONFIRMED 根因证据")
-            if not output.facts and not output.unknowns:
-                raise ModelRetry("缺少已核查事实时必须说明未知信息")
+        def verify_evidence(ctx: RunContext[AgentDeps], output: Investigation):
+            if any(item.evidenceId not in ctx.deps.evidence_ids for item in output.findings):
+                raise ModelRetry("请使用本轮已完成的查询引用，无法核实时请说明证据缺口。")
+            reason = ctx.deps.book.reject_reason(output)
+            if reason:
+                logging.getLogger("capyiot.agent").info(
+                    "answer_rejected run=%s reason=UNSUPPORTED_SELECTION", ctx.deps.run_id
+                )
+                raise ModelRetry(reason)
             return output
 
     async def run(self, content: str, deps: AgentDeps, *, history=None) -> Answer:
@@ -254,7 +209,7 @@ class OpsAgent:
                             output_tokens_limit=self.settings.run_output_token_budget,
                         ),
                     )
-                    return result.output
+                    return deps.book.render(result.output)
         except (TimeoutError, ModelRequestTimeout, ModelTimeoutError):
             raise ServiceError("MODEL_TIMEOUT", 504, "模型运行超时，请稍后重试") from None
         except UsageLimitExceeded:

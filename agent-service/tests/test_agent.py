@@ -30,10 +30,17 @@ async def test_no_evidence_cannot_be_claimed_as_verified_business_fact(settings)
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [{"statement": "交换机已经正常", "evidenceIds": ["invented"]}],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": [],
+                        "findings": [
+                            {
+                                "kind": "CONNECTIVITY",
+                                "subjectId": "sw",
+                                "value": "ONLINE",
+                                "at": "2025-01-01T00:00:00Z",
+                                "evidenceId": "invented",
+                            }
+                        ],
+                        "actions": [],
+                        "gaps": [],
                     },
                 )
             ]
@@ -54,10 +61,9 @@ async def test_foundation_has_no_business_tools_and_separates_unknowns(settings)
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [],
-                        "inferences": [],
-                        "recommendations": ["请先核查设备状态"],
-                        "unknowns": ["本次尚未查询设备与故障证据"],
+                        "findings": [],
+                        "actions": ["CONFIRM_DEVICE"],
+                        "gaps": ["MISSING"],
                     },
                 )
             ]
@@ -80,10 +86,9 @@ async def test_model_cannot_claim_a_formal_order_was_created(settings):
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [],
-                        "inferences": [],
-                        "recommendations": ["已创建正式工单"],
-                        "unknowns": ["等待现场检查"],
+                        "findings": [],
+                        "actions": ["已创建正式工单"],
+                        "gaps": ["MISSING"],
                     },
                 )
             ]
@@ -124,7 +129,7 @@ async def test_real_provider_wiring_uses_configured_model_and_key_without_networ
         assert body["model"] == "offline-fixture"
         assert request.headers["Authorization"] == "Bearer offline-fixture-only"
         name = body["tools"][0]["function"]["name"]
-        arguments = {"facts": [], "inferences": [], "recommendations": [], "unknowns": ["尚未核查"]}
+        arguments = {"findings": [], "actions": [], "gaps": ["MISSING"]}
         return httpx.Response(
             200,
             json={
@@ -219,12 +224,17 @@ async def test_citing_unconfirmed_evidence_does_not_confirm_root_cause(settings)
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [
-                            {"statement": "已确认交换机为根因", "evidenceIds": ["candidate-only"]}
+                        "findings": [
+                            {
+                                "kind": "ROOT_CAUSE",
+                                "subjectId": "incident",
+                                "value": "CONFIRMED",
+                                "at": "2025-01-01T00:00:00Z",
+                                "evidenceId": "candidate-only",
+                            }
                         ],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": [],
+                        "actions": [],
+                        "gaps": [],
                     },
                 )
             ]
@@ -269,10 +279,9 @@ async def test_multi_step_run_has_a_separate_cumulative_output_budget(settings):
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": ["尚缺现场信息"],
+                        "findings": [],
+                        "actions": [],
+                        "gaps": ["MISSING"],
                     },
                 )
             ],
@@ -330,10 +339,9 @@ async def test_query_budget_reserves_a_final_answer_without_raising_limits(setti
                 ToolCallPart(
                     info.output_tools[0].name,
                     {
-                        "facts": [],
-                        "inferences": [],
-                        "recommendations": [],
-                        "unknowns": ["预算内未核查现场根因"],
+                        "findings": [],
+                        "actions": [],
+                        "gaps": ["ROOT"],
                     },
                 )
             ],
@@ -399,19 +407,21 @@ async def test_invalid_output_diagnostics_record_types_and_usage_without_payload
 
 
 @pytest.mark.parametrize(
-    "statement,positive",
+    "wording",
     [
-        ("证据不足，无法确定根因", False),
-        ("该故障根因状态不是 CONFIRMED", False),
-        ("不能据此认定已确认交换机为根因", False),
-        ("根因仍为 UNCONFIRMED", False),
-        ("已确认交换机为根因", True),
-        ("故障状态为 CONFIRMED", True),
-        ("无法确定根因，但根因是交换机", True),
-        ("不能确认；已证实交换机为根因", True),
+        "设备恢复后可以免除本次派修",
+        "无需到场",
+        "维修工单已生效",
+        "采样有效就能回放",
+        "根因已确认",
+        "目前仍未确认",
+        "请勿当作已确认的根因",
+        "not enough information",
     ],
 )
-def test_root_cause_guard_distinguishes_denial_from_positive_confirmation(statement, positive):
-    from app.agent import asserts_confirmed_root
+def test_arbitrary_wording_cannot_introduce_an_action_or_gap(wording):
+    from app.investigation import EvidenceBook, Investigation
 
-    assert asserts_confirmed_root(statement) == positive
+    book = EvidenceBook()
+    assert book.reject_reason(Investigation(findings=[], actions=[wording], gaps=["MISSING"]))
+    assert book.reject_reason(Investigation(findings=[], actions=[], gaps=[wording]))

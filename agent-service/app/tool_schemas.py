@@ -5,6 +5,8 @@ from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
+from app.investigation import Observation
+
 ID = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Text = Annotated[str, Field(max_length=1000)]
 
@@ -229,7 +231,7 @@ class CameraObservation(Projection):
         now = datetime.now(UTC)
         if (
             self.checkedAt.tzinfo is None
-            or self.checkedAt < now - timedelta(seconds=60)
+            or self.checkedAt <= now - timedelta(seconds=60)
             or self.checkedAt > now + timedelta(seconds=5)
             or self.monitoringStatus != "RUNNING"
         ):
@@ -388,6 +390,8 @@ class EvidenceView(BaseModel):
     freshnessStatus: str
     summary: str
     sourceObjects: list[dict] = Field(default_factory=list)
+    observations: list[Observation] = Field(default_factory=list, max_length=48)
+    observationsTruncated: bool = False
 
 
 class ToolResult(BaseModel, Generic[T]):
