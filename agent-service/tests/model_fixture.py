@@ -74,6 +74,12 @@ class Handler(BaseHTTPRequestHandler):
             sequence = [("query_devices", {"keyword": "VIDEO"})]
             if incident_match:
                 sequence.append(("get_incident_detail", {"incidentId": incident_match.group(1)}))
+            else:
+                # A directory match is not dispatch evidence. Exercise the same
+                # per-device detail requirement as a real manual draft.
+                sequence.extend(
+                    ("get_device_detail", {"deviceId": device_id}) for device_id in (root, ipc)
+                )
             sequence.append(
                 (
                     "prepare_work_order",
