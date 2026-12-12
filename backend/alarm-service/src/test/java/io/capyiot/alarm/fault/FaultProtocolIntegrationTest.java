@@ -20,12 +20,16 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.*;
 import org.springframework.context.annotation.*;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.*;
 
+// JUnit closes extensions in reverse order. Release Spring's scheduler and pool while MySQL is still up.
+@Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(
     classes = io.capyiot.alarm.AlarmServiceApplication.class,
     properties = {
@@ -36,7 +40,6 @@ import org.testcontainers.junit.jupiter.*;
     })
 @Import(FaultProtocolIntegrationTest.Dependencies.class)
 @AutoConfigureMockMvc
-@Testcontainers
 class FaultProtocolIntegrationTest {
   @Container
   static final MySQLContainer<?> MYSQL =
