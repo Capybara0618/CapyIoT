@@ -118,6 +118,8 @@ const dimensions: Record<string, string> = {
   REPAIR: '维修记录',
   ACCEPTANCE: '验收',
   ROOT_CAUSE: '根因',
+  ORDER_INCIDENT: '关联故障',
+  DIAGNOSIS: '排查方向',
   DISPOSITION: '处置',
   NETWORK: '网络上联',
   POWER: '供电上游',
@@ -158,6 +160,17 @@ const stateNames: Record<string, string> = {
 export function observationText(kind: string, value: string) {
   if (!Object.hasOwn(dimensions, kind)) return null
   const label = dimensions[kind]
+  if (kind === 'DIAGNOSIS') {
+    const directions: Record<string, string> = {
+      UPSTREAM: '上联设备及影响范围',
+      DEVICE: '设备接入与供电',
+      STREAM: '取流鉴权与媒体通路',
+      RECORDING: '录像通道与写入',
+      INSUFFICIENT: '证据不足，暂缓定位',
+      RECOVERED: '已恢复，需核实处置记录',
+    }
+    return Object.hasOwn(directions, value) ? label + ' · ' + directions[value] : null
+  }
   if (kind === 'ORDER' && value === 'VERIFYING') return '工单 · 待验收'
   if (kind === 'ACCESS' && value === 'AVAILABLE') return '设备访问 · 可访问'
   if (kind === 'STREAM' && value === 'AVAILABLE') return '视频取流 · 采样时收到 RTP'

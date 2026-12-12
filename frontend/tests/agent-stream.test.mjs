@@ -6,7 +6,14 @@ import {
   evidenceLinks,
   objectAliases,
   objectTextParts,
+  observationText,
 } from '../src/agentPresentation.ts'
+
+test('triage suggestions are distinct from confirmed causes and order links', () => {
+  assert.equal(observationText('DIAGNOSIS', 'INSUFFICIENT'), '排查方向 · 证据不足，暂缓定位')
+  assert.equal(observationText('DIAGNOSIS', 'CONFIRMED'), null)
+  assert.equal(observationText('ORDER_INCIDENT', 'I2'), '关联故障 · I2')
+})
 
 test('only unique, standalone evidence UUIDs are abbreviated', () => {
   const first = '1234abcd-1234-1234-1234-123456789abc',
