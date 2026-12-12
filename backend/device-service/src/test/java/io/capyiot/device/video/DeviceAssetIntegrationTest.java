@@ -278,6 +278,15 @@ class DeviceAssetIntegrationTest {
     assertThrows(ApiProblem.class,()->states.accept(report.apply("collector-local",at.minusSeconds(31)),0,0));
     assertEquals("APPLIED",states.accept(report.apply("collector-local",at),0,1));
     assertEquals("IGNORED_STALE",states.accept(report.apply("collector-local",at.minusSeconds(1)),0,2));
+    var snapshot = internal.runtime(new DeviceApi.Batch(List.of(id)));
+    var recovery = snapshot.devices().getFirst().cameraRecovery();
+    assertTrue(recovery.inService());
+    assertTrue(recovery.collectionEnabled());
+    assertEquals("AVAILABLE", recovery.deviceAccess());
+    assertEquals("AVAILABLE", recovery.streamStatus());
+    assertNotNull(recovery.checkedAt());
+    assertFalse(json.valueToTree(snapshot).toString().contains("SERIAL-FIXTURE"));
+    assertFalse(json.valueToTree(snapshot).toString().contains("collector-local"));
     assertEquals("ONLINE",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertEquals("UNKNOWN",store.db.queryForObject("SELECT operating_mode FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertThrows(ApiProblem.class,()->states.accept(new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","HEARTBEAT","HEARTBEAT",1,at,json.createObjectNode().put("bootId","collector-process"),"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion"),0,2));
@@ -285,6 +294,17 @@ class DeviceAssetIntegrationTest {
     assertEquals("UNKNOWN",store.db.queryForObject("SELECT connectivity_status FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertEquals("STALE",store.db.queryForObject("SELECT data_freshness FROM device_runtime_state WHERE device_id=?",String.class,id));
     assertEquals(0,store.db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE aggregate_id=? AND event_type='DeviceConnectionLost'",Integer.class,id));
+    sessions.create(new DeviceSessions.SessionCommand(id,created.path("deviceSecret").asText(),"next-camera-session"));
+    var replaced = internal.runtime(new DeviceApi.Batch(List.of(id))).devices().getFirst().cameraRecovery();
+    assertNull(replaced.checkedAt(), "A new session cannot inherit the old session's successful observation");
+    assertNull(replaced.streamStatus());
+    cameras.configure(supervisor,id,key(),new CameraConnections.Configure("collector-local","SERIAL-FIXTURE",false,2L));
+    var disabled = internal.runtime(new DeviceApi.Batch(List.of(id))).devices().getFirst().cameraRecovery();
+    assertTrue(disabled.inService());
+    assertFalse(disabled.collectionEnabled());
+    assertNull(disabled.checkedAt());
+    assets.updateDevice(supervisor,key(),id,new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.OUT_OF_SERVICE,3L));
+    assertFalse(internal.runtime(new DeviceApi.Batch(List.of(id))).devices().getFirst().cameraRecovery().inService());
   }
 
   @Test
@@ -1310,6 +1330,7 @@ class DeviceAssetIntegrationTest {
         1);
     var before = internal.runtime(new DeviceApi.Batch(List.of(id)));
     assertTrue(before.complete());
+    assertNull(before.devices().getFirst().cameraRecovery());
     assertEquals(1, before.devices().getFirst().requiredFaultPositions().size());
     var connection = before.devices().getFirst().requiredFaultPositions().getFirst();
     assertEquals("CONNECTIVITY", connection.streamKey());

@@ -92,9 +92,29 @@ public final class DeviceApi {
             ContractChecks.version(sessionEpoch); ContractChecks.version(sequence);
         }
     }
+    /** Only for physical cameras. An enabled binding alone does not establish a current observation. */
+    public record CameraRecovery(boolean inService, boolean collectionEnabled, String deviceAccess,
+                                 String streamStatus, Instant checkedAt) {
+        public CameraRecovery {
+            if (checkedAt == null) {
+                if (deviceAccess != null || streamStatus != null)
+                    throw new IllegalArgumentException("Camera observation requires a timestamp");
+            } else {
+                ContractChecks.text(deviceAccess, 24);
+                ContractChecks.text(streamStatus, 24);
+            }
+        }
+    }
     public record RuntimeState(String deviceId, String connectivityStatus, String operatingMode,
                                String dataFreshness, long stateVersion, Instant lastHeartbeatReceivedAt,
-                               Instant lastBusinessDataReceivedAt, List<ObservationPosition> requiredFaultPositions) {
+                               Instant lastBusinessDataReceivedAt, List<ObservationPosition> requiredFaultPositions,
+                               CameraRecovery cameraRecovery) {
+        public RuntimeState(String deviceId, String connectivityStatus, String operatingMode,
+                            String dataFreshness, long stateVersion, Instant lastHeartbeatReceivedAt,
+                            Instant lastBusinessDataReceivedAt, List<ObservationPosition> requiredFaultPositions) {
+            this(deviceId, connectivityStatus, operatingMode, dataFreshness, stateVersion,
+                 lastHeartbeatReceivedAt, lastBusinessDataReceivedAt, requiredFaultPositions, null);
+        }
         public RuntimeState {
             ContractChecks.id(deviceId); ContractChecks.text(connectivityStatus,32); ContractChecks.text(operatingMode,32);
             ContractChecks.text(dataFreshness,32); ContractChecks.version(stateVersion);

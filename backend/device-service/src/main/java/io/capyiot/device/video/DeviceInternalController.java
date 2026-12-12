@@ -55,11 +55,36 @@ class DeviceInternalController {
     DeviceApi.RuntimeResult runtime(DeviceApi.Batch body){return store.tx.execute(status->runtimeSnapshot(body));}
     private DeviceApi.RuntimeResult runtimeSnapshot(DeviceApi.Batch body){
         var result=new ArrayList<DeviceApi.RuntimeState>();boolean complete=true;
-        for(String id:body.deviceIds()){assets.device(id);var states=store.db.queryForList("SELECT * FROM device_runtime_state WHERE device_id=?",id);
+        for(String id:body.deviceIds()){
+            assets.device(id);
             var positions=store.db.queryForList("SELECT * FROM device_fault_position WHERE device_id=? ORDER BY stream_key LIMIT 1001",id);if(positions.size()>1000)complete=false;
             var required=positions.stream().limit(1000).map(p->new DeviceApi.ObservationPosition(p.get("event_id").toString(),p.get("stream_key").toString(),((Number)p.get("session_epoch")).longValue(),((Number)p.get("sequence_no")).longValue())).toList();
+            // Read the binding, runtime state and observation in the same snapshot as the fault
+            // positions. Never export the camera serial, address, credentials or collector identity.
+            var states=store.db.query("""
+                SELECT s.*, d.managed_source, d.asset_status, d.enabled AS asset_enabled,
+                       c.enabled AS collection_enabled, o.device_access, o.stream_status, o.checked_at
+                FROM device_runtime_state s JOIN device d ON d.id=s.device_id
+                LEFT JOIN camera_connection c ON c.device_id=d.id
+                LEFT JOIN camera_collection_state o ON o.device_id=c.device_id
+                  AND c.enabled=TRUE AND s.session_epoch=d.session_epoch
+                  AND CAST(o.collector_id AS BINARY)=CAST(c.collector_id AS BINARY)
+                  AND (o.device_access<>'AVAILABLE' OR CAST(o.serial_number AS BINARY)=CAST(c.expected_serial AS BINARY))
+                WHERE s.device_id=?
+                """, (row, index) -> {
+                DeviceApi.CameraRecovery camera=null;
+                if ("HIKVISION".equals(row.getString("managed_source"))) {
+                    camera=new DeviceApi.CameraRecovery(
+                        "IN_SERVICE".equals(row.getString("asset_status")) && row.getBoolean("asset_enabled"),
+                        row.getBoolean("collection_enabled"), row.getString("device_access"),
+                        row.getString("stream_status"), DbTime.instant(row.getObject("checked_at")));
+                }
+                return new DeviceApi.RuntimeState(id,row.getString("connectivity_status"),row.getString("operating_mode"),
+                    row.getString("data_freshness"),row.getLong("version"),DbTime.instant(row.getObject("last_heartbeat_received_at")),
+                    DbTime.instant(row.getObject("last_business_data_received_at")),required,camera);
+            },id);
             if(states.isEmpty()){complete=false;result.add(new DeviceApi.RuntimeState(id,"UNKNOWN","UNKNOWN","NO_DATA",0,null,null,required));continue;}
-            var s=states.getFirst();result.add(new DeviceApi.RuntimeState(id,s.get("connectivity_status").toString(),s.get("operating_mode").toString(),s.get("data_freshness").toString(),((Number)s.get("version")).longValue(),DbTime.instant(s.get("last_heartbeat_received_at")),DbTime.instant(s.get("last_business_data_received_at")),required));
+            result.add(states.getFirst());
         }return new DeviceApi.RuntimeResult(result,Instant.now(),complete);
     }
     @PostMapping("/internal/v1/events/evidence") ApiResponse<?> evidence(@AuthenticationPrincipal Jwt jwt,@RequestBody FaultApi.EvidenceRequest body,HttpServletRequest req){return ok(evidence(users.current(jwt),body),req);}

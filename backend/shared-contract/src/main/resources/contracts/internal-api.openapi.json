@@ -5234,6 +5234,19 @@
           "sequence"
         ]
       },
+      "DeviceApi.CameraRecovery": {
+        "type": "object",
+        "nullable": true,
+        "description": "Physical camera only. The observation fields are null until the current binding and session have reported.",
+        "properties": {
+          "inService": { "type": "boolean" },
+          "collectionEnabled": { "type": "boolean" },
+          "deviceAccess": { "type": "string", "nullable": true, "maxLength": 24 },
+          "streamStatus": { "type": "string", "nullable": true, "maxLength": 24 },
+          "checkedAt": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "required": ["inService", "collectionEnabled"]
+      },
       "DeviceApi.RuntimeState": {
         "type": "object",
         "properties": {
@@ -5264,6 +5277,9 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "cameraRecovery": {
+            "$ref": "#/components/schemas/DeviceApi.CameraRecovery"
           },
           "requiredFaultPositions": {
             "type": "array",

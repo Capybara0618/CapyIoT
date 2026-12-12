@@ -74,6 +74,20 @@ class InternalContractsTest {
         assertThat(mapper.readValue(mapper.writeValueAsBytes(value),WorkOrderApi.OperationResult.class)).isEqualTo(value);
     }
 
+    @Test void runtimeSnapshotKeepsLegacyStatesAndRejectsUndatedCameraSuccess() throws Exception {
+        var mapper=JsonMapper.builder().addModule(new JavaTimeModule()).build();
+        var legacy=mapper.readValue("""
+            {"deviceId":"IPC-1","connectivityStatus":"ONLINE","operatingMode":"NORMAL",
+             "dataFreshness":"FRESH","stateVersion":1,"requiredFaultPositions":[]}
+            """,DeviceApi.RuntimeState.class);
+        assertThat(legacy.cameraRecovery()).isNull();
+        var camera=new DeviceApi.CameraRecovery(true,true,"AVAILABLE","VERIFYING",now);
+        var state=new DeviceApi.RuntimeState("IPC-1","ONLINE","UNKNOWN","FRESH",2,now,now,List.of(),camera);
+        assertThat(mapper.readValue(mapper.writeValueAsBytes(state),DeviceApi.RuntimeState.class)).isEqualTo(state);
+        assertThatThrownBy(()->new DeviceApi.CameraRecovery(true,true,"AVAILABLE","AVAILABLE",null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test void platformGrantCannotAccidentallyAcquireBusinessScope() {
         assertThatThrownBy(()->new PlatformApi.Grant("g-1","SYS_ADMIN",PlatformApi.ScopeType.PARK,
                 "CAMPUS-A",List.of(),null)).isInstanceOf(IllegalArgumentException.class);
