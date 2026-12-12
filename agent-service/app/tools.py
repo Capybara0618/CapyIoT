@@ -16,6 +16,30 @@ from app.repository import fingerprint
 LOG = logging.getLogger("capyiot.agent.tools")
 
 
+def model_view(result):
+    """Compact the SDK tool reply only. Full proofs and the MCP contract stay unchanged."""
+    def compact(value):
+        if isinstance(value, list):
+            return [compact(item) for item in value]
+        if isinstance(value, dict):
+            return {k: compact(v) for k, v in value.items() if v is not None and v != ""}
+        return value
+
+    view = compact(result)
+    for ref in view.get("evidenceReferences", []):
+        # Object projections are for reauthorization and UI navigation. The
+        # model can cite only observations and needs the per-query evidenceId.
+        ref.pop("sourceObjects", None)
+    if result["toolName"] == "get_topology_context" and view.get("data"):
+        # A historical relation query joins current device rows. Never give
+        # the model those present-day fields as evidence of a historical state.
+        data = view["data"]
+        data["nodes"] = [{"deviceId": node["deviceId"]} for node in data["nodes"]]
+        for relation in data["relations"]:
+            relation.pop("direction", None)
+    return view
+
+
 def query_summary(name, data, empty, sampled):
     if empty:
         if data["total"]:
@@ -291,6 +315,7 @@ class ToolRunner(BusinessQueries):
                 result = await self.execute(name, arguments, ctx.deps)
                 if ctx.deps.inquiry is not None and result["status"] in {"SUCCEEDED", "EMPTY"}:
                     result["investigationProgress"] = ctx.deps.inquiry.progress()
+                    return model_view(result)
                 return result
 
             return Tool.from_schema(

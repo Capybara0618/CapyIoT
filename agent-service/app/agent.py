@@ -72,6 +72,7 @@ class AgentDeps:
     draft_requested: bool = False
     draft_plan: Investigation | None = field(default=None, repr=False)
     time_zone: str | None = None
+    reference_time: datetime | None = None
     inquiry: Inquiry | None = field(default=None, repr=False)
 
 
@@ -97,7 +98,9 @@ class QueryGuidance(AbstractCapability[AgentDeps]):
     async def before_model_request(self, ctx, request_context):
         guidance = ctx.deps.book.guidance()
         if ctx.deps.inquiry is not None:
-            guidance = " ".join(filter(None, [guidance, ctx.deps.inquiry.guidance()]))
+            inquiry = ctx.deps.inquiry
+            objective = "" if "ACCESS" in ctx.deps.book.conditions else inquiry.scope.guidance()
+            guidance = " ".join(filter(None, [guidance, objective, inquiry.guidance()]))
         if guidance:
             ctx.enqueue(
                 QueryNotice(
@@ -220,7 +223,7 @@ class OpsAgent:
 
         @self.agent.instructions
         def query_clock(ctx: RunContext[AgentDeps]) -> str:
-            now = datetime.now(UTC).replace(microsecond=0)
+            now = ctx.deps.reference_time or datetime.now(UTC).replace(microsecond=0)
             local = now.astimezone(timezone(timedelta(hours=8)))
             zone = ctx.deps.time_zone or "Asia/Shanghai"
             return (
@@ -271,8 +274,9 @@ class OpsAgent:
         deps.draft_plan = None
         deps.time_zone = conversation_zone(content) or getattr(history, "time_zone", None)
         deps.inquiry = make_inquiry()
-        if deps.inquiry is not None:
-            deps.inquiry.scope.begin(content, history)
+        deps.reference_time = datetime.now(UTC).replace(microsecond=0)
+        if deps.inquiry is not None and not deps.draft_requested:
+            deps.inquiry.scope.begin(content, history, now=deps.reference_time)
         usage = RunUsage()
         try:
             async with asyncio.timeout(self.settings.run_timeout_seconds):

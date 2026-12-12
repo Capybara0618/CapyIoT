@@ -86,6 +86,7 @@ class Inquiry:
 
     def observe(self, key, tool, args, data, reference):
         self.scope.observe(tool, args, data)
+        self.scope.record(tool, data, reference.observations)
         self.last_tool = tool
         self.last_page = (len(data["items"]), data["total"]) if "items" in data else None
         self.duplicate = False
@@ -157,6 +158,8 @@ class Inquiry:
             return "本轮已完成相同读取，请使用该次返回的原引用，只补缺失的范围或字段。"
         if self.last_tool == "failed":
             return "本次未取得新证据，只保留独立可核实的结论。不要把失败当作无记录或继续猜测对象。"
+        if self.scope.source_order and not self.last_tool:
+            return "输入编号指向来源记录，用户要查的是与它有关的故障。"
         if self.scope.ambiguous_time:
             return (
                 "上一轮有多个不同的事件时刻，本次尚未指明哪一次。"

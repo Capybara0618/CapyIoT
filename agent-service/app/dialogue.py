@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from app.business_queries import CONTRACTS
+from app.investigation_goal import PendingGoal, pending_goal
 
 OBJECT_FIELDS = ("deviceId", "incidentId", "workOrderId", "monitoringPointId", "areaId")
 SUBJECT_FIELDS = {
@@ -66,6 +67,8 @@ class DialogueHistory(list):
 
     time_zone: str | None = None
     event_options: tuple = ()
+    prior_instants: frozenset[str] = frozenset()
+    pending: PendingGoal | None = None
 
 
 def _identifier(value):
@@ -225,6 +228,20 @@ def history_messages(turns, settings):
             history.time_zone = conversation_zone(turn.get("question", ""))
         if not pairs:
             history.event_options = tuple(hint["eventTimes"])
+            history.pending = pending_goal(turn, hint)
+            # A snapshot can be a relative reference, but a range boundary cannot.
+            prior = {e["at"] for e in hint["eventTimes"]}
+            for query in hint["queries"]:
+                value = query.get("queryWindow", {}).get("asOf")
+                if query["tool"] != "get_topology_context" or not value:
+                    continue
+                try:
+                    parsed = datetime.fromisoformat(value)
+                except ValueError:
+                    continue
+                if parsed.tzinfo:
+                    prior.add(parsed.isoformat().replace("+00:00", "Z"))
+            history.prior_instants = frozenset(prior)
         pairs.append((
             ModelRequest(parts=[UserPromptPart(label)]),
             ModelResponse(parts=[TextPart(text)]),
