@@ -144,9 +144,9 @@ async function fixture(page: Page, readonly = false) {
         eligible: !state.blocked,
         checks: [
           {
-            code: 'ANOMALIES',
+            code: 'OBSERVATIONS',
             status: state.blocked ? 'BLOCKED' : 'PASS',
-            reason: '核查异常状态',
+            reason: state.blocked ? '尚未确认视频取流恢复' : '已核实',
             sourceCheckedAt: new Date().toISOString(),
           },
         ],
@@ -265,8 +265,14 @@ test('closure keeps human inputs on a new blocking observation', async ({ page }
   await d.getByRole('button', { name: '确认处理结果', exact: true }).click()
   await d.getByLabel('确认依据', { exact: true }).fill('现场已核查')
   const b = d.getByRole('button', { name: '确认结束处理', exact: true })
+  const result = d.getByLabel('处置结果', { exact: true })
+  await expect(result).toHaveValue('')
+  await expect(b).toBeDisabled()
+  await result.fill('已重新接线')
   await b.click()
   await expect(d.getByRole('alert')).toContainText('出现新观测')
+  await expect(d.locator('.issue-closure-blockers')).toContainText('尚未确认视频取流恢复')
+  await expect(result).toHaveValue('已重新接线')
   await expect(d.getByLabel('确认依据', { exact: true })).toHaveValue('现场已核查')
   await expect(b).toBeDisabled()
   expect(state.writes).toHaveLength(1)

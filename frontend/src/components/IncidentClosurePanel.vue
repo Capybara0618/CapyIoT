@@ -30,7 +30,7 @@ const read = useScopedRead((signal) =>
   ),
 )
 const reason = ref(''),
-  disposition = ref('现场处置完成并核查恢复'),
+  disposition = ref(''),
   busy = ref(false),
   error = ref('')
 const names: Record<string, string> = {
@@ -38,13 +38,11 @@ const names: Record<string, string> = {
   ANOMALIES: '设备异常是否已恢复',
   RESERVATIONS: '派修操作是否已核对',
   WORKORDERS: '维修与验收是否已完成',
-  OBSERVATIONS: '恢复状态是否已持续确认',
+  OBSERVATIONS: '设备观测是否充分',
 }
-watch(
-  [reason, disposition],
-  () => emit('dirtyChange', !!reason.value || disposition.value !== '现场处置完成并核查恢复'),
-  { immediate: true },
-)
+watch([reason, disposition], () => emit('dirtyChange', !!reason.value || !!disposition.value), {
+  immediate: true,
+})
 watch(busy, (value) => emit('busyChange', value), { immediate: true })
 onBeforeUnmount(() => {
   emit('dirtyChange', false)
@@ -52,14 +50,14 @@ onBeforeUnmount(() => {
 })
 async function close() {
   const snapshot = read.data.value
-  if (!snapshot?.eligible || busy.value) return
+  if (!snapshot?.eligible || busy.value || !reason.value.trim() || !disposition.value.trim()) return
   busy.value = true
   error.value = ''
   try {
     await command('/incidents/' + props.incidentId + '/close', {
       expectedVersion: snapshot.incidentVersion,
-      reason: reason.value,
-      resolvedDisposition: disposition.value,
+      reason: reason.value.trim(),
+      resolvedDisposition: disposition.value.trim(),
     })
     emit('closed')
   } catch (e) {
@@ -78,10 +76,10 @@ onMounted(() => void read.refresh())
     <p v-if="read.data.value?.eligible" class="video-notice">
       设备与维修记录已满足结束条件，请填写处理结果。
     </p>
-    <ul v-else-if="read.data.value" class="issue-closure-blockers">
+    <ul v-else-if="read.data.value" class="issue-closure-blockers" aria-live="polite">
       <li v-for="c in read.data.value.checks.filter((c) => c.status !== 'PASS')" :key="c.code">
-        {{ names[c.code] ?? '处理条件'
-        }}{{ c.status === 'UNKNOWN' ? '：暂时无法核实' : '：尚未满足' }}
+        <strong>{{ names[c.code] ?? '处理条件' }}</strong>
+        <div>{{ c.reason || (c.status === 'UNKNOWN' ? '暂时无法核实' : '尚未满足') }}</div>
       </li>
     </ul>
     <details>
@@ -110,10 +108,32 @@ onMounted(() => void read.refresh())
     <button type="button" :disabled="read.loading.value" @click="read.refresh()">重新核查</button>
     <p v-if="read.data.value && !read.data.value.eligible">完成以上事项后可重新核查。</p>
     <form class="video-form" @submit.prevent="close">
-      <label>处置结果<input v-model="disposition" required maxlength="64" /></label
-      ><label>确认依据<textarea v-model="reason" required maxlength="1000"></textarea></label>
+      <label
+        >处置结果<input
+          v-model="disposition"
+          required
+          maxlength="64"
+          placeholder="填写实际处理情况"
+      /></label>
+      <label
+        >确认依据<textarea
+          v-model="reason"
+          required
+          maxlength="1000"
+          placeholder="记录核查时间、方法和结果"
+        ></textarea>
+      </label>
       <p v-if="error" class="video-error" role="alert">{{ error }}</p>
-      <button class="primary" :disabled="busy || read.loading.value || !read.data.value?.eligible">
+      <button
+        class="primary"
+        :disabled="
+          busy ||
+          read.loading.value ||
+          !read.data.value?.eligible ||
+          !disposition.trim() ||
+          !reason.trim()
+        "
+      >
         {{ busy ? '正在核查并提交' : '确认结束处理' }}
       </button>
     </form>
