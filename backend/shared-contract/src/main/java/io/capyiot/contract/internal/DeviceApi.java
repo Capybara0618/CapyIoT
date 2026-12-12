@@ -1,5 +1,6 @@
 package io.capyiot.contract.internal;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
 
@@ -15,7 +16,8 @@ public final class DeviceApi {
         public VisiblePage {deviceIds=ContractChecks.ids(deviceIds,true);ContractChecks.optionalId(nextCursor);ContractChecks.required(checkedAt);}
     }
     /** Omit through for a point lookup. Ranges include both observation instants. */
-    public record NetworkPageRequest(String parkId,Instant asOf,String afterRelationId,Instant through) {
+    public record NetworkPageRequest(String parkId,Instant asOf,String afterRelationId,
+                                     @JsonInclude(JsonInclude.Include.NON_NULL) Instant through) {
         public NetworkPageRequest(String parkId,Instant asOf,String afterRelationId) {
             this(parkId,asOf,afterRelationId,null);
         }
@@ -24,7 +26,8 @@ public final class DeviceApi {
             if(through!=null && through.isBefore(asOf))throw new IllegalArgumentException("Reversed network history range");
         }
     }
-    public record NetworkPage(List<Relation> relations,String nextCursor,Instant asOf,Instant through) {
+    public record NetworkPage(List<Relation> relations,String nextCursor,Instant asOf,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) Instant through) {
         public NetworkPage(List<Relation> relations,String nextCursor,Instant asOf) {
             this(relations,nextCursor,asOf,null);
         }

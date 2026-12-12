@@ -257,7 +257,7 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
-  void physicalCameraReportsAreBoundFreshAndDoNotConfuseCollectorLossWithCameraLoss() {
+  void physicalCameraReportsAreBoundFreshAndDoNotConfuseCollectorLossWithCameraLoss() throws Exception {
     var created=create("REAL-CAMERA",DeviceType.IPC,"AREA-1-1",Map.of());
     String id=created.path("device").path("deviceId").asText();
     var config=new CameraConnections.Configure("collector-local","SERIAL-FIXTURE",true,0L);
@@ -267,17 +267,25 @@ class DeviceAssetIntegrationTest {
     assertThrows(ApiProblem.class,()->cameras.configure(actor("REPAIR_TECH","ASSIGNED_TO_ME","CAMPUS-A",List.of()),id,key(),new CameraConnections.Configure("other","SERIAL-FIXTURE",true,1L)));
     assets.updateDevice(supervisor,key(),id,new UpdateDevice(null,null,null,null,null,null,null,null,AssetStatus.IN_SERVICE,1L));
     var session=sessions.create(new DeviceSessions.SessionCommand(id,created.path("deviceSecret").asText(),"real-session"));
-    Instant at=Instant.now();
+    Instant at=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
     java.util.function.BiFunction<String,Instant,io.capyiot.contract.VideoDeviceEvent> report=(collector,time)->{
       var payload=json.createObjectNode().put("collectorId",collector).put("resourceType","DEVICE").put("resourceKey","device")
           .put("deviceAccess","AVAILABLE").put("streamStatus","AVAILABLE").put("serialNumber","SERIAL-FIXTURE");
       return new io.capyiot.contract.VideoDeviceEvent(key(),1,id,"real-session","CAMERA_REPORT",io.capyiot.contract.CameraReport.STREAM,
-          time.equals(at)?1:2,time,payload,"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at,key(),"device-ingestion");
+          time.equals(at)?1:2,time,payload,"CAMPUS-A","IPC","HIKVISION",session.sessionEpoch(),session.credentialVersion(),at.plusMillis(100),key(),"device-ingestion");
     };
     assertThrows(ApiProblem.class,()->states.accept(report.apply("unbound",at),0,0));
     assertThrows(ApiProblem.class,()->states.accept(report.apply("collector-local",at.minusSeconds(31)),0,0));
     assertEquals("APPLIED",states.accept(report.apply("collector-local",at),0,1));
     assertEquals("IGNORED_STALE",states.accept(report.apply("collector-local",at.minusSeconds(1)),0,2));
+    for (var kind : List.of("DeviceConnectionRestored","DeviceObservationAccepted")) {
+      var body = json.readTree(store.db.queryForObject(
+          "SELECT payload_json FROM outbox_event WHERE aggregate_id=? AND event_type=?",
+          String.class, id, kind)).path("body");
+      assertEquals(at, json.treeToValue(body.path("occurredAt"), Instant.class));
+      assertEquals(at, json.treeToValue(body.path("receivedAt"), Instant.class));
+      assertEquals(at.plusMillis(100), json.treeToValue(body.path("ingestedAt"), Instant.class));
+    }
     var snapshot = internal.runtime(new DeviceApi.Batch(List.of(id)));
     var recovery = snapshot.devices().getFirst().cameraRecovery();
     assertTrue(recovery.inService());

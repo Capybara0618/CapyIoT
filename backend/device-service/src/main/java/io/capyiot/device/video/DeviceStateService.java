@@ -98,11 +98,13 @@ public class DeviceStateService {
         long version=((Number)state.get("version")).longValue()+1;
         if(!connection.equals(state.get("connectivity_status"))) {
             transition(e,"CONNECTIVITY",state.get("connectivity_status").toString(),connection,version);
-            if(!connection.equals("UNKNOWN"))events.append(connection.equals("ONLINE")?"DeviceConnectionRestored":"DeviceConnectionLost",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.occurredAt(),"occurredAt",e.occurredAt()));
+            // Keep the original ordering field. The ingestion timestamp is separate so a delayed
+            // physical sample cannot masquerade as an immediate observation during correlation.
+            if(!connection.equals("UNKNOWN"))events.append(connection.equals("ONLINE")?"DeviceConnectionRestored":"DeviceConnectionLost",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"receivedAt",e.occurredAt(),"occurredAt",e.occurredAt(),"ingestedAt",e.receivedAt()));
         }
         store.db.update("INSERT INTO camera_collection_state(device_id,collector_id,device_access,stream_status,checked_at,received_at,model,firmware,serial_number) VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE collector_id=VALUES(collector_id),device_access=VALUES(device_access),stream_status=VALUES(stream_status),checked_at=VALUES(checked_at),received_at=VALUES(received_at),model=VALUES(model),firmware=VALUES(firmware),serial_number=VALUES(serial_number)",e.deviceId(),p.path("collectorId").asText(),access,p.path("streamStatus").asText(),ts(e.occurredAt()),ts(e.receivedAt()),p.path("model").asText(null),p.path("firmware").asText(null),p.path("serialNumber").asText(null));
         store.db.update("UPDATE device_runtime_state SET connectivity_status=?,operating_mode='UNKNOWN',data_freshness='FRESH',last_business_data_received_at=?,last_heartbeat_received_at=?,session_epoch=?,version=?,updated_at=? WHERE device_id=?",connection,ts(e.occurredAt()),connection.equals("ONLINE")?ts(e.occurredAt()):state.get("last_heartbeat_received_at"),e.sessionEpoch(),version,ts(e.receivedAt()),e.deviceId());
-        events.append("DeviceObservationAccepted",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"eventType",e.eventType(),"payload",p,"streamKey",e.streamKey(),"sequence",e.sequence(),"sessionEpoch",e.sessionEpoch(),"occurredAt",e.occurredAt(),"receivedAt",e.occurredAt(),"stateVersion",version));
+        events.append("DeviceObservationAccepted",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"eventType",e.eventType(),"payload",p,"streamKey",e.streamKey(),"sequence",e.sequence(),"sessionEpoch",e.sessionEpoch(),"occurredAt",e.occurredAt(),"receivedAt",e.occurredAt(),"ingestedAt",e.receivedAt(),"stateVersion",version));
         events.append("DeviceRuntimeStateChanged",e.deviceId(),e.parkId(),null,Map.of("eventId",e.eventId(),"stateVersion",version,"connectivityStatus",connection,"receivedAt",e.occurredAt()));
         return "APPLIED";
     }
