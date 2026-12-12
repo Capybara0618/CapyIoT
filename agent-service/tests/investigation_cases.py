@@ -125,7 +125,14 @@ def order(identity, status, result=None):
         ],
         "acceptanceRecords": []
         if not result
-        else [{"acceptanceId": "review-" + identity, "result": result, "acceptedAt": LATE}],
+        else [
+            {
+                "acceptanceId": "review-" + identity,
+                "result": result,
+                "acceptedAt": LATE,
+                "comment": "按维修记录核验",
+            }
+        ],
     }
     return query("get_maintenance_history", {"deviceId": "dev-" + identity}, page(row))
 
