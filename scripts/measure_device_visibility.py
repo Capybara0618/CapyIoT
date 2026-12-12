@@ -240,7 +240,7 @@ def read_receipts(target, ids):
       SET time_zone='+00:00';
       SELECT d.event_id,d.device_id,d.processing_status,ROUND(UNIX_TIMESTAMP(d.received_at)*1000),
              ROUND(UNIX_TIMESTAMP(o.created_at)*1000),ROUND(UNIX_TIMESTAMP(i.processed_at)*1000),
-             o.status,d.sequence_no
+             o.status,d.sequence_no,ROUND(UNIX_TIMESTAMP(o.sent_at)*1000)
       FROM device_db.device_event d
       LEFT JOIN device_db.outbox_event o ON o.aggregate_id=d.device_id
        AND o.event_type='DeviceObservationAccepted'
@@ -250,7 +250,7 @@ def read_receipts(target, ids):
     """)
     receipts = {}
     for line in rows.splitlines():
-        event, dev, state, at, created, processed, outbox, seq = line.split("\t")
+        event, dev, state, at, created, processed, outbox, seq, sent_at = line.split("\t")
         if event in receipts:
             raise ValueError("Duplicate downstream observation")
         receipts[event] = dict(
@@ -260,6 +260,7 @@ def read_receipts(target, ids):
             sequence=int(seq),
             outbox=outbox,
             created=None if created == "NULL" else int(created),
+            sentAtMs=None if sent_at == "NULL" else int(sent_at),
             processed=None if processed == "NULL" else int(processed),
         )
     return receipts
@@ -272,6 +273,7 @@ def evaluate(sent, receipts, selected, samples, faults):
     alerts = {(dev, at): poll["atMs"] for poll in faults for dev, at in poll["changes"]}
     eligible = [s for s in sent if s["kind"] == "normal"]
     delays, alarm_delays, dispatch, stored, finished = [], [], [], [], []
+    relay, downstream = [], []
     invalid, matches = [], []
     for row in sent:
         key = row["eventId"]
@@ -283,17 +285,30 @@ def evaluate(sent, receipts, selected, samples, faults):
             or data["device"] != row["deviceId"]
             or data["sequence"] != row["sequence"]
             or data["state"] != ("APPLIED" if applied else "IGNORED_STALE")
-            or (applied and (data["processed"] is None or data["outbox"] != "SENT"))
             or (not applied and data["created"] is not None)
         ):
             invalid.append(key)
             continue
+        # An API sample can be valid while the relay or rule engine is behind.
+        # Keep that observation, but still fail delivery verification on timeout.
+        if applied and (
+            data["processed"] is None
+            or data["created"] is None
+            or data["outbox"] != "SENT"
+        ):
+            invalid.append(key)
         if row["kind"] != "normal":
             continue
         start = millis(row["sentAt"])
         dispatch.append(start - millis(row["plannedAt"]))
-        stored.append(data["created"] - data["at"])
-        finished.append(data["processed"] - data["at"])
+        if data["created"] is not None:
+            stored.append(data["created"] - data["at"])
+            if data.get("sentAtMs") is not None:
+                relay.append(data["sentAtMs"] - data["created"])
+            if data["processed"] is not None:
+                downstream.append(data["processed"] - data["created"])
+        if data["processed"] is not None:
+            finished.append(data["processed"] - data["at"])
         if data["device"] in selected:
             seen = visible.get((data["device"], data["at"]))
             if seen is not None:
@@ -316,6 +331,10 @@ def evaluate(sent, receipts, selected, samples, faults):
         pollingHttpMs=distribution([r["durationMs"] for r in samples]),
         publisherDriftMs=distribution(dispatch),
         ingressToOutboxInsertMs=distribution(stored),
+        # SENT is recorded *after* the broker ack. The subscriber may already
+        # have consumed the message then, so never subtract SENT from Inbox.
+        outboxInsertToSentMs=distribution(relay),
+        outboxInsertToInboxMs=distribution(downstream),
         ingressToInboxInsertMs=distribution(finished),
         matches=matches,
     )
@@ -372,11 +391,28 @@ def audit_run(fleet, args):
             ]
             if not sent:
                 raise RuntimeError("No publications recorded")
-            deadline = time.monotonic() + 60
+            publish_done = time.monotonic()
+            deadline = publish_done + 60
+            drain = []
             ids = {row["eventId"] for row in sent}
             while True:
                 receipts = read_receipts(fleet.target, ids)
                 result = evaluate(sent, receipts, selected, samples, alarms)
+                drain.append(
+                    dict(
+                        afterPublishMs=round((time.monotonic() - publish_done) * 1000),
+                        missingEvents=len(ids - receipts.keys()),
+                        pendingOutbox=sum(
+                            r["outbox"] != "SENT"
+                            for r in receipts.values() if r["state"] == "APPLIED"
+                        ),
+                        pendingInbox=sum(
+                            r["processed"] is None
+                            for r in receipts.values() if r["state"] == "APPLIED"
+                        ),
+                        missingSamples=result["missingSamples"],
+                    )
+                )
                 if (
                     not result["invalid"]
                     and not result["missingSamples"]
@@ -392,6 +428,7 @@ def audit_run(fleet, args):
         for watcher in watchers:
             watcher.result()
     result["publicationExitCode"] = status.returncode
+    write_json(path / "drain.json", drain)
     result["schedule"] = list(map(str, cmd[14:]))
     write_json(path / "receipts.json", receipts)
     write_json(path / "results.json", result)

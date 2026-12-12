@@ -52,6 +52,19 @@ class IngressVisibilityTest(unittest.TestCase):
         self.assertEqual(distribution([])["p95"], None)
         self.assertEqual(distribution(range(1, 21))["p95"], 19)
 
+    def test_a_visible_state_does_not_hide_a_stalled_delivery(self):
+        r = self.score(outbox="PENDING", processed=None)
+        self.assertEqual(r["invalid"], ["one"])
+        self.assertEqual(r["missingSamples"], 0)
+        self.assertEqual(r["deviceVisibleMs"]["p95"], 222)
+        self.assertEqual(r["outboxInsertToInboxMs"]["samples"], 0)
+        self.assertIsNone(self.score(created=None)["ingressToOutboxInsertMs"]["p95"])
+
+    def test_inbox_can_arrive_before_the_relay_records_success(self):
+        r = self.score(sentAtMs=191)
+        self.assertEqual(r["outboxInsertToSentMs"]["p95"], 6)
+        self.assertEqual(r["outboxInsertToInboxMs"]["p95"], 3)
+
     def test_replay_and_stale_are_not_successful_latency_samples(self):
         duplicate = dict(self.row, kind="duplicate")
         older = dict(self.row, kind="stale", eventId="two")
