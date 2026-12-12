@@ -1,10 +1,25 @@
 <script setup lang="ts">
-import { nextTick, watch } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { toolLabels, type AgentRun } from '../agentChat'
-import { evidenceLinks } from '../agentPresentation'
+import { evidenceLinks, observationText } from '../agentPresentation'
 import { formatTime } from '../domain'
 import { ExternalLink } from 'lucide-vue-next'
 const props = defineProps<{ run: AgentRun; selectedId?: string }>()
+const sources = computed(() =>
+  props.run.contentStatus === 'VISIBLE'
+    ? props.run.evidenceReferences.map((evidence) => ({
+        ...evidence,
+        links: evidenceLinks(evidence),
+        readings: (evidence.observations ?? [])
+          .slice(0, 48)
+          .map((item) => ({
+            ...item,
+            text: observationText(item.kind, item.value),
+          }))
+          .filter((item) => item.text),
+      }))
+    : [],
+)
 watch(
   () => props.selectedId,
   async (id) => {
@@ -23,10 +38,11 @@ watch(
       本次回答没有可展示的来源证据。
     </p>
     <article
-      v-for="(evidence, index) in run.evidenceReferences"
+      v-for="(evidence, index) in sources"
       :id="'agent-evidence-' + run.runId + '-' + evidence.evidenceId"
       :key="evidence.evidenceId"
       :class="{ selected: selectedId === evidence.evidenceId }"
+      :aria-current="selectedId === evidence.evidenceId ? 'true' : undefined"
     >
       <header>
         <span class="agent-evidence-number">{{ index + 1 }}</span>
@@ -39,7 +55,27 @@ watch(
         摄像机采样于 {{ formatTime(evidence.observedAt) }}
       </time>
       <time :datetime="evidence.retrievedAt">查询于 {{ formatTime(evidence.retrievedAt) }}</time>
-      <p v-if="evidence.truncated" class="agent-evidence-incomplete">
+      <div v-if="evidence.readings.length" class="agent-readings">
+        <div v-for="(item, i) in evidence.readings.slice(0, 4)" :key="i">
+          <strong>{{ item.subjectId }}</strong><span>{{ item.text }}</span>
+          <time
+            v-if="item.at && item.at !== evidence.observedAt && item.at !== evidence.retrievedAt"
+            :datetime="item.at"
+            >{{ formatTime(item.at) }}</time
+          >
+        </div>
+        <details v-if="evidence.readings.length > 4">
+          <summary>另有 {{ evidence.readings.length - 4 }} 条核查记录</summary>
+          <div v-for="(item, i) in evidence.readings.slice(4)" :key="i">
+            <strong>{{ item.subjectId }}</strong><span>{{ item.text }}</span>
+            <time :datetime="item.at">{{ formatTime(item.at) }}</time>
+          </div>
+        </details>
+      </div>
+      <p
+        v-if="evidence.truncated || evidence.observationsTruncated"
+        class="agent-evidence-incomplete"
+      >
         返回内容已截取，请缩小查询范围后核实。
       </p>
       <p v-else-if="evidence.completeness === 'INCOMPLETE'" class="agent-evidence-incomplete">
@@ -50,9 +86,10 @@ watch(
       </p>
       <div class="agent-evidence-links">
         <RouterLink
-          v-for="(link, i) in evidenceLinks(evidence)"
+          v-for="link in evidence.links"
           :key="link.path + JSON.stringify(link.query)"
           :to="{ path: link.path, query: link.query }"
+          :title="link.label"
           >{{
             link.path === '/topology'
               ? '查看关联拓扑'
@@ -61,10 +98,8 @@ watch(
                 : link.path === '/alarms'
                   ? '查看异常'
                   : '查看工单'
-          }}<span
-            v-if="evidenceLinks(evidence).filter((item) => item.path === link.path).length > 1"
-          >
-            {{ i + 1 }}</span
+          }}<span v-if="evidence.links.filter((item) => item.path === link.path).length > 1">
+            {{ link.label }}</span
           ><ExternalLink :size="12" aria-hidden="true"
         /></RouterLink>
       </div>

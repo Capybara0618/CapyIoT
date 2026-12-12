@@ -239,6 +239,53 @@ async function fixture(
   return { state, draft }
 }
 
+test('核查结果安全显示 Markdown 和对象入口，引用定位到观测记录', async ({ page }) => {
+  const { state } = await fixture(page)
+  const run = state.runs[0]!
+  run.answer!.facts[0]!.statement =
+    '**入口交换机** 的 `sw1` 状态异常。\n\n![示例](https://example.invalid/a.png) [跳转](javascript:alert(1))'
+  Object.assign(run.evidenceReferences[0]!, {
+    observations: [{ kind: 'CONNECTIVITY', subjectId: 'sw1', value: 'OFFLINE', at: run.startedAt }],
+  })
+  await page.goto('/assistant/c1')
+  const body = page.locator('.agent-markdown').first()
+  await expect(body.locator('strong')).toHaveText('入口交换机')
+  await expect(body.locator('code')).toHaveText('sw1')
+  await expect(body.locator('img,a,script')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '设备 sw1' })).toHaveAttribute(
+    'href',
+    '/devices?id=sw1',
+  )
+  const citation = page.getByRole('button', { name: '查看证据 1' }).first()
+  await citation.click()
+  await expect(page.locator('.agent-evidence-list article[aria-current=true]')).toContainText(
+    '连接 · 离线',
+  )
+  await expect(citation).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('复制时保留事实对应的编号，浏览器拒绝复制后给出恢复提示', async ({ page }) => {
+  await fixture(page)
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          if (sessionStorage.getItem('copied')) throw new Error('Denied')
+          sessionStorage.setItem('copied', text)
+        },
+      },
+    }),
+  )
+  await page.goto('/assistant/c1')
+  await page.getByRole('button', { name: '复制回答' }).click()
+  await expect(page.getByRole('button', { name: '已复制回答' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('copied'))).toContain(
+    '入口设备存在异常 [1]',
+  )
+  await page.locator('.agent-copy-button').first().click()
+  await expect(page.getByRole('status').filter({ hasText: '复制未完成' })).toBeVisible()
+})
+
 test('新对话居中输入，建议只填入，发送后保留真实查询过程', async ({ page }) => {
   const { state } = await fixture(page, { count: 0 })
   await page.goto('/assistant?issueKey=incident:i1')

@@ -35,22 +35,22 @@ export function evidenceLinks(reference: EvidenceReference) {
   for (const object of (reference.sourceObjects ?? []).slice(0, 8)) {
     if (
       !identity(object.sourceId) ||
-      !['DEVICE', 'INCIDENT', 'WORK_ORDER'].includes(object.sourceType)
+      !['DEVICE', 'INCIDENT', 'WORK_ORDER', 'ANOMALY'].includes(object.sourceType)
     )
       continue
     const target = {
       DEVICE: { path: '/devices', label: '设备' },
       INCIDENT: { path: '/alarms', label: '故障' },
+      ANOMALY: { path: '/alarms', label: '异常' },
       WORK_ORDER: { path: '/workorders', label: '工单' },
-    }[object.sourceType as 'DEVICE' | 'INCIDENT' | 'WORK_ORDER']
+    }[object.sourceType as 'DEVICE' | 'INCIDENT' | 'WORK_ORDER' | 'ANOMALY']
     if (target)
       links.push({
         ...target,
         label: target.label + ' ' + object.sourceId,
-        query:
-          object.sourceType === 'INCIDENT'
-            ? { issueKey: 'incident:' + object.sourceId }
-            : { id: object.sourceId },
+        query: ['INCIDENT', 'ANOMALY'].includes(object.sourceType)
+          ? { issueKey: object.sourceType.toLowerCase() + ':' + object.sourceId }
+          : { id: object.sourceId },
       })
   }
   const device = reference.sourceObjects?.find(
@@ -63,4 +63,93 @@ export function evidenceLinks(reference: EvidenceReference) {
       query: { deviceId: device.sourceId },
     })
   return links
+}
+
+const dimensions: Record<string, string> = {
+  DEVICE_MATCH: '匹配设备',
+  CONNECTIVITY: '连接',
+  CONNECTIVITY_CHANGE: '连接变化',
+  MONITORING: '监测',
+  ACCESS: '设备访问',
+  STREAM: '视频取流',
+  ANOMALY: '异常',
+  INCIDENT: '故障',
+  ORDER: '工单',
+  REPAIR: '维修记录',
+  ACCEPTANCE: '验收',
+  ROOT_CAUSE: '根因',
+  DISPOSITION: '处置',
+  NETWORK: '网络上联',
+  POWER: '供电上游',
+  VIDEO: '录像关联',
+  COMMON_UPSTREAM: '共同上联的下游',
+  LINKED_DEVICES: '关联设备',
+  RESULT_COUNT: '匹配记录',
+  PAGE: '本次返回 / 全部',
+}
+const stateNames: Record<string, string> = {
+  ONLINE: '在线',
+  OFFLINE: '离线',
+  UNKNOWN: '未知',
+  RUNNING: '监测中',
+  INTERRUPTED: '监测中断',
+  UNREACHABLE: '不可达',
+  AUTH_FAILED: '认证失败',
+  VERIFYING: '待核实',
+  NOT_CHECKED: '未检查',
+  ERROR: '出错',
+  UNAVAILABLE: '不可用',
+  OPEN: '待处理',
+  ACTIVE: '活动中',
+  RECOVERED: '已恢复',
+  CLOSED: '已关闭',
+  PROCESSING: '处理中',
+  NO_DISPATCH: '无需派修',
+  CONFIRMED: '已确认',
+  UNCONFIRMED: '未确认',
+  CANDIDATE: '候选',
+  ASSIGNED: '已派发',
+  IN_PROGRESS: '维修中',
+  PASS: '验收通过',
+  REJECTED: '已拒绝',
+  PENDING_REVIEW: '待研判',
+  PENDING_CLOSE: '待关闭',
+}
+export function observationText(kind: string, value: string) {
+  if (!Object.hasOwn(dimensions, kind)) return null
+  const label = dimensions[kind]
+  if (kind === 'ORDER' && value === 'VERIFYING') return '工单 · 待验收'
+  if (kind === 'ACCESS' && value === 'AVAILABLE') return '设备访问 · 可访问'
+  if (kind === 'STREAM' && value === 'AVAILABLE') return '视频取流 · 采样时收到 RTP'
+  const translate = (v: string) => (Object.hasOwn(stateNames, v) ? stateNames[v] : v)
+  if (kind === 'CONNECTIVITY_CHANGE')
+    return label + ' · ' + value.split('>').map(translate).join(' → ')
+  const state = [
+    'CONNECTIVITY',
+    'MONITORING',
+    'ACCESS',
+    'STREAM',
+    'ORDER',
+    'INCIDENT',
+    'ANOMALY',
+    'ROOT_CAUSE',
+    'DISPOSITION',
+    'ACCEPTANCE',
+  ].includes(kind)
+  return label + ' · ' + (state ? translate(value) : value)
+}
+
+export function answerObjects(answer: AgentAnswer, references: EvidenceReference[]) {
+  const selected = new Set(
+    [...answer.facts, ...answer.inferences].flatMap((claim) => claim.evidenceIds),
+  )
+  const unique = new Map<string, ReturnType<typeof evidenceLinks>[number]>()
+  for (const id of selected) {
+    const source = references.find((item) => item.evidenceId === id)
+    if (!source) continue
+    for (const link of evidenceLinks(source)) {
+      if (link.path !== '/topology') unique.set(link.label, link)
+    }
+  }
+  return Array.from(unique.values())
 }

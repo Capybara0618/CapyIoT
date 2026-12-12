@@ -17,6 +17,9 @@ export interface EvidenceReference {
   completeness?: string
   truncated?: boolean | null
   sourceObjects: EvidenceObject[]
+  sourceId?: string
+  observations?: { kind: string; subjectId: string; value: string; at: string }[]
+  observationsTruncated?: boolean
 }
 export interface AgentClaim {
   statement: string
@@ -116,7 +119,10 @@ export const getRun = (id: string, signal?: AbortSignal) =>
     signal: signal ?? AbortSignal.timeout(30000),
   })
 export const cancelRun = (id: string) =>
-  request<AgentRun>('/agent/runs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+  request<AgentRun>('/agent/runs/' + encodeURIComponent(id) + '/cancel', {
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+  })
 
 export async function sendMessage(
   conversationId: string,

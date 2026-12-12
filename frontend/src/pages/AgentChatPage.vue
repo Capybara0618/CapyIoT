@@ -479,6 +479,11 @@ async function submitWithContext() {
                 />
                 <AgentAnswer
                   :run="turn.run"
+                  :selected="
+                    panelRunId === turn.run.runId && panelTab === 'evidence'
+                      ? evidenceId
+                      : undefined
+                  "
                   @evidence="(selected) => showResult(turn.run!, 'evidence', selected)"
                 />
                 <p v-if="['FAILED', 'TIMED_OUT'].includes(turn.run.status)" class="video-notice">

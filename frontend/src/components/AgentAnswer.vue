@@ -1,10 +1,28 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Copy, Check, ChevronRight, BookOpen } from 'lucide-vue-next'
+import { computed, ref, onBeforeUnmount } from 'vue'
+import {
+  Copy,
+  Check,
+  ChevronRight,
+  BookOpen,
+  Monitor,
+  CircleAlert,
+  ClipboardList,
+  ArrowUpRight,
+  RotateCcw,
+} from 'lucide-vue-next'
 import type { AgentRun } from '../agentChat'
-import { visibleAnswer } from '../agentPresentation'
-const props = defineProps<{ run: AgentRun }>()
-const emit = defineEmits<{ evidence: [id?: string] }>()
+import { answerObjects, visibleAnswer } from '../agentPresentation'
+import AgentMarkdown from './AgentMarkdown'
+const props = defineProps<{
+  run: AgentRun
+  selected?: string
+  regenerate?: boolean
+  busy?: boolean
+}>()
+const emit = defineEmits<{ evidence: [id?: string]; regenerate: [] }>()
+let reset: ReturnType<typeof setTimeout> | undefined
+onBeforeUnmount(() => clearTimeout(reset))
 const copied = ref(false),
   copyError = ref('')
 const answer = computed(() =>
@@ -22,6 +40,9 @@ const sections = computed(() =>
 )
 const evidenceNumber = (id: string) =>
   props.run.evidenceReferences.findIndex((item) => item.evidenceId === id) + 1
+const objects = computed(() =>
+  answer.value ? answerObjects(answer.value, props.run.evidenceReferences) : [],
+)
 async function copy() {
   if (!answer.value) return
   const value = answer.value
@@ -30,23 +51,44 @@ async function copy() {
       [
         ...sections.value
           .filter((s) => s.claims.length)
-          .map((s) => s.title + '\n' + s.claims.map((c) => c.statement).join('\n')),
+          .map(
+            (s) =>
+              s.title +
+              '\n' +
+              s.claims
+                .map(
+                  (c) =>
+                    c.statement +
+                    ' ' +
+                    c.evidenceIds.map((id) => '[' + evidenceNumber(id) + ']').join(''),
+                )
+                .join('\n'),
+          ),
         value.recommendations.length ? '建议操作\n' + value.recommendations.join('\n') : '',
         value.unknowns.length ? '仍需核查\n' + value.unknowns.join('\n') : '',
+        ...props.run.evidenceReferences.map(
+          (source, index) =>
+            '[' + (index + 1) + '] ' + source.summary + ' · 查询于 ' + source.retrievedAt,
+        ),
       ]
         .filter(Boolean)
         .join('\n\n'),
     )
     copied.value = true
+    clearTimeout(reset)
+    reset = setTimeout(() => {
+      copied.value = false
+    }, 2000)
     copyError.value = ''
   } catch {
+    copied.value = false
     copyError.value = '复制未完成，请选择文字复制。'
   }
 }
 </script>
 <template>
   <div v-if="run.contentStatus === 'NO_EVIDENCE'" class="video-notice" role="status">
-    本次没有取得可复核的证据，暂时无法给出结论。请核对查询对象和时间范围后重试。
+    本次没有取得可复核的证据，暂时无法给出结论。请补充设备编号、故障号或工单号，并注明要查询的时间段。
   </div>
   <div v-else-if="run.contentStatus === 'RECHECK_UNAVAILABLE'" class="video-notice" role="status">
     暂时无法复核来源，回答和引用已隐藏。请稍后刷新对话。
@@ -62,10 +104,12 @@ async function copy() {
       <h3>{{ section.title }}</h3>
       <ul>
         <li v-for="(claim, index) in section.claims" :key="index">
-          <span>{{ claim.statement }}</span><button
+          <AgentMarkdown :text="claim.statement" /><button
             v-for="id in claim.evidenceIds"
             :key="id"
             class="agent-citation"
+            :aria-pressed="selected === id"
+            :title="run.evidenceReferences[evidenceNumber(id) - 1]?.summary"
             :aria-label="'查看证据 ' + evidenceNumber(id)"
             @click="emit('evidence', id)"
           >
@@ -76,16 +120,41 @@ async function copy() {
     </section>
     <section v-if="answer.recommendations.length">
       <h3>建议操作</h3>
-      <ul>
-        <li v-for="(item, index) in answer.recommendations" :key="index">{{ item }}</li>
-      </ul>
+      <ol>
+        <li v-for="(item, index) in answer.recommendations" :key="index">
+          <AgentMarkdown :text="item" />
+        </li>
+      </ol>
     </section>
     <section v-if="answer.unknowns.length" class="agent-unknowns">
       <h3>仍需核查</h3>
       <ul>
-        <li v-for="(item, index) in answer.unknowns" :key="index">{{ item }}</li>
+        <li v-for="(item, index) in answer.unknowns" :key="index">
+          <AgentMarkdown :text="item" />
+        </li>
       </ul>
     </section>
+    <nav v-if="objects.length" aria-label="关联业务对象" class="agent-objects">
+      <RouterLink
+        v-for="item in objects.slice(0, 6)"
+        :key="item.label"
+        :to="{ path: item.path, query: item.query }"
+      >
+        <component
+          :is="
+            item.path === '/devices'
+              ? Monitor
+              : item.path === '/alarms'
+                ? CircleAlert
+                : ClipboardList
+          "
+          :size="15"
+          aria-hidden="true"
+        />
+        <span>{{ item.label }}</span><ArrowUpRight :size="13" aria-hidden="true" />
+      </RouterLink>
+      <button v-if="objects.length > 6" class="link" @click="emit('evidence')">更多关联对象</button>
+    </nav>
     <div class="agent-answer-tools">
       <button
         v-if="run.evidenceReferences.length"
@@ -101,6 +170,14 @@ async function copy() {
         @click="copy"
       >
         <Check v-if="copied" :size="14" /><Copy v-else :size="14" />{{ copied ? '已复制' : '复制' }}
+      </button>
+      <button
+        v-if="regenerate"
+        class="agent-copy-button"
+        :disabled="busy"
+        @click="emit('regenerate')"
+      >
+        <RotateCcw :size="14" />重新生成
       </button>
     </div>
     <p v-if="copyError" role="status" class="video-muted">{{ copyError }}</p>
