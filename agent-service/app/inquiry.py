@@ -87,16 +87,18 @@ class Inquiry:
             return "本次未取得新证据，只保留独立可核实的结论。不要把失败当作无记录或继续猜测对象。"
         if not self.last_tool:
             return (
-                "先按每个对象拆分所问的维度和时间，优先直查。用户明确给出的设备编号、历史中标为 "
-                "deviceId 的编号，即使形似优先级，也只能按设备查。仅用户明确筛选优先级才填 priority。"
-                "不要为已知 ID 先搜索列表，不要为一个问题固定遍历所有工具。"
+                "按本轮每个子问题要核实的业务事实分别确定编号角色，不根据前缀、形状猜测。"
+                "未标类型的编号，问根因、关联设备清单或派修决定，按 incidentId 直查 get_incident_detail；"
+                "问工单验收按 workOrderId 查 get_maintenance_history；问访问、视频或上联按 deviceId 查相应工具。"
+                "仅用户明确筛选优先级才填 priority。"
+                "本轮另给位置、方位或名称，即使有指代词也须按新线索 query_devices，不能沿用旧 ID。"
                 "工具返回的 investigationProgress 仅提示已查对象和可选字段，仍须引用原观察。"
             )
         if self.last_page is not None and not self.last_page[0]:
             if self.last_page[1]:
                 return "当前页为空但仍有记录，只有需要明细时才改查有效页。"
             if self.last_tool == "query_devices":
-                return "名称检索没有匹配。用户已给出设备编号时按编号直接查询，不能把编号当作名称。"
+                return "名称无匹配。先核对所问业务对象，根因和当前关联设备需要按故障编号查详情。"
             return "本次筛选无记录。保留范围限定，不能用空结果代替另一种业务证据。"
         notes = {
             "get_device_detail": "该设备已定位。按目标逐台核对所问字段，齐全才收尾。异常恢复另查异常，采集缺口不能推断离线。",
@@ -113,7 +115,7 @@ class Inquiry:
                 return "多项匹配时先按本轮指定条件区分。范围查询逐一回答，单个目标仍不唯一才请用户明确。"
             if self.last_page == (1, 1):
                 return "已唯一匹配的设备无需用户再次确认。按对应 deviceId 继续原问题，核实视频、访问或监测须查详情。"
-            return "设备关键词不匹配 ID。用户已经给出明确 ID 时按 ID 查询，不猜测其他对象。"
+            return "编号类型取决于用户所问的业务记录，勿猜测成设备编号。"
         return notes.get(self.last_tool, "")
 
     def finish(self, plan: Investigation) -> Investigation:

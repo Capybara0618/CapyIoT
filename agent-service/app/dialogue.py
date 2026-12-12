@@ -2,6 +2,7 @@
 
 import json
 import re
+import unicodedata
 from datetime import datetime
 
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
@@ -31,6 +32,38 @@ EVENT_SOURCES = {
     "REPAIR": "get_maintenance_history",
     "ACCEPTANCE": "get_maintenance_history",
 }
+
+_ZONE_RULE = re.compile(
+    r"(?:本对话|本次对话|本轮对话|整个对话|会话|后续|全程|统一|所有时间|时区|时间均)"
+    r"(?:都|统一|均|请|采用|使用|按照|为|是|用|按|以|设为|改用|:){0,5}"
+    r"(北京时间|东八区|Asia/Shanghai|UTC(?:[+-]\d{1,2}(?::?\d{2})?)?|GMT|协调世界时)"
+    r"(?![+\-\d:])",
+    re.IGNORECASE,
+)
+
+
+def conversation_zone(question):
+    """Only a declared conversation-wide clock, never arbitrary user content."""
+    normalized = re.sub(r"\s+", "", unicodedata.normalize("NFKC", question))
+    normalized = re.sub(r'“[^”]*”|「[^」]*」|"[^"]*"|`[^`]*`', "", normalized)
+    for value in reversed(_ZONE_RULE.findall(normalized)):
+        if value.upper() in {"UTC", "GMT", "协调世界时"}:
+            return "UTC"
+        if value.upper() in {"北京时间", "东八区", "ASIA/SHANGHAI"}:
+            return "Asia/Shanghai"
+        offset = re.fullmatch(r"UTC([+-])(\d{1,2})(?::?(\d{2}))?", value.upper())
+        if offset:
+            sign, hour, minute = offset.groups()
+            hour, minute = int(hour), int(minute or 0)
+            if minute < 60 and hour * 60 + minute <= 14 * 60:
+                return f"UTC{sign}{hour:02}:{minute:02}"
+    return None
+
+
+class DialogueHistory(list):
+    """Native SDK messages with a validated time-zone preference for the run clock."""
+
+    time_zone: str | None = None
 
 
 def _identifier(value):
@@ -141,6 +174,7 @@ def history_messages(turns, settings):
     """Only whole turns. Never silently resolve a pronoun across a suppressed turn."""
     remaining = settings.max_context_chars
     pairs = []
+    history = DialogueHistory()
     for turn in reversed(turns):
         if 2 * (len(pairs) + 1) > settings.max_context_messages:
             break
@@ -152,8 +186,11 @@ def history_messages(turns, settings):
         remaining -= len(label) + len(text)
         if remaining < 0:
             break
+        if not history.time_zone:
+            history.time_zone = conversation_zone(turn.get("question", ""))
         pairs.append((
             ModelRequest(parts=[UserPromptPart(label)]),
             ModelResponse(parts=[TextPart(text)]),
         ))
-    return [message for pair in reversed(pairs) for message in pair]
+    history.extend(message for pair in reversed(pairs) for message in pair)
+    return history

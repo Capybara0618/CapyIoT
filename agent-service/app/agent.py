@@ -32,6 +32,7 @@ from pydantic_ai.usage import RunUsage
 
 from app.business_client import BusinessApiClient, Principal
 from app.config import Settings
+from app.dialogue import conversation_zone
 from app.draft_intent import requested_proposal
 from app.errors import ServiceError
 from app.inquiry import Inquiry, make_inquiry
@@ -69,6 +70,7 @@ class AgentDeps:
     book: EvidenceBook = field(default_factory=EvidenceBook, repr=False)
     query_fingerprints: set[str] = field(default_factory=set, repr=False)
     draft_requested: bool = False
+    time_zone: str | None = None
     inquiry: Inquiry | None = field(default=None, repr=False)
 
 
@@ -216,12 +218,14 @@ class OpsAgent:
         logging.getLogger("httpx2").setLevel(logging.WARNING)
 
         @self.agent.instructions
-        def query_clock() -> str:
+        def query_clock(ctx: RunContext[AgentDeps]) -> str:
             now = datetime.now(UTC).replace(microsecond=0)
             local = now.astimezone(timezone(timedelta(hours=8)))
+            zone = ctx.deps.time_zone or "Asia/Shanghai"
             return (
                 f"本轮查询参考时刻为 {now.isoformat()}，北京时间 {local.isoformat()}。"
-                f"未明确时区的自然日按北京时间，工具统一传 UTC。查询跨度上限为 {settings.max_query_days} 天。"
+                f"当前问题明确指定的时区优先，其余日期和钟点按{zone}解释。"
+                f"工具统一传 UTC。查询跨度上限为 {settings.max_query_days} 天。"
             )
 
         @self.agent.output_validator
@@ -241,6 +245,7 @@ class OpsAgent:
         if not content.strip() or len(content) > self.settings.max_input_chars:
             raise ServiceError("INVALID_ARGUMENT", 400, "消息为空或超出输入上限")
         deps.draft_requested = requested_proposal(content)
+        deps.time_zone = conversation_zone(content) or getattr(history, "time_zone", None)
         deps.inquiry = make_inquiry()
         usage = RunUsage()
         try:

@@ -35,7 +35,7 @@ CONTRACTS = {
         s.IncidentIdentity,
         s.IncidentDetail,
         "fault",
-        "读取故障证据和根因状态；候选根因不等于已确认根因。",
+        "核对故障根因、当前关联设备、处置决定时，按对应记录编号查详情。候选根因不等于已确认根因。当前设备以仍有效的 anomalyLinks 为准，不能用拓扑替代。",
     ),
     "query_incidents": (
         s.QueryIncidents,

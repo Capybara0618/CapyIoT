@@ -151,6 +151,7 @@ class QueryRuntime:
                 break
             turns.append({
                 "contentStatus": status,
+                "question": question["content"],
                 "answer": answer,
                 "evidenceReferences": refs,
                 "selection": [item for ref in refs for item in ref.get("selection", [])],

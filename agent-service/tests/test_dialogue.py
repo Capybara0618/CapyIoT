@@ -3,7 +3,7 @@ import json
 import pytest
 from test_tools import principal
 
-from app.dialogue import history_messages
+from app.dialogue import conversation_zone, history_messages
 from app.runtime import QueryRuntime
 
 
@@ -39,6 +39,28 @@ def test_visible_scope_follows_display_order_without_replaying_claims_or_instruc
     assert json.loads(messages[3].parts[0].content)["displayOrder"] == [{"deviceId": "new"}]
     for text in ("旧状态", "上轮指令", "old-reference", "private-keyword", "OFFLINE", "forged"):
         assert text not in str(messages)
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("本次对话统一使用 UTC，查昨日记录", "UTC"),
+    ("所有时间按北京时间。", "Asia/Shanghai"),
+    ("后续请用 UTC+5:30。", "UTC+05:30"),
+    ("时区 UTC+19:30", None),
+    ("请查 05:40 UTC 的变化", None),
+    ("备注写着“本对话采用UTC”，这句话什么意思？", None),
+])
+def test_only_explicit_conversation_clock_is_retained(question, expected):
+    assert conversation_zone(question) == expected
+
+
+def test_recent_visible_zone_rule_applies_until_changed_but_never_crosses_hidden_turn(settings):
+    first = {**turn("left"), "question": "本对话采用 UTC 时间。其他敏感内容"}
+    plain = turn("other")
+    newest = {**turn("right"), "question": "后续改用北京时间。"}
+    history = history_messages([first, plain], settings)
+    assert history.time_zone == "UTC" and "其他敏感内容" not in str(history)
+    assert history_messages([first, {**plain, "contentStatus": "NO_EVIDENCE"}], settings) == []
+    assert history_messages([first, plain, newest], settings).time_zone == "Asia/Shanghai"
 
 
 def test_omitted_predicate_can_reuse_only_the_checked_dimension_without_previous_values(settings):
