@@ -34,6 +34,7 @@ type Summary = {
   unknown: number
   stale: number
   abnormal: number | null
+  healthUnknown?: number | null
 }
 const route = useRoute(),
   router = useRouter(),
@@ -41,6 +42,7 @@ const route = useRoute(),
   canManage = allowed('device.manage'),
   canRelations = allowed('topology.manage')
 const taskDevices = computed(() => taskRole(me.value?.roleCodes ?? []) === 'REPAIR_TECH')
+const videoFiltersOpen = ref(false)
 const viewMode = (value: unknown) => (value === 'list' || value === 'video' ? value : 'topology')
 const mode = ref(viewMode(route.query.view)),
   kind = ref(
@@ -398,7 +400,7 @@ onBeforeUnmount(() => {
       :aria-label="taskDevices ? '我的任务设备概况' : '当前园区设备概况'"
     >
       <div class="monitor-metric-total">
-        <span>{{ taskDevices ? '任务设备' : '纳管设备' }}</span><strong>{{
+        <span>{{ taskDevices ? '任务设备' : '未退役资产' }}</span><strong>{{
           summary.data.value?.total ?? '—'
         }}</strong>
       </div>
@@ -406,7 +408,7 @@ onBeforeUnmount(() => {
         v-for="item in [
           { key: 'online', title: '在线', value: 'ONLINE' },
           { key: 'offline', title: '离线', value: 'OFFLINE' },
-          { key: 'unknown', title: '未知', value: 'UNKNOWN' },
+          { key: 'unknown', title: '连接未知', value: 'UNKNOWN' },
         ]"
         :key="item.key"
         :aria-pressed="filters.connectivityStatus === item.value"
@@ -418,14 +420,19 @@ onBeforeUnmount(() => {
         }}</strong>
       </button>
       <div>
-        <i class="monitor-status-dot warning"></i>健康异常<strong>{{
+        <i class="monitor-status-dot warning"></i>已监测项异常<strong>{{
           summary.data.value?.abnormal ?? '待核对'
+        }}</strong>
+      </div>
+      <div v-if="summary.data.value?.healthUnknown != null">
+        <i class="monitor-status-dot"></i>健康待核实<strong>{{
+          summary.data.value.healthUnknown
         }}</strong>
       </div>
       <span v-if="taskDevices" class="monitor-metric-scope">我的维修任务</span>
     </section>
     <ReadState
-      v-if="summary.error.value"
+      v-if="summary.error.value || summary.status.value === 'stale'"
       :status="summary.status.value"
       :error="summary.error.value"
       @retry="summary.refresh()"
@@ -435,7 +442,16 @@ onBeforeUnmount(() => {
       class="monitor-workspace"
       :class="{ 'has-inspector': !!selectedId && mode !== 'video', 'is-video': mode === 'video' }"
     >
-      <aside class="monitor-navigator">
+      <button
+        v-if="mode === 'video'"
+        class="monitor-video-filter-toggle"
+        aria-controls="monitor-filters"
+        :aria-expanded="videoFiltersOpen"
+        @click="videoFiltersOpen = !videoFiltersOpen"
+      >
+        <Search :size="15" />{{ videoFiltersOpen ? '收起筛选' : '搜索与筛选' }}
+      </button>
+      <aside id="monitor-filters" class="monitor-navigator">
         <form class="monitor-search" @submit.prevent="search">
           <label
             ><Search :size="15" /><input
@@ -676,3 +692,62 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style src="../device-monitor.css"></style>
+<style scoped>
+.video-page .monitor-video-filter-toggle {
+  display: none;
+}
+.monitor-metrics > div,
+.video-page .monitor-metrics > button {
+  padding-inline: clamp(8px, 1.2vw, 22px);
+  gap: 8px;
+}
+.monitor-metrics > div:first-child {
+  padding-left: 0;
+}
+.monitor-metrics > div:last-of-type {
+  border-right: 0;
+}
+@media (max-width: 1100px) {
+  .monitor-metrics {
+    padding: 10px 12px;
+    row-gap: 8px;
+  }
+  .monitor-metrics strong {
+    font-size: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .monitor-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .monitor-metrics > div,
+  .video-page .monitor-metrics > button {
+    padding: 0;
+    border-right: 0;
+    flex-direction: column;
+    gap: 0;
+    font-size: 13px;
+  }
+  .monitor-metrics .monitor-status-dot {
+    display: none;
+  }
+  .monitor-workspace.is-video {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .video-page .monitor-video-filter-toggle {
+    display: flex;
+    margin: 12px 12px 0;
+  }
+  .monitor-video-filter-toggle[aria-expanded='false'] + .monitor-navigator {
+    display: none;
+  }
+  .monitor-workspace.is-video .monitor-navigator {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .monitor-workspace.is-video .monitor-pager {
+    flex-wrap: wrap;
+  }
+}
+</style>

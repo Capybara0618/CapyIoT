@@ -131,7 +131,7 @@ async function fixture(page: Page, readonly = false, taskMode: 'empty' | 'assign
                   unknown: 0,
                   abnormal: 0,
                 }
-              : { total: 124, online: 120, offline: 3, unknown: 1, abnormal: 2 },
+              : { total: 124, online: 120, offline: 3, unknown: 1, abnormal: 2, healthUnknown: 4 },
           )
     if (path === '/topology/monitor') {
       if (state.fail)
@@ -765,8 +765,9 @@ test('维修任务设备保留状态与详情，筛选无结果可恢复且不�
   await expect(page.getByRole('button', { name: '登记设备', exact: true })).toHaveCount(0)
 })
 
-async function physicalPreviewFixture(page: Page) {
-  await fixture(page)
+async function physicalPreviewFixture(page: Page, expired = false) {
+  const state = await fixture(page)
+  state.nodes.find((d) => d.deviceId === 'ipc')!.managedSource = 'HIKVISION'
   await page.route('**/api/v1/devices/ipc', (route) =>
     route.fulfill({
       json: {
@@ -775,6 +776,13 @@ async function physicalPreviewFixture(page: Page) {
           ...device('ipc', '实机测试摄像头'),
           managedSource: 'HIKVISION',
           cameraConnection: { enabled: true, collectorId: 'camera-local' },
+          cameraObservation: {
+            collectorId: 'camera-local',
+            deviceAccess: 'AVAILABLE',
+            streamStatus: expired ? 'AVAILABLE' : 'AUTH_FAILED',
+            monitoringStatus: 'RUNNING',
+            checkedAt: new Date(Date.now() - (expired ? 61000 : 0)).toISOString(),
+          },
         },
       },
     }),
@@ -793,15 +801,45 @@ test('实时视频嵌入监控页面，按需播放并可返回拓扑', async ({
   })
   await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
   await expect(page.getByRole('region', { name: '园区摄像机实时视频' })).toBeVisible()
+  await expect(page.locator('.monitor-video-device')).toContainText('海康实机')
+  await expect(page.locator('.monitor-camera-item[aria-pressed="true"]')).toContainText('海康实机')
+  const observation = page.getByRole('region', { name: '真实摄像头采集' })
+  await expect(observation).toContainText('可访问')
+  await expect(observation).toContainText('取流认证失败')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(requests).toBe(0)
   await page.getByRole('button', { name: '播放', exact: true }).click()
   await expect(page.locator('.live-dialog')).toContainText('设备预览已停用')
   await expect(page.locator('.live-dialog')).not.toContainText('不保存录像')
+  await expect(observation).toContainText('取流认证失败')
   await page.getByRole('link', { name: '查看拓扑', exact: true }).click()
   await expect(page.locator('.live-dialog')).toHaveCount(0)
   await expect(page.locator('.monitor-node')).toHaveCount(4)
   expect(requests).toBe(1)
+})
+
+test('窄屏视频页隐藏过期采集结果，保留独立预览与设备筛选', async ({ page }) => {
+  await physicalPreviewFixture(page, true)
+  await page.getByRole('button', { name: '查看实时视频', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const section = page.getByRole('region', { name: '园区摄像机实时视频' })
+  const observation = section.getByRole('region', { name: '真实摄像头采集' })
+  await expect(observation).toContainText('监测中断')
+  await expect(observation.getByText('状态待核实', { exact: true })).toHaveCount(2)
+  await expect(observation).not.toContainText('已收到视频数据')
+  await expect(section.getByRole('button', { name: '播放', exact: true })).toBeVisible()
+  expect(
+    await section.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1,
+    ),
+  ).toBe(true)
+  const search = page.getByRole('textbox', { name: '搜索设备' })
+  await expect(search).toBeHidden()
+  await page.getByRole('button', { name: '搜索与筛选' }).click()
+  await expect(search).toBeVisible()
+  await page.getByRole('button', { name: '收起筛选' }).click()
+  await expect(search).toBeHidden()
 })
 
 test('离开视频视图取消未完成请求，切换账号释放播放器', async ({ page }) => {
@@ -834,12 +872,54 @@ test('离开视频视图取消未完成请求，切换账号释放播放器', as
 test('模拟摄像机保留状态与园区关系，不伪造视频流', async ({ page }) => {
   const state = await fixture(page)
   await page.getByRole('button', { name: '实时视频', exact: true }).click()
-  await expect(page.getByText('暂无视频')).toBeVisible()
+  await expect(page.locator('.monitor-video-device')).toContainText('模拟设备')
+  await expect(page.getByText('模拟摄像机不提供实时画面')).toBeVisible()
+  await expect(page.locator('.monitor-video-placeholder')).toContainText(
+    '模拟器上报的心跳和状态数据',
+  )
+  await expect(page.getByRole('region', { name: '真实摄像头采集' })).toHaveCount(0)
   await expect(page.locator('.live-dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '办公摄像机', exact: false }).click()
   await expect(page.locator('.monitor-video-device')).toContainText('办公摄像机')
   expect(state.requests.filter((path) => path.includes('live-preview'))).toEqual([])
   expect(state.writes).toEqual([])
+})
+
+test('实机采集未启用时说明原因，不提供无效的播放操作', async ({ page }) => {
+  const state = await fixture(page)
+  Object.assign(
+    state.nodes.find((d) => d.deviceId === 'ipc')!,
+    {
+      managedSource: 'HIKVISION',
+      cameraConnection: { enabled: false, collectorId: 'camera-local' },
+    },
+  )
+  await page.getByRole('button', { name: '实时视频', exact: true }).click()
+  await expect(page.locator('.monitor-video-device')).toContainText('海康实机')
+  await expect(page.getByText('采集未启用，暂时无法预览')).toBeVisible()
+  await expect(page.locator('.live-dialog')).toHaveCount(0)
+  expect(state.requests.filter((path) => path.includes('live-preview'))).toEqual([])
+})
+
+test('来源缺失时不推断实机或模拟设备，不请求预览', async ({ page }) => {
+  const state = await fixture(page)
+  state.nodes.find((d) => d.deviceId === 'ipc')!.managedSource = ''
+  await page.getByRole('button', { name: '实时视频', exact: true }).click()
+  await expect(page.locator('.monitor-video-device')).toContainText('来源待核实')
+  await expect(page.getByText('尚未确认视频来源')).toBeVisible()
+  await expect(page.locator('.live-dialog, .camera-observation')).toHaveCount(0)
+  expect(state.requests.filter((path) => path.includes('live-preview'))).toEqual([])
+})
+
+test('监控总览区分连接与健康未知，切换视频不把园区统计改成摄像机数量', async ({ page }) => {
+  await fixture(page)
+  await page.getByRole('button', { name: '实时视频', exact: true }).click()
+  await expect(page.locator('.monitor-camera-item')).toHaveCount(2)
+  const metrics = page.getByRole('region', { name: '当前园区设备概况' })
+  await expect(metrics).toContainText(/未退役资产\s*124/)
+  await expect(metrics).toContainText(/连接未知\s*1/)
+  await expect(metrics).toContainText(/已监测项异常\s*2/)
+  await expect(metrics).toContainText(/健康待核实\s*4/)
 })
 
 test('周期刷新不重置视频视图或触发额外播放', async ({ page }) => {
