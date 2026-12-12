@@ -284,6 +284,7 @@ test('关联路径说明发生顺序，根因提交仅引用主动选择且仍�
   await expect(why).toContainText('根因尚未确认')
   await expect(why).toContainText('影响范围可能不完整')
   await expect(why).toContainText('尚未计入影响范围')
+  await expect(why).toContainText('待核查设备 1')
   await expect(why).not.toContainText(/0\.95|95%|not-in-list/)
   await why.getByText(/事发时的直连关系/).click()
   await expect(why.getByText('比上游早 8 秒')).toBeVisible()

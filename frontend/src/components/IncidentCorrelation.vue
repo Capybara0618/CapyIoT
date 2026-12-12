@@ -7,6 +7,15 @@ import type { Issue } from '../video'
 const props = defineProps<{ issue: Issue }>()
 const devices = computed(() => new Map(props.issue.devices.map((d) => [d.deviceId, d.name])))
 const candidates = computed(() => props.issue.detail?.correlationCandidates ?? [])
+const clueNumbers = computed(() => {
+  const numbers = new Map<string, number>()
+  for (const candidate of candidates.value) {
+    for (const clue of candidate.lateClues ?? []) {
+      if (!numbers.has(clue.deviceId)) numbers.set(clue.deviceId, numbers.size + 1)
+    }
+  }
+  return numbers
+})
 function interval(seconds?: number) {
   if (seconds == null || !Number.isFinite(seconds)) return '时间差未知'
   if (seconds === 0) return '与上游同时'
@@ -44,9 +53,10 @@ function interval(seconds?: number) {
         <summary>新线索 · {{ item.lateClues.length }} 条，尚未计入影响范围</summary>
         <ol>
           <li v-for="(clue, i) in item.lateClues" :key="i">
-            <span>{{ devices.get(clue.deviceId) ?? '待核查设备' }}</span><span>{{
-              formatTime(clue.observedAt)
+            <span>{{
+              devices.get(clue.deviceId) ?? `待核查设备 ${clueNumbers.get(clue.deviceId)}`
             }}</span>
+            <span>{{ formatTime(clue.observedAt) }}</span>
             <small>{{ clue.reason }}</small>
           </li>
         </ol>
