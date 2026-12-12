@@ -1,0 +1,257 @@
+"""Explicit opt-in first-answer evaluation using a synthetic read-only MCP park.
+
+Run the same three shift_*.py files in each revision. Group by dialogue when
+reporting results. Selection coverage alone is not a human task-quality grade.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import logging
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+from unittest.mock import patch
+
+from mcp.shared.memory import create_connected_server_and_client_session
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from investigation_eval import Frozen, Snapshot
+from shift_park import CLOCK, Park
+from shift_questions import DIALOGUES
+
+from app.agent import AgentDeps, OpsAgent
+from app.config import Settings
+from app.errors import ServiceError
+from app.mcp_client import QueryMCPClient
+from app.mcp_server import create_server
+from app.runtime import QueryRuntime
+from app.tools import ToolRunner
+
+
+class Store(Snapshot):
+    """Exercise production context construction and evidence rechecks, without a live DB."""
+
+    def __init__(self, key):
+        super().__init__(key, "OPS_SUPERVISOR", [])
+        self.site = Park()
+        self.messages = []
+        self.answers = {}
+        self.sources = defaultdict(list)
+
+    async def read(self, name, principal, correlation, *, identity=None, filters=None):
+        if principal != self.principal or correlation != self.name:
+            raise ServiceError("FORBIDDEN", 403, "No access")
+        return self.site.query(name, identity, filters)
+
+    def recent_messages(self, owner, conversation, limit):
+        return self.messages[-limit:]
+
+    def run_view(self, owner, run):
+        return {"answer": self.answers[run]}
+
+    def finish_tool(self, owner, run, call, result, provenance, result_hash, latency):
+        entry = self.calls[int(call.split("-")[-1]) - 1]
+        entry.update(status=result.status, errorCode=result.errorCode)
+        for ref in result.evidenceReferences:
+            self.sources[run].append(
+                {
+                    **ref.model_dump(mode="json"),
+                    "toolName": result.toolName,
+                    "authorizationVersion": provenance["authorizationVersion"],
+                    "arguments": provenance["arguments"],
+                    "resultHash": result_hash,
+                }
+            )
+
+    def evidence(self, owner, run):
+        return self.sources[run]
+
+    def remember(self, run, question, answer, selection):
+        self.answers[run] = answer
+        for ref in self.sources[run]:
+            ref["selection"] = [s for s in selection if s["evidenceId"] == ref["evidenceId"]]
+        self.messages.append({"runId": run, "role": "USER", "content": question})
+        if answer:
+            self.messages.append(
+                {
+                    "runId": run,
+                    "role": "ASSISTANT",
+                    "content": json.dumps(answer, ensure_ascii=False),
+                }
+            )
+
+
+def contains(observations, requirement):
+    kind, subject, value, *at = requirement.split()
+    for item in observations:
+        if at and item["at"] != "2026-12-08T" + at[0] + ":00Z":
+            continue
+        if (item["kind"], item["subjectId"], item["value"]) == (kind, subject, value):
+            return True
+        if (
+            kind == "NETWORK"
+            and item["kind"] == "COMMON_UPSTREAM"
+            and item["subjectId"] == value
+            and subject in item["value"].split(",")
+        ):
+            return True
+    return False
+
+
+def measure(answer, book, trace, expected, visible):
+    # Match only claims released by the application and backed by their own citation.
+    chosen = []
+    if answer and visible == "VISIBLE":
+        for claim in answer["facts"] + answer["inferences"]:
+            for key, (statement, _, _) in book.entries.items():
+                if key.evidenceId in claim["evidenceIds"] and statement == claim["statement"]:
+                    chosen.append(key.model_dump(mode="json"))
+    if expected == ["!FORBIDDEN"]:
+        covered = bool(
+            answer
+            and any(t.get("errorCode") == "FORBIDDEN" for t in trace)
+            and not chosen
+            and (visible != "VISIBLE" or answer["unknowns"])
+        )
+    else:
+        covered = all(contains(chosen, r) for r in expected)
+    return {"selected": chosen, "requirementsCovered": covered}
+
+
+class Meter(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.stats = {}
+
+    def emit(self, r):
+        if str(r.msg).startswith("run_usage ") and len(r.args) == 5:
+            self.stats[r.args[0]] = dict(
+                zip(
+                    ("requests", "toolCalls", "inputTokens", "outputTokens"),
+                    r.args[1:],
+                    strict=True,
+                )
+            )
+
+
+async def investigate(index, settings, dest, meter):
+    store = Store(f"conversation-{index}")
+    key = store.name
+    server = create_server(settings, store, store)
+    async with create_connected_server_and_client_session(server) as session:
+        gateway = QueryMCPClient(session, settings)
+        await gateway.validate_catalog()
+        runner = ToolRunner(settings, store, gateway=gateway)
+        ops = OpsAgent(settings, tools=runner.tools())
+        runtime = QueryRuntime(settings, store, runner, store, store, ops)
+        try:
+            for i, (content, rubric) in enumerate(DIALOGUES[index]):
+                run = key + f"-{i}"
+                target = dest / (run + ".json")
+                target.with_suffix(".started").touch(exist_ok=False)
+                store.calls = []
+                question = (
+                    "现在是 2026-12-08 09:00 UTC，本对话采用 UTC 时间。" if i == 0 else ""
+                ) + content
+                answer, error, visibility = None, None, None
+                deps = AgentDeps(store.principal, store, run, key)
+                started = time.monotonic()
+                history = await runtime.context(store.principal, key, run, key)
+                try:
+                    result = await ops.run(question, deps, history=history)
+                    answer = result.model_dump(mode="json")
+                    visibility, _ = await runtime.checked_evidence(
+                        store.principal, run, key, answer, stage="before_stream"
+                    )
+                except ServiceError as exc:
+                    error = exc.code
+                elapsed = round((time.monotonic() - started) * 1000)
+                store.remember(run, question, answer, getattr(deps.book, "selection", []))
+                report = {
+                    "dialogue": index,
+                    "turn": i,
+                    "question": content,
+                    "required": rubric,
+                    "error": error,
+                    "answer": answer if visibility == "VISIBLE" else None,
+                    "visibility": visibility,
+                    "trace": store.calls,
+                    "historyMessages": len(history),
+                    "elapsedMs": elapsed,
+                    "usage": meter.stats.get(run, {}),
+                    **measure(answer, deps.book, store.calls, rubric, visibility),
+                }
+                target.write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                print(run, error or visibility, flush=True)
+        finally:
+            await ops.close()
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--key-file", type=Path, required=True)
+    cli.add_argument("--report-dir", type=Path, required=True)
+    cli.add_argument("--revision", required=True)
+    cli.add_argument("--execute", action="store_true", required=True)
+    cli.add_argument("--offset", type=int, choices=[0, 1], required=True)
+    args = cli.parse_args()
+    folder = args.report_dir.resolve()
+    if "var" not in folder.parts or not args.key_file.is_file():
+        cli.error("Choose a private var report directory and an existing key file")
+    settings = Settings(
+        db_host="unused",
+        db_password="unused",
+        jwks_url="https://unused.invalid/jwks",
+        DEEPSEEK_MODEL="deepseek-flash",
+        DEEPSEEK_API_KEY=args.key_file.read_text(encoding="utf-8-sig").strip(),
+        DEEPSEEK_BASE_URL="https://api.deepseek.com",
+        max_model_requests=6,
+        max_tool_calls=6,
+        max_output_tokens=2048,
+        run_output_token_budget=8192,
+        model_timeout_seconds=60,
+        run_timeout_seconds=120,
+    )
+    folder.mkdir(exist_ok=False, parents=True)
+    test = Path(__file__).parent
+    hashes = {
+        n: hashlib.sha256((test / n).read_bytes()).hexdigest()
+        for n in (
+            "shift_eval.py",
+            "shift_park.py",
+            "shift_questions.py",
+            "investigation_cases.py",
+            "investigation_eval.py",
+        )
+    }
+    manifest = dict(
+        revision=args.revision,
+        model=settings.deepseek_model,
+        clock=CLOCK,
+        sessionCount=len(DIALOGUES),
+        scope="synthetic/MCP SDK/real model/read only",
+        inputs=hashes,
+    )
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    meter = Meter()
+    log = logging.getLogger("capyiot.agent")
+    log.addHandler(meter)
+    log.setLevel(logging.INFO)
+    with (
+        patch("app.tools.datetime", Frozen),
+        patch("app.tool_schemas.datetime", Frozen),
+        patch("app.agent.datetime", Frozen, create=True),
+    ):
+        # Concurrent processes start at opposite ends of each pair of dialogues.
+        for i in range(len(DIALOGUES)):
+            pair = i ^ args.offset
+            asyncio.run(investigate(pair, settings, folder, meter))
+
+
+if __name__ == "__main__":
+    main()
