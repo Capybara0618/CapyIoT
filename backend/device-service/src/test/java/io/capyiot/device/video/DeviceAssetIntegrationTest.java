@@ -257,6 +257,12 @@ class DeviceAssetIntegrationTest {
   }
 
   @Test
+  @org.junit.jupiter.api.condition.EnabledIfSystemProperty(named="capyiot.state.output", matches=".+")
+  void replayStateTransactions() throws Exception {
+    new DeviceStateReplay(this).write(java.nio.file.Path.of(System.getProperty("capyiot.state.output")));
+  }
+
+  @Test
   void physicalCameraReportsAreBoundFreshAndDoNotConfuseCollectorLossWithCameraLoss() throws Exception {
     var created=create("REAL-CAMERA",DeviceType.IPC,"AREA-1-1",Map.of());
     String id=created.path("device").path("deviceId").asText();
