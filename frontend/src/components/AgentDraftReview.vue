@@ -344,7 +344,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
   background: var(--accent-soft);
   padding: 4px 10px;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .draft-details {
   display: grid;
@@ -355,7 +355,7 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
 .draft-details dt,
 .draft-device-id {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .draft-details dd {
   margin: 5px 0 0;

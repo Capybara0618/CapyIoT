@@ -137,12 +137,12 @@
 }
 .video-page .inline-count {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 400;
   margin-left: 8px;
 }
 .asset-list-panel .panel-heading > .video-muted {
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .search-field {
   position: relative;
@@ -196,7 +196,7 @@
 }
 .video-table small {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .video-table .record-actions {
   text-align: right;
@@ -237,7 +237,7 @@
   align-items: start;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .task-summary p svg {
   margin-top: 4px;
@@ -246,7 +246,7 @@
 .task-summary a {
   display: inline-block;
   margin-top: 16px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .task-stepper {
   display: flex;
@@ -261,7 +261,7 @@
   gap: 8px;
   color: var(--text-muted);
   flex: 1;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .task-stepper li > span {
   display: grid;
@@ -301,14 +301,14 @@
 }
 .video-page .panel-heading h2 > .inline-count {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .advanced-filters {
   flex-basis: 100%;
   margin-top: 2px;
 }
 .video-page .advanced-filters > summary {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   margin-bottom: 0;
   width: fit-content;
@@ -349,7 +349,7 @@
 .topology-placeholder p {
   max-width: 430px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.9;
 }
 .connection-steps {
@@ -367,15 +367,15 @@
 .connection-steps li > span {
   display: block;
   color: var(--icon-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   margin-bottom: 8px;
 }
 .connection-steps strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 500;
 }
 .connection-steps p {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   margin-top: 5px;
 }
@@ -409,14 +409,14 @@
     gap: 8px;
   }
   .task-stepper li {
-    font-size: 11px;
+    font-size: var(--type-meta);
     gap: 6px;
   }
 }
 .section-eyebrow {
   display: block;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
   letter-spacing: 1px;
   margin-bottom: 8px;
 }
@@ -480,7 +480,7 @@
     content: attr(data-label);
     display: block;
     margin-bottom: 4px;
-    font-size: 11px;
+    font-size: var(--type-meta);
     color: var(--text-muted);
   }
   .video-page .responsive-records .record-identity {

@@ -60,7 +60,7 @@
 .observability-list small {
   color: var(--text-muted);
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 
 .scenario-workspace {
@@ -83,7 +83,7 @@
   gap: 5px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .scenario-form :is(input, select),
 .scenario-history select {
@@ -97,7 +97,7 @@
   min-height: 35px;
 }
 .scenario-hint {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .scenario-primary,
@@ -114,7 +114,7 @@
   border-radius: 6px;
   padding: 5px 10px;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .scenario-primary {
   border-color: var(--accent);
@@ -160,7 +160,7 @@
 .scenario-run-status span,
 .scenario-run-id {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .scenario-run-id {
   overflow-wrap: anywhere;
@@ -193,7 +193,7 @@
 .scenario-steps {
   display: grid;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .scenario-steps li {
@@ -222,7 +222,7 @@
 }
 .scenario-steps small {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .scenario-preview .topology-graph.compact {
   height: 340px;
@@ -239,7 +239,7 @@
   padding: 22px;
   color: var(--text-muted);
   text-align: center;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .scenario-idle {
   min-height: 205px;
@@ -252,7 +252,7 @@
   padding: 4px 13px;
   max-height: 260px;
   overflow-y: auto;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .scenario-list li,
 .observability-list li {
@@ -273,7 +273,7 @@
 .scenario-list time {
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
   white-space: nowrap;
 }
 
@@ -313,7 +313,7 @@
 .network-toolbar > small,
 .observability-status > span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .observability-status {
   margin-bottom: 10px;
@@ -349,7 +349,7 @@
   background: var(--panel-soft);
   color: var(--accent);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 
 .scenario-event-filter {
@@ -362,7 +362,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .drawer-alarm-links {
   list-style: none;
@@ -409,7 +409,7 @@
 .monitor-unavailable {
   padding: 10px 14px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .monitor-reading strong {
   color: var(--text);
@@ -426,7 +426,7 @@
   display: grid;
   place-items: center;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .monitor-unavailable {
   display: flex;

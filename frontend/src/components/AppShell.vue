@@ -127,6 +127,7 @@ onMounted(() => {
           <span>{{ page.title }}</span>
         </RouterLink>
       </nav>
+      <img src="/campus.svg" alt="" class="sidebar-art" />
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -170,7 +171,7 @@ onMounted(() => {
               :disabled="checking"
               @click="checkHealth"
             >
-              <RefreshCw :size="14" :class="{ spinning: checking }" />
+              <RefreshCw :size="17" :class="{ spinning: checking }" />
             </button>
           </div>
           <RouterLink

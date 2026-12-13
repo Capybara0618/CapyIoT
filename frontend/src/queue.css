@@ -36,7 +36,7 @@
 }
 .queue-tab-count {
   margin-left: 7px;
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 500;
 }
 .queue-toolbar {
@@ -70,7 +70,7 @@
   height: 40px;
   min-height: 40px;
   padding: 5px 29px 5px 35px;
-  font-size: 14px;
+  font-size: var(--type-body);
   border-radius: 6px;
   cursor: pointer;
   text-overflow: ellipsis;
@@ -91,7 +91,7 @@
   gap: 12px;
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .video-page .queue-icon-button {
   display: inline-flex;
@@ -120,7 +120,7 @@
   height: 40px;
   min-height: 40px;
   padding: 5px 11px;
-  font-size: 14px;
+  font-size: var(--type-body);
   border-radius: 6px;
 }
 .queue-filter-button span {
@@ -155,7 +155,7 @@
   flex: 1;
   min-height: 32px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--type-label);
   background: var(--surface-hover);
 }
 .queue-range-form {
@@ -165,7 +165,7 @@
 .video-page .queue-range-form input {
   min-height: 36px;
   padding: 6px 9px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .queue-range-actions {
   display: flex;
@@ -177,11 +177,11 @@
 .video-page .queue-range-actions button {
   min-height: 34px;
   padding: 5px 14px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .queue-filter-error {
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .queue-overflow-status {
   margin-left: auto;
@@ -192,7 +192,7 @@
   min-height: 32px;
   border: 0;
   padding: 5px;
-  font-size: 13px;
+  font-size: var(--type-list);
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -205,7 +205,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--type-label);
   padding: 4px 9px;
   border-radius: 5px;
   background: var(--accent-soft);
@@ -235,7 +235,7 @@
   padding: 14px 12px;
 }
 .queue-table td {
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .queue-table td:first-child {
   min-width: 235px;
@@ -243,14 +243,14 @@
 }
 .queue-table .queue-title {
   display: block;
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 550;
   line-height: 1.6;
 }
 .queue-table .queue-subtitle {
   display: block;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.6;
   margin-top: 3px;
   max-width: 410px;
@@ -269,13 +269,13 @@
 }
 .queue-panel .video-pager > span:first-child {
   margin-right: auto;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .video-page .queue-panel .video-pager button {
   min-height: 32px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .queue-panel .read-state {
   margin: 0;
@@ -296,7 +296,7 @@
 }
 .queue-panel .issue-stage {
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .queue-table .queue-empty {
   text-align: center;
@@ -311,7 +311,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 @media (max-width: 1280px) {
   .queue-tabs {

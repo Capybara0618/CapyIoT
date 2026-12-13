@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
 .issue-row-meta {
   display: block;
   color: var(--muted, #718096);
-  font-size: 13px;
+  font-size: var(--type-list);
   margin-top: 8px;
 }
 .issue-location {
@@ -337,7 +337,7 @@ onBeforeUnmount(() => {
 }
 .issue-device-list li span,
 .issue-history span {
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--muted, #718096);
 }
 .issue-history li {
@@ -367,7 +367,7 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .issue-updated {
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--muted, #718096);
 }
 </style>

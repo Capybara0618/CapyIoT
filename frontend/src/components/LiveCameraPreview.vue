@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
   border-radius: 20px;
   background: rgb(16 32 40 / 70%);
   color: #fff;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .live-tag i {
   width: 7px;

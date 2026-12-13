@@ -58,7 +58,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--type-list);
   white-space: nowrap;
   min-height: 34px;
   padding: 5px 10px;
@@ -91,7 +91,7 @@
   width: 100%;
   color: var(--accent);
   background: white;
-  font-size: 13px;
+  font-size: var(--type-list);
   min-height: 36px;
 }
 .agent-session-list section {
@@ -116,7 +116,7 @@
   width: 100%;
   min-height: 34px;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--type-list);
   outline: 0;
   border: 0;
   box-shadow: none;
@@ -125,7 +125,7 @@
 .agent-session-list time,
 .agent-answer-heading time {
   display: block;
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 400;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -135,7 +135,7 @@
 }
 .agent-session-list h2 {
   margin: 0 8px 10px;
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -146,7 +146,7 @@
   min-width: 0;
   padding: 10px 8px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .agent-session-list a span {
   overflow: hidden;
@@ -166,7 +166,7 @@
 .agent-history-empty {
   padding: 24px 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-conversation {
   display: flex;
@@ -198,7 +198,7 @@
 }
 .agent-welcome p {
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 .agent-context-row {
   padding: 18px 24px 0;
@@ -212,7 +212,7 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.5;
 }
 .agent-context-chip a {
@@ -254,7 +254,7 @@
   padding: 11px 16px;
   border-radius: 12px 12px 3px 12px;
   background: var(--accent-soft);
-  font-size: 14px;
+  font-size: var(--type-body);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -264,7 +264,7 @@
 .agent-sent-context {
   margin-top: 9px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-sent-context p {
   padding-top: 8px;
@@ -278,7 +278,7 @@
   margin-bottom: 16px;
 }
 .agent-answer-heading strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 550;
 }
 .agent-brand-mark {
@@ -292,7 +292,7 @@
 .agent-activity {
   margin-bottom: 20px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   border-radius: 7px;
   background: var(--surface-tint);
 }
@@ -317,7 +317,7 @@
   background: linear-gradient(110deg, var(--accent-soft), var(--surface-tint) 80%);
 }
 .agent-activity-count {
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-disclosure-chevron {
   margin-left: auto;
@@ -338,12 +338,12 @@
   gap: 8px;
 }
 .agent-activity li small {
-  font-size: 12px;
+  font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
 }
 .agent-activity li button.link {
   text-align: left;
-  font-size: 12px;
+  font-size: var(--type-label);
   overflow-wrap: anywhere;
 }
 .agent-activity li span:last-child {
@@ -366,7 +366,7 @@
 }
 .agent-answer h3 {
   margin: 0 0 7px;
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -376,7 +376,7 @@
 }
 .agent-answer li {
   padding: 3px 0;
-  font-size: 14px;
+  font-size: var(--type-body);
   line-height: 1.9;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -392,7 +392,7 @@
   margin-left: 3px;
   background: transparent;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-label);
   vertical-align: baseline;
 }
 .agent-answer-tools {
@@ -411,7 +411,7 @@
   padding: 4px 7px;
   border: 0;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .agent-source-button:hover,
@@ -433,13 +433,13 @@
   color: var(--accent);
 }
 .agent-draft-result strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 500;
 }
 .agent-draft-result small {
   display: block;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .agent-draft-result > span {
@@ -451,7 +451,7 @@
   gap: 5px;
   margin-left: auto;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-label);
   white-space: nowrap;
 }
 .agent-input-region {
@@ -492,7 +492,7 @@
   outline: none;
   box-shadow: none;
   resize: none;
-  font-size: 14px;
+  font-size: var(--type-body);
   line-height: 1.8;
 }
 .agent-page .is-welcome .agent-composer textarea {
@@ -506,7 +506,7 @@
 }
 .agent-composer-actions > span {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .agent-page .agent-send-button {
   display: inline-flex;
@@ -524,7 +524,7 @@
   gap: 7px;
   min-height: 33px;
   padding: 5px 10px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-examples {
   display: flex;
@@ -538,7 +538,7 @@
   align-items: center;
   gap: 7px;
   border-radius: 18px;
-  font-size: 12px;
+  font-size: var(--type-label);
   min-height: 34px;
   padding: 5px 12px;
   background: transparent;
@@ -557,7 +557,7 @@
   min-height: 32px;
   padding: 5px 12px;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--type-label);
   border-radius: 20px;
   box-shadow: var(--shadow-float);
   z-index: 2;
@@ -566,13 +566,13 @@
   display: block;
   margin: 0 auto 20px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   min-height: 32px;
   padding: 4px 10px;
 }
 .agent-notice {
   margin-bottom: 10px;
-  font-size: 12px;
+  font-size: var(--type-label);
   max-height: 90px;
   overflow-y: auto;
 }
@@ -583,7 +583,7 @@
   margin: 0 0 10px;
 }
 .agent-page .agent-recovery-actions button {
-  font-size: 12px;
+  font-size: var(--type-label);
   min-height: 32px;
   padding: 4px 8px;
 }
@@ -592,7 +592,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   padding: 10px 0;
 }
 .agent-result-panel {
@@ -624,7 +624,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   white-space: nowrap;
   position: relative;
 }
@@ -651,7 +651,7 @@
 .agent-side-empty {
   padding: 28px 22px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.8;
 }
 .agent-evidence-list {
@@ -673,7 +673,7 @@
   align-items: center;
   gap: 9px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   margin-bottom: 11px;
 }
 .agent-evidence-number {
@@ -687,7 +687,7 @@
   color: var(--accent);
 }
 .agent-evidence-list p {
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.9;
   white-space: pre-wrap;
 }
@@ -695,11 +695,11 @@
   display: block;
   margin-top: 10px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .agent-evidence-list .agent-evidence-incomplete {
   color: var(--warning);
-  font-size: 12px;
+  font-size: var(--type-label);
   margin-top: 8px;
 }
 .agent-evidence-links {
@@ -707,7 +707,7 @@
   flex-wrap: wrap;
   gap: 9px 14px;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--accent);
 }
 .agent-evidence-links a {
@@ -721,7 +721,7 @@
   background: transparent;
   padding: 22px;
   gap: 20px;
-  font-size: 13px;
+  font-size: var(--type-list);
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
@@ -733,7 +733,7 @@
 }
 .draft-receipt-note {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-page .draft-compact-meta {
   margin: 0;
@@ -765,7 +765,7 @@
   border-top: 1px solid var(--border);
 }
 .draft-compact-section h3 {
-  font-size: 14px !important;
+  font-size: var(--type-body) !important;
   font-weight: 550 !important;
 }
 .draft-compact-section p {
@@ -788,17 +788,17 @@
 }
 .draft-compact-devices span {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--type-meta);
   color: var(--text-muted);
   white-space: nowrap;
 }
 .draft-compact-devices p {
   margin-top: 4px !important;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .draft-review-compact details summary {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .draft-review-compact details[open] {
@@ -807,11 +807,11 @@
 }
 .draft-review-compact details > p {
   margin-top: 8px !important;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-page .draft-review-compact .draft-check {
   align-items: flex-start;
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.8;
 }
 .draft-review-compact .draft-check input {
@@ -890,7 +890,7 @@
 .agent-answer h3 {
   color: var(--text);
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 .agent-answer ol {
   padding: 0 0 0 20px;
@@ -917,7 +917,7 @@
   background: transparent;
   border: 0;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: var(--type-list);
   padding: 6px 9px;
   margin: 4px 0 0 10px;
   cursor: pointer;
@@ -948,7 +948,7 @@
 }
 .agent-markdown table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--type-list);
   min-width: 100%;
 }
 .agent-markdown :is(td, th) {
@@ -1000,7 +1000,7 @@
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--type-list);
   background: var(--surface-tint);
 }
 .agent-objects svg {
@@ -1016,7 +1016,7 @@
 }
 .agent-readings {
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .agent-readings div {
   display: flex;

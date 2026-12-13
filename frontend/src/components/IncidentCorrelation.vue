@@ -128,7 +128,7 @@ function interval(seconds?: number) {
   color: var(--warning);
 }
 .decision {
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--text-muted);
   margin-top: 8px;
 }

@@ -8,7 +8,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .live-status > span {
@@ -71,7 +71,7 @@
 .metric-label {
   color: var(--text-muted);
   display: block;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .metric-card strong {
   font-size: 27px;
@@ -96,7 +96,7 @@
   flex-direction: column;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   min-width: 0;
 }
 .filter-actions {
@@ -121,11 +121,11 @@
   gap: 12px;
 }
 .panel-heading h2 {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 .panel-heading h2 > span {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   margin-left: 8px;
   font-weight: 400;
@@ -136,23 +136,23 @@
   justify-content: space-between;
   padding: 18px 20px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .table-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .mono {
   font-family: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
 .time-cell {
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .cell-secondary {
   display: block;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
   margin-top: 3px;
 }
 .text-link {
@@ -168,7 +168,7 @@
 }
 .text-link.muted-link {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--type-meta);
 }
 .muted-tag {
   display: inline-block;
@@ -177,7 +177,7 @@
   background: var(--panel-soft);
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--type-meta);
 }
 .status-badge {
   display: inline-flex;
@@ -187,7 +187,7 @@
   border-radius: 4px;
   color: var(--text-muted);
   background: var(--panel-soft);
-  font-size: 11px;
+  font-size: var(--type-meta);
   white-space: nowrap;
 }
 .status-badge > span {
@@ -217,7 +217,7 @@
   padding: 12px 16px;
   color: var(--danger);
   margin-bottom: 16px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .el-drawer {
   --el-drawer-padding-primary: 24px;
@@ -242,7 +242,7 @@
   font-weight: 600;
 }
 .detail-identity p {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   margin-top: 5px;
 }
@@ -259,7 +259,7 @@
   grid-template-columns: 110px minmax(0, 1fr);
   gap: 16px;
   padding: 20px 0;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .detail-grid dt {
   color: var(--text-muted);
@@ -271,7 +271,7 @@
 .drawer-status {
   padding: 24px 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .event-timeline {
   list-style: none;
@@ -297,11 +297,11 @@
   top: 6px;
 }
 .event-timeline strong {
-  font-size: 13px;
+  font-size: var(--type-list);
   font-weight: 500;
 }
 .event-timeline li > span:not(.status-badge) {
-  font-size: 11px;
+  font-size: var(--type-meta);
   color: var(--text-muted);
 }
 .event-timeline .status-badge {
@@ -326,7 +326,7 @@
 .credential-help {
   color: var(--text-muted);
   margin: 12px 0 20px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .credential-value,
 .json-view {
@@ -336,7 +336,7 @@
   padding: 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--type-label);
   line-height: 1.8;
 }
 .time-input {
@@ -348,7 +348,7 @@
   background: var(--panel);
   min-width: 0;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .events-filters {
   grid-template-columns: repeat(3, minmax(130px, 1fr)) repeat(2, minmax(170px, 1.2fr));
@@ -367,7 +367,7 @@
   overflow-wrap: anywhere;
 }
 .detail-section-title {
-  font-size: 13px;
+  font-size: var(--type-list);
   font-weight: 600;
   margin: 16px 0;
 }
@@ -395,7 +395,7 @@
     gap: 12px;
   }
   .live-status {
-    font-size: 11px;
+    font-size: var(--type-meta);
   }
   .metric-card {
     padding: 16px 12px;

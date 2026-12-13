@@ -5,15 +5,15 @@
   min-height: 100svh;
   padding: clamp(24px, 6vw, 88px);
   background:
-    radial-gradient(ellipse at 14% 12%, #dcf8ec, transparent 53%),
-    radial-gradient(ellipse at 93% 86%, #d8f1db, transparent 52%), #f5faf5;
+    radial-gradient(ellipse at 14% 12%, #bfefdc, transparent 53%),
+    radial-gradient(ellipse at 93% 86%, #ccefdc, transparent 52%), #f5faf5;
 }
 .login-layout {
   display: grid;
   grid-template-columns: 1.24fr 1fr;
   width: min(100%, 1080px);
   background: rgb(255 255 255 / 78%);
-  backdrop-filter: blur(24px);
+  backdrop-filter: var(--blur);
   padding: 10px;
   border: 1px solid white;
   border-radius: 34px;
@@ -81,7 +81,7 @@
 .login-card label {
   display: block;
   margin: 22px 0 9px;
-  font-size: 13px;
+  font-size: var(--type-list);
   font-weight: 500;
 }
 .login-input-field {
@@ -110,7 +110,7 @@
 }
 .login-card input::placeholder {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .login-card input:hover:not(:disabled) {
   border-color: var(--focus-border);
@@ -158,7 +158,7 @@
 .login-card .form-error {
   margin-top: 12px;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 @keyframes login-content-arrive {
   from {

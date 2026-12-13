@@ -136,7 +136,7 @@ watch(
   margin: 0;
 }
 .work-device-status h3 {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 .work-device-status select {
   width: 100%;

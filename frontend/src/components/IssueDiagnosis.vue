@@ -78,7 +78,7 @@ const labels = {
   padding: 16px;
   line-height: 1.65;
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 header,
 footer,
@@ -99,7 +99,7 @@ header h3 {
   margin: 0;
 }
 header span {
-  font-size: 12px;
+  font-size: var(--type-label);
   margin-left: auto;
   font-weight: 500;
 }
@@ -111,7 +111,7 @@ p {
   padding: 5px 10px;
   border-radius: 9px;
   background: var(--panel);
-  font-size: 13px;
+  font-size: var(--type-list);
   border: 1px solid var(--border);
 }
 .caution {
@@ -127,7 +127,7 @@ ul {
 footer {
   justify-content: space-between;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   gap: 2px 12px;
 }
 details {
@@ -137,7 +137,7 @@ details {
 }
 summary {
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--type-list);
   font-weight: 500;
 }
 </style>

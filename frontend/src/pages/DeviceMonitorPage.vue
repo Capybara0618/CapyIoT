@@ -759,7 +759,7 @@ onBeforeUnmount(() => {
     border-right: 0;
     flex-direction: column;
     gap: 0;
-    font-size: 13px;
+    font-size: var(--type-list);
   }
   .monitor-metrics .monitor-status-dot {
     display: none;

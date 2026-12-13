@@ -161,7 +161,7 @@ watch(
 }
 .monitor-video-placeholder p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .monitor-video-device {
   padding: 0 0 14px;
@@ -184,20 +184,20 @@ nav {
 }
 .monitor-camera-source {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   border-left: 1px solid var(--border);
   padding-left: 12px;
 }
 .monitor-video-device p {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   margin: 4px 0 0;
 }
 nav a {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .monitor-video-main :deep(.camera-observation) {
   margin: 0 0 16px;
@@ -209,7 +209,7 @@ nav a {
   margin-bottom: 10px;
 }
 .monitor-video-main :deep(.camera-observation .video-muted) {
-  font-size: 12px;
+  font-size: var(--type-label);
   margin: 12px 0 0;
 }
 .monitor-video-main :deep(.camera-observation dl) {
@@ -231,7 +231,7 @@ nav a {
   padding-left: 16px;
 }
 .monitor-video-cameras h2 {
-  font-size: 14px;
+  font-size: var(--type-body);
   margin: 0 0 14px;
 }
 .monitor-video-cameras h2 span {
@@ -269,13 +269,13 @@ nav a {
   white-space: nowrap;
 }
 .monitor-camera-item strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 500;
 }
 .monitor-camera-item small {
   margin: 5px 0 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 @container (max-width: 440px) {
   .monitor-video-main :deep(.camera-observation dl) {

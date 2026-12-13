@@ -114,7 +114,7 @@ h3 {
   font-size: 15px;
 }
 h3 span {
-  font-size: 13px;
+  font-size: var(--type-list);
   font-weight: 400;
   color: var(--muted, #687b96);
 }
@@ -123,7 +123,7 @@ h3 span {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 .camera-observation dl > div {
   display: grid;

@@ -34,7 +34,7 @@
   flex-shrink: 0;
 }
 .wb-heading > a {
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .wb-tabs {
   display: flex;
@@ -68,7 +68,7 @@
   border-radius: 5px;
   padding: 0 6px;
   background: var(--panel-soft);
-  font-size: 12px;
+  font-size: var(--type-label);
   font-weight: 500;
 }
 .wb-tabs button[aria-selected='true'] > span {
@@ -85,7 +85,7 @@
   gap: 12px;
   padding: 16px 0 4px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .video-page .wb-task-toolbar select {
   padding: 6px 30px 6px 10px;
@@ -128,7 +128,7 @@
   padding: 0 6px;
   border-radius: 6px;
   background: var(--panel-soft);
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   font-weight: 600;
 }
@@ -143,7 +143,7 @@
   gap: 8px;
   margin: 8px 0 0 26px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-list);
   overflow-wrap: anywhere;
 }
 .wb-task-context > span:first-child:not(:last-child) {
@@ -162,14 +162,14 @@
   gap: 6px 16px;
   margin: 7px 0 0 26px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .wb-task-action {
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .wb-all {
   margin-top: 20px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .wb-empty {
   display: flex;
@@ -219,7 +219,7 @@
 }
 .wb-device-total > span {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .wb-connectivity-bar {
   display: flex;
@@ -269,7 +269,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .wb-health-states dt {
   color: var(--text-muted);
@@ -293,7 +293,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   margin: 16px 0 0;
 }
 .wb-progress-list li {
@@ -323,7 +323,7 @@
   display: block;
   margin-top: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .wb-spinning {
   animation: spin 900ms linear infinite;
@@ -393,7 +393,7 @@
 
   .video-page .wb-tabs button {
     gap: 5px;
-    font-size: 13px;
+    font-size: var(--type-list);
   }
   .wb-task-list li {
     flex-wrap: wrap;
@@ -409,10 +409,10 @@
     gap: 10px;
   }
   .wb-heading > a {
-    font-size: 12px;
+    font-size: var(--type-label);
   }
   .wb-task-meta {
-    font-size: 12px;
+    font-size: var(--type-label);
     gap: 4px 10px;
   }
   .wb-health-states {

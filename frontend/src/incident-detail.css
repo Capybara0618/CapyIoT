@@ -1,5 +1,5 @@
 .incident-detail-content {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 .incident-status {
   display: flex;
@@ -13,7 +13,7 @@
 .incident-number {
   margin: 12px 0 20px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .detail-drawer .incident-summary {
   display: grid;
@@ -27,7 +27,7 @@
 .incident-summary dt {
   color: var(--text-muted);
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .incident-summary dd {
   margin: 0;
@@ -55,7 +55,7 @@
 }
 .incident-device-ref .incident-location {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .incident-device-placeholder {
   width: 140px;
@@ -232,7 +232,7 @@
 }
 .incident-evidence-range {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.8;
 }
 .incident-evidence-record {
@@ -264,7 +264,7 @@
 .incident-evidence-record pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .incident-editing {
   margin-top: 20px;
@@ -276,5 +276,5 @@
 }
 .incident-progress-time {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
 }

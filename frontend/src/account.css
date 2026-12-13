@@ -7,7 +7,7 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--type-list);
   cursor: pointer;
 }
 .account-trigger:hover,
@@ -54,11 +54,11 @@
   overflow-wrap: anywhere;
 }
 .account-identity strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 550;
 }
 .account-identity > div > span {
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
   margin-top: 2px;
 }
@@ -77,7 +77,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.5;
   text-align: left;
 }
@@ -126,7 +126,7 @@
 }
 .account-profile-heading p {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   margin-top: 4px;
 }
 .account-profile-fields dd p + p {
@@ -152,7 +152,7 @@
   align-items: center;
   gap: 5px;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .personal-desk-tasks {
   list-style: none;
@@ -179,20 +179,20 @@
 .personal-desk-tasks li > div > span {
   display: block;
   margin-top: 4px;
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--text-muted);
 }
 .personal-desk-tasks small {
   display: block;
   margin-top: 7px;
-  font-size: 12px;
+  font-size: var(--type-label);
   color: var(--text-muted);
 }
 .personal-desk-tasks li > a {
   display: inline-flex;
   gap: 5px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--accent);
   white-space: nowrap;
 }
@@ -202,7 +202,7 @@
 .personal-desk-empty {
   text-align: center;
   padding: 54px 10px 24px;
-  font-size: 14px;
+  font-size: var(--type-body);
   color: var(--text-muted);
 }
 .personal-desk-empty svg {
@@ -237,14 +237,14 @@
 }
 .platform-home-cards p {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--type-list);
   line-height: 1.8;
 }
 .admin-audit-link {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .admin-account-toolbar {
   display: flex;
@@ -255,7 +255,7 @@
 .admin-account-toolbar > span {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--type-label);
 }
 .video-page .admin-account-search {
   display: flex;
@@ -271,7 +271,7 @@
 .video-page .admin-account-search input {
   padding-left: 36px;
   min-height: 36px;
-  font-size: 13px;
+  font-size: var(--type-list);
 }
 .admin-user-name {
   display: inline-flex;
@@ -309,7 +309,7 @@
   font-size: 18px;
 }
 .admin-user-heading p {
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--text-muted);
   margin-top: 6px;
 }
@@ -331,11 +331,11 @@
   border-bottom: 1px solid var(--border);
 }
 .admin-grant-list strong {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 550;
 }
 .admin-grant-list p {
-  font-size: 13px;
+  font-size: var(--type-list);
   color: var(--text-muted);
   margin-top: 5px;
   overflow-wrap: anywhere;
