@@ -151,6 +151,14 @@ svg {
   padding: 0 20px;
   flex-shrink: 0;
 }
+.brand .capy-mark {
+  animation: capy-arrive 0.45s var(--ease-out);
+}
+@keyframes capy-arrive {
+  45% {
+    transform: translateY(-3px) rotate(-6deg);
+  }
+}
 .brand > span {
   font-family: var(--font-editorial);
   font-size: 25px;

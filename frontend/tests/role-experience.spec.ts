@@ -547,12 +547,12 @@ test('维修人员可从已分派真实摄像机核查取流结果并进入内�
   )
 })
 
-test('登录页支持暂停与恢复光带和标志动效，遵循系统减少动态效果设置', async ({ page }) => {
+test('登录页支持暂停与恢复园区及标志动效，遵循系统减少动态效果设置', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/login')
   const animations = () =>
     page
-      .locator('.tide g, .capy-mark .spark')
+      .locator('.campus-map .signal, .capy-mark .eyelid')
       .evaluateAll((elements) =>
         elements.flatMap((element) =>
           element.getAnimations().map((animation) => animation.playState),
@@ -580,4 +580,59 @@ test('登录页自动适应系统透明度设置，不显示磨砂开关', async
     features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
   })
   await expect(page.locator('.login-card')).toHaveCSS('backdrop-filter', /blur/)
+})
+
+test('水豚镜头跟随登录表单焦点、请求和失败状态', async ({ page }) => {
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/auth/login', async (route) => {
+    await hold
+    await route.fulfill({ status: 401, json: { code: 'AUTH_FAILED', message: '账号或密码错误' } })
+  })
+  await page.goto('/login')
+  const mark = page.locator('.login-brand .capy-mark')
+  await page.getByLabel('账号', { exact: true }).fill('offline')
+  await expect(mark).toHaveAttribute('data-state', 'account')
+  const password = page.getByLabel('密码', { exact: true })
+  await password.fill('fixture')
+  await expect(mark).toHaveAttribute('data-state', 'password')
+  await page.getByRole('button', { name: '进入工作台' }).click()
+  try {
+    await expect(mark).toHaveAttribute('data-state', 'pending')
+  } finally {
+    release()
+  }
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(mark).toHaveAttribute('data-state', 'failed')
+  await expect(password).toHaveValue('')
+})
+test('园区设备标记在桌面和移动布局中与连线对齐且无遮挡', async ({ page }) => {
+  await page.goto('/login')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  for (const [width, height] of [
+    [1920, 1080],
+    [1440, 900],
+    [1024, 768],
+    [390, 844],
+    [320, 700],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    const pins = page.locator('.map-pin')
+    await expect(pins).toHaveCount(4)
+    const card = await page.locator(width > 850 ? '.login-card' : '.login-layout').boundingBox()
+    for (const [i, pin] of (await pins.all()).entries()) {
+      const box = (await pin.boundingBox())!
+      const point = (await page.locator('.connections .heartbeat + circle').nth(i).boundingBox())!
+      expect(Math.abs(box.x + box.width / 2 - point.x - point.width / 2)).toBeLessThan(1)
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(width > 850 ? box.x + box.width : box.y + box.height).toBeLessThan(
+        width > 850 ? card!.x : card!.y,
+      )
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
 })
