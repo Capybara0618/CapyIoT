@@ -260,7 +260,7 @@ def main() -> None:
     finally:
         try:
             call("/auth/logout", {}, method="POST")
-        except Exception:
+        except (OSError, RuntimeError, ValueError, KeyError):
             print(
                 "Provisioning session logout was unavailable; the session will expire automatically."
             )
