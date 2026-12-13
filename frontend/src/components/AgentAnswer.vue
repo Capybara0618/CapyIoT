@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deviceDisplayNames } from '../agentPresentation'
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import {
   Copy,
@@ -56,7 +57,11 @@ const sections = computed(() =>
 const evidenceNumber = (id: string) =>
   props.run.evidenceReferences.findIndex((item) => item.evidenceId === id) + 1
 const aliases = computed(() => objectAliases(answer.value ? props.run.evidenceReferences : []))
+const displayNames = computed(() =>
+  deviceDisplayNames(answer.value ? props.run.evidenceReferences : []),
+)
 const cardLabel = (label: string) =>
+  (label.startsWith('设备 ') ? displayNames.value.get(label.slice(3)) : undefined) ??
   objectTextParts(label, aliases.value)
     .map((part) => aliases.value.get(part) ?? part)
     .join('')
@@ -163,7 +168,7 @@ async function copy() {
         <ChevronRight :size="14" aria-hidden="true" />
       </button>
     </section>
-    <section v-if="answer.recommendations.length">
+    <section v-if="answer.recommendations.length" class="agent-next-steps">
       <component :is="historicalAdvice ? 'details' : 'div'">
         <summary v-if="historicalAdvice" class="agent-prior-advice">查看{{ adviceTitle }}</summary>
         <h3 v-else>{{ adviceTitle }}</h3>

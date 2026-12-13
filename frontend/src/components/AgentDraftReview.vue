@@ -179,22 +179,23 @@ const deviceName = (id: string) => props.draft.devices.find((d) => d.deviceId ==
           >版本 {{ draft.revision }}</span
         >
       </div>
-      <p class="video-notice">
-        当前审阅版本
-        {{ draft.revision }}。确认绑定本版本内容；需要修改时返回对话补充要求，生成新修订后重新审阅。
-      </p>
-      <p v-if="draft.status !== 'EXECUTED'" class="draft-not-created">
-        草稿尚未取得正式工单成功回执
-      </p>
       <p v-if="pending" class="video-notice">
-        这是一份待确认的草稿。确认后才会创建正式维修工单，负责人和验收人由后续分配流程指定。
+        确认后将按当前版本创建正式工单。如需修改，请返回对话补充要求。
+      </p>
+      <p
+        v-else-if="
+          draft.status !== 'EXECUTED' && draft.execution?.status !== 'RECONCILIATION_REQUIRED'
+        "
+        class="draft-not-created"
+      >
+        尚未收到正式工单回执
       </p>
       <p
         v-if="draft.execution?.status === 'RECONCILIATION_REQUIRED'"
         class="video-notice"
         role="status"
       >
-        正式工单的执行结果待核对，请刷新本草稿查看回执。请勿另建草稿重复确认同一维修任务。
+        创建结果待确认，请刷新查看回执，避免重复派单。
       </p>
       <dl class="draft-details">
         <div>

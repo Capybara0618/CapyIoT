@@ -461,7 +461,7 @@ test('受理前断网不会自动重发，主动重试复用原请求号', async
   await page.goto('/assistant/c1')
   await page.getByLabel('运维问题', { exact: true }).fill('核对设备')
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
-  const retry = page.getByRole('button', { name: '按原请求重试消息' })
+  const retry = page.getByRole('button', { name: '重新发送' })
   await expect(retry).toBeVisible()
   expect(keys).toHaveLength(1)
   await retry.click()
@@ -605,7 +605,7 @@ test('引用打开证据侧栏并收起历史，Escape 关闭并恢复焦点', a
   await citation.click()
   await expect(page.getByRole('complementary', { name: '运维对话历史' })).toHaveCount(0)
   const pane = page.getByRole('complementary', { name: '查询结果详情' })
-  await expect(pane).toContainText('此来源仅包含部分记录')
+  await expect(pane).toContainText('部分记录或字段缺失')
   await expect(pane).toContainText('查询于')
   await expect(pane).not.toContainText('摄像机采样于')
   await expect(pane.getByRole('link', { name: '查看设备', exact: true })).toHaveAttribute(
@@ -752,3 +752,13 @@ for (const width of [1600, 1440, 1280, 1024]) {
       })
   })
 }
+
+test('选择建议保留已输入的现场描述，不自动发送', async ({ page }) => {
+  const { state } = await fixture(page, { count: 0 })
+  await page.goto('/assistant')
+  const input = page.getByLabel('运维问题', { exact: true })
+  await input.fill('门岗没有画面')
+  await page.getByRole('button', { name: '检查设备状态', exact: true }).click()
+  await expect(input).toHaveValue('门岗没有画面\n查看当前园区设备的连接状态')
+  expect(state.messagePosts).toBe(0)
+})

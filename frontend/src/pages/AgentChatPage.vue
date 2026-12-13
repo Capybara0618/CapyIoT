@@ -341,13 +341,25 @@ async function newConversation() {
   composer.value?.focus()
 }
 async function chooseExample(text: string) {
-  input.value = text
+  const current = input.value.trimEnd()
+  if (!current.endsWith(text)) {
+    const next = current ? current + '\n' + text : text
+    if (next.length > 12000) {
+      error.value = '输入内容已达上限，请先精简问题'
+      return
+    }
+    input.value = next
+  }
   await nextTick()
   composer.value?.focus()
 }
 function removeContext() {
   context.value = null
   contextGeneration++
+}
+function sentScope(content: string | null) {
+  const prefix = userParts(content).context
+  return prefix.match(/^\[业务定位上下文：(.+?)；对象ID=/)?.[1] ?? '已关联业务对象'
 }
 function userParts(content: string | null) {
   if (content?.startsWith('[业务定位上下文：')) {
@@ -554,7 +566,7 @@ async function submitWithContext() {
         <div v-if="welcome" class="agent-welcome">
           <MessageSquare :size="35" :stroke-width="1.6" aria-hidden="true" />
           <h2>今天需要核查什么？</h2>
-          <p>查询设备、分析异常、准备维修草稿。</p>
+          <p>选择一台设备或描述故障，查看检测记录和排查建议。</p>
         </div>
         <div
           v-show="!welcome"
@@ -581,10 +593,9 @@ async function submitWithContext() {
             >
               <div v-if="turn.message.role === 'USER'" class="agent-user-message">
                 <p>{{ userParts(turn.message.content).text }}</p>
-                <details v-if="userParts(turn.message.content).context" class="agent-sent-context">
-                  <summary>随消息带入的上下文</summary>
-                  <p>{{ userParts(turn.message.content).context }}</p>
-                </details>
+                <p v-if="userParts(turn.message.content).context" class="agent-sent-context">
+                  {{ sentScope(turn.message.content) }}
+                </p>
               </div>
               <div v-if="turn.run" class="agent-assistant-message" :data-run-id="turn.run.runId">
                 <div class="agent-answer-heading">
@@ -630,8 +641,8 @@ async function submitWithContext() {
                   {{
                     turn.run.status === 'TIMED_OUT'
                       ? '查询超时，请缩小设备范围或时间段。'
-                      : '本次查询未完成，请核对设备编号和时间范围。'
-                  }}没有返回结果，无法判断设备是否正常。
+                      : '查询未完成，请核对查询范围后重试。'
+                  }}
                 </p>
                 <button
                   v-if="!turn.run.answer && mayRegenerate(turn.message, turn.run)"
@@ -678,7 +689,7 @@ async function submitWithContext() {
               :disabled="!!input.trim()"
               @click="chat.retryMessage()"
             >
-              按原请求重试消息
+              重新发送
             </button>
           </p>
           <form class="agent-composer" @submit.prevent="submitWithContext()">
@@ -699,7 +710,7 @@ async function submitWithContext() {
               @keydown="submitKey"
             />
             <div class="agent-composer-actions">
-              <span>{{
+              <span :class="{ 'agent-key-hint': !stoppable && !reconciling && !panelDirty }">{{
                 stoppable
                   ? canStop
                     ? '查询中，可随时请求停止'

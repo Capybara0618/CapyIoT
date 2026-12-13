@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import { toolLabels, type AgentRun } from '../agentChat'
-import { evidenceLinks, observationText } from '../agentPresentation'
+import { deviceDisplayNames, evidenceLinks, observationText } from '../agentPresentation'
 import { formatTime } from '../domain'
 import { ExternalLink } from 'lucide-vue-next'
 const props = defineProps<{ run: AgentRun; selectedId?: string }>()
+const names = computed(() =>
+  deviceDisplayNames(props.run.contentStatus === 'VISIBLE' ? props.run.evidenceReferences : []),
+)
 const sources = computed(() =>
   props.run.contentStatus === 'VISIBLE'
     ? props.run.evidenceReferences.map((evidence) => ({
@@ -47,7 +50,7 @@ watch(
       <header>
         <span class="agent-evidence-number">{{ index + 1 }}</span>
         <strong>{{ toolLabels[evidence.toolName] ?? '业务查询' }}</strong>
-        <span v-if="evidence.freshnessStatus === 'FRESH'">查询时未过期</span>
+        <span v-if="evidence.freshnessStatus === 'FRESH'">查询时有效</span>
         <span v-else-if="evidence.freshnessStatus === 'INSUFFICIENT'">查询时数据缺失或已过期</span>
       </header>
       <p>{{ evidence.summary }}</p>
@@ -57,17 +60,21 @@ watch(
       <time :datetime="evidence.retrievedAt">查询于 {{ formatTime(evidence.retrievedAt) }}</time>
       <div v-if="evidence.readings.length" class="agent-readings">
         <div v-for="(item, i) in evidence.readings.slice(0, 4)" :key="i">
-          <strong>{{ item.subjectId }}</strong><span>{{ item.text }}</span>
+          <strong>{{ names.get(item.subjectId) ?? item.subjectId }}</strong><span>{{
+            item.text
+          }}</span>
           <time
             v-if="item.at && item.at !== evidence.observedAt && item.at !== evidence.retrievedAt"
             :datetime="item.at"
             >{{ formatTime(item.at) }}</time
           >
         </div>
-        <details v-if="evidence.readings.length > 4">
+        <details v-if="evidence.readings.length > 4" :open="selectedId === evidence.evidenceId">
           <summary>另有 {{ evidence.readings.length - 4 }} 条核查记录</summary>
           <div v-for="(item, i) in evidence.readings.slice(4)" :key="i">
-            <strong>{{ item.subjectId }}</strong><span>{{ item.text }}</span>
+            <strong>{{ names.get(item.subjectId) ?? item.subjectId }}</strong><span>{{
+              item.text
+            }}</span>
             <time :datetime="item.at">{{ formatTime(item.at) }}</time>
           </div>
         </details>
@@ -76,10 +83,10 @@ watch(
         v-if="evidence.truncated || evidence.observationsTruncated"
         class="agent-evidence-incomplete"
       >
-        返回内容已截取，请缩小查询范围后核实。
+        仅显示部分记录，请缩小查询范围。
       </p>
       <p v-else-if="evidence.completeness === 'INCOMPLETE'" class="agent-evidence-incomplete">
-        此来源仅包含部分记录或字段，需结合其他信息核实。
+        部分记录或字段缺失，请查看关联对象。
       </p>
       <p v-else-if="evidence.completeness !== 'COMPLETE'" class="agent-evidence-incomplete">
         此次查询的完整性未知。

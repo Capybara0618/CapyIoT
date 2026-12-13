@@ -103,6 +103,34 @@ export function visibleAnswer(
   return value as unknown as AgentAnswer
 }
 
+// Keep the link key and route tied to the verified source, even for namesakes.
+export function deviceDisplayNames(refs: EvidenceReference[]) {
+  const names = new Map<string, Set<string>>()
+  const owners = new Map<string, Set<string>>()
+  for (const ref of refs)
+    for (const obj of ref.sourceObjects ?? []) {
+      const name = obj.currentName?.trim()
+      if (
+        obj.sourceType !== 'DEVICE' ||
+        !identity(obj.sourceId) ||
+        !name ||
+        name.length > 80 ||
+        /[\p{C}]/u.test(name)
+      )
+        continue
+      if (!names.has(obj.sourceId)) names.set(obj.sourceId, new Set())
+      if (!owners.has(name)) owners.set(name, new Set())
+      names.get(obj.sourceId)!.add(name)
+      owners.get(name)!.add(obj.sourceId)
+    }
+  const result = new Map<string, string>()
+  for (const [id, values] of names) {
+    const name = [...values][0]
+    if (values.size === 1 && name)
+      result.set(id, owners.get(name)?.size === 1 ? name : name + ' · ' + id)
+  }
+  return result
+}
 export function evidenceLinks(reference: EvidenceReference) {
   const links: { label: string; path: string; query: Record<string, string> }[] = []
   for (const object of (reference.sourceObjects ?? []).slice(0, 8)) {
