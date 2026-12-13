@@ -75,14 +75,14 @@ async function submit() {
             <input
               id="username"
               v-model="username"
-              @focus="focus = 'account'"
-              @blur="focus = null"
               name="username"
               autocomplete="username"
               maxlength="64"
               placeholder="请输入账号"
               required
               :disabled="pending"
+              @focus="focus = 'account'"
+              @blur="focus = null"
             />
           </div>
           <label for="password">密码</label>
@@ -91,8 +91,6 @@ async function submit() {
             <input
               id="password"
               v-model="password"
-              @focus="focus = 'password'"
-              @blur="focus = null"
               name="password"
               :type="visible ? 'text' : 'password'"
               autocomplete="current-password"
@@ -100,6 +98,8 @@ async function submit() {
               placeholder="请输入密码"
               required
               :disabled="pending"
+              @focus="focus = 'password'"
+              @blur="focus = null"
             /><button
               type="button"
               class="icon-button"

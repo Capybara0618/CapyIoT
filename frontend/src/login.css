@@ -175,7 +175,7 @@
   background: white;
 }
 .motion-paused :is(.campus-scene, .capy-mark) * {
-  animation-play-state: paused;
+  animation-play-state: paused !important;
 }
 @keyframes login-content-arrive {
   from {
@@ -189,10 +189,10 @@
     --login-width: 380px;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 850px) and (min-height: 541px), (max-width: 619px) {
   .login-page {
     --login-width: min(100%, 420px);
-    padding: min(75vw, 466px) 16px 70px;
+    padding: min(78vw, 486px) 16px 70px;
     justify-content: center;
     align-items: flex-start;
   }
@@ -266,5 +266,42 @@
   .login-card input,
   .motion-toggle {
     background: white;
+  }
+}
+
+@media (min-width: 620px) and (max-height: 540px) {
+  .login-page {
+    --login-gutter: 22px;
+    --login-width: clamp(314px, 44vw, 386px);
+    padding-block: 18px;
+  }
+  .login-card {
+    padding: 22px 26px;
+  }
+  .login-card h2 {
+    display: none;
+  }
+  .login-brand {
+    top: 14px;
+    left: 18px;
+    gap: 8px;
+  }
+  .login-brand .capy-mark {
+    width: 46px;
+  }
+  .login-brand h1 {
+    font-size: 25px;
+  }
+  .login-brand p {
+    margin-top: 0;
+    font-size: 14px;
+  }
+  .login-card label:first-child {
+    margin-top: 0;
+  }
+  .motion-toggle {
+    left: 14px;
+    bottom: 12px;
+    right: auto;
   }
 }

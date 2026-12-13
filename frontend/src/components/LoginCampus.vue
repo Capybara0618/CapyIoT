@@ -158,7 +158,7 @@ const nodes = [...cameras, hub]
   height: calc(1.32cqw + 1px);
   background: white;
 }
-@media (max-width: 850px) {
+@media (max-width: 850px) and (min-height: 541px), (max-width: 619px) {
   .campus-map {
     width: min(146vw, 910px);
     top: 0;

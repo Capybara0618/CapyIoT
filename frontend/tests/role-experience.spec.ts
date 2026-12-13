@@ -552,17 +552,17 @@ test('登录页支持暂停与恢复园区及标志动效，遵循系统减少�
   await page.goto('/login')
   const animations = () =>
     page
-      .locator('.campus-map .signal, .capy-mark .eyelid')
+      .locator('.campus-map .signal, .campus-map .heartbeat, .capy-mark .eyelid')
       .evaluateAll((elements) =>
         elements.flatMap((element) =>
           element.getAnimations().map((animation) => animation.playState),
         ),
       )
-  await expect.poll(animations).toEqual(Array(4).fill('running'))
+  await expect.poll(animations).toEqual(Array(8).fill('running'))
   await page.getByRole('button', { name: '暂停动画' }).click()
-  await expect.poll(animations).toEqual(Array(4).fill('paused'))
+  await expect.poll(animations).toEqual(Array(8).fill('paused'))
   await page.getByRole('button', { name: '播放动画' }).click()
-  await expect.poll(animations).toEqual(Array(4).fill('running'))
+  await expect.poll(animations).toEqual(Array(8).fill('running'))
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(animations).toEqual([])
   await expect(page.getByRole('button', { name: '暂停动画' })).toBeHidden()
@@ -635,4 +635,10 @@ test('园区设备标记在桌面和移动布局中与连线对齐且无遮挡',
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   }
+})
+
+test('手机横屏可直接登录', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 })
+  await page.goto('/login')
+  await expect(page.getByRole('button', { name: '进入工作台' })).toBeInViewport({ ratio: 1 })
 })
