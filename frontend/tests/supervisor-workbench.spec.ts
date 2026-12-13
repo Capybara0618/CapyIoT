@@ -281,9 +281,19 @@ test('keyboard tabs and narrow screens preserve all task controls without horizo
   await page.keyboard.press('Home')
   for (const width of [1600, 1440, 1280, 1024, 390, 360]) {
     await page.setViewportSize({ width, height: 900 })
-    await expect(page.getByLabel('待办优先级', { exact: true })).toBeVisible()
+    const priority = page.getByLabel('待办优先级', { exact: true })
+    await expect(priority).toBeVisible()
+    const filter = (await priority.boundingBox())!
+    const first = (await page.getByRole('tab', { name: /待处理异常/ }).boundingBox())!
+    expect(Math.abs(first.y - filter.y)).toBeLessThan(5)
+    expect(first.x + first.width).toBeLessThan(filter.x)
+    if (width >= 1280)
+      await expect(page.getByRole('tab', { name: /待确认结果/ })).toBeInViewport({ ratio: 0.99 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  await page.keyboard.press('End')
+  await expect(page.getByRole('tab', { name: /待确认结果/ })).toBeInViewport({ ratio: 0.99 })
+  await expect(page.getByLabel('待办优先级', { exact: true })).toBeInViewport()
 })
 
 test('late priority results cannot replace the newly selected task group', async ({ page }) => {

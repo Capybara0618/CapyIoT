@@ -160,6 +160,20 @@ function selectGroup(status: string) {
   userSelected = true
   selected.value = status
 }
+watch(
+  () => active.value?.status,
+  (status) => {
+    if (!status) return
+    const tab = document.getElementById('task-tab-' + status)
+    const list = tab?.parentElement
+    if (!tab || !list || list.scrollWidth <= list.clientWidth) return
+    const { left, right } = tab.getBoundingClientRect()
+    const bounds = list.getBoundingClientRect()
+    if (left < bounds.left) list.scrollLeft += left - bounds.left
+    else if (right > bounds.right) list.scrollLeft += right - bounds.right
+  },
+  { flush: 'post' },
+)
 async function moveTab(event: KeyboardEvent, index: number) {
   if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
@@ -308,28 +322,28 @@ onBeforeUnmount(() => {
             >创建维修工单<ArrowUpRight :size="15"
           /></RouterLink>
         </div>
-        <div class="wb-tabs" role="tablist" aria-label="任务类型">
-          <button
-            v-for="(group, index) in visibleGroups"
-            :id="'task-tab-' + group.status"
-            :key="group.status"
-            role="tab"
-            :aria-selected="active.status === group.status"
-            :tabindex="active.status === group.status ? 0 : -1"
-            aria-controls="workbench-task-panel"
-            @click="selectGroup(group.status)"
-            @keydown="moveTab($event, index)"
-          >
-            {{ group.title }}<span>{{ group.read.data.value?.total ?? '—' }}</span
-            ><i
-              v-if="['error', 'stale'].includes(group.read.status.value)"
-              class="wb-read-warning"
-              aria-label="需要更新"
-              >!</i
-            >
-          </button>
-        </div>
         <div class="wb-task-toolbar">
+          <div class="wb-tabs" role="tablist" aria-label="任务类型">
+            <button
+              v-for="(group, index) in visibleGroups"
+              :id="'task-tab-' + group.status"
+              :key="group.status"
+              role="tab"
+              :aria-selected="active.status === group.status"
+              :tabindex="active.status === group.status ? 0 : -1"
+              aria-controls="workbench-task-panel"
+              @click="selectGroup(group.status)"
+              @keydown="moveTab($event, index)"
+            >
+              {{ group.title }}<span>{{ group.read.data.value?.total ?? '—' }}</span
+              ><i
+                v-if="['error', 'stale'].includes(group.read.status.value)"
+                class="wb-read-warning"
+                aria-label="需要更新"
+                >!</i
+              >
+            </button>
+          </div>
           <label
             ><span class="sr-only">待办优先级</span
             ><select v-model="priority" aria-label="待办优先级">
