@@ -73,7 +73,7 @@ function interval(seconds?: number) {
       已确认根因 · {{ issue.detail.confirmedRootCauseText || '请查看处理记录' }}
     </p>
     <p v-else-if="issue.nativeStatus === 'REJECTED'" class="decision">主管已拒绝本次关联。</p>
-    <p v-else class="decision">共同上游仅提供排查方向，根因尚未确认。</p>
+    <p v-else class="decision">根因尚未确认</p>
   </section>
 </template>
 <style scoped>

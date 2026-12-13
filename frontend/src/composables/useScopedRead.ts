@@ -17,7 +17,7 @@ export function useScopedRead<T>(
     const expire = () => {
       if (snapshot.value !== value) return
       snapshot.value = null
-      error.value = new Error('快照已超过有效期，请重新读取')
+      error.value = new Error('数据已过期，请刷新')
     }
     if (limit <= Date.now()) expire()
     else expiryTimer = setTimeout(expire, Math.min(limit - Date.now(), 2147483647))

@@ -55,7 +55,6 @@ const labels = {
     </ol>
     <footer>
       <span v-if="diagnosis.observedAt">末次观测 {{ formatTime(diagnosis.observedAt) }}</span>
-      <span>仅供排查，根因需人工确认</span>
     </footer>
     <details v-if="diagnosis.supportingEvidence.length || evidence.length">
       <summary>查看判断依据</summary>

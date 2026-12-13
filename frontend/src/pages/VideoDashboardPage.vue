@@ -357,9 +357,19 @@ onBeforeUnmount(() => {
             <li v-for="item in tasks" :key="active.status + ':' + recordId(item)">
               <div class="wb-task-content">
                 <div class="wb-task-title">
-                  <span class="wb-priority" :class="{ urgent: item.priority === 'P1' }">{{
-                    item.priority
-                  }}</span><RouterLink :to="taskPath(item)">{{ item.title }}</RouterLink>
+                  <span
+                    class="wb-priority"
+                    :class="{ urgent: item.priority === 'P1', high: item.priority === 'P2' }"
+                    >{{ item.priority }}</span><RouterLink :to="taskPath(item)">
+                    <template
+                      v-if="
+                        'issueKey' in item &&
+                        item.devices[0]?.name &&
+                        !item.title.includes(item.devices[0].name)
+                      "
+                      >{{ item.devices[0].name }} · </template
+                    >{{ item.title }}</RouterLink
+                  >
                 </div>
                 <WorkbenchTaskContext :item="item" />
                 <div class="wb-task-meta">
@@ -401,7 +411,9 @@ onBeforeUnmount(() => {
           />
           <template v-if="overview.data.value"
             ><div class="wb-device-total">
-              <strong>{{ overview.data.value.total }}</strong><span>台未退役资产</span>
+              <strong>{{ overview.data.value.total }}</strong><span title="不含已退役设备"
+                >台设备</span
+              >
             </div>
             <p
               v-if="overview.data.value.inService !== undefined"
@@ -455,11 +467,11 @@ onBeforeUnmount(() => {
             </div>
             <dl class="wb-health-states">
               <div>
-                <dt>已监测项异常</dt>
+                <dt>监测异常</dt>
                 <dd>{{ overview.data.value.abnormal ?? '待核对' }}</dd>
               </div>
               <div>
-                <dt>数据陈旧</dt>
+                <dt>数据过期</dt>
                 <dd>{{ overview.data.value.stale }}</dd>
               </div>
             </dl>

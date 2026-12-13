@@ -278,6 +278,12 @@ async function act(action: string, body: object = {}) {
     await reload()
   })
 }
+const reasonActions: Record<string, { title: string; field: string; confirm: string }> = {
+  cancel: { title: '取消工单', field: '取消原因', confirm: '确认取消工单' },
+  decline: { title: '拒接工单', field: '拒接原因', confirm: '确认拒接工单' },
+  reopen: { title: '申请重开工单', field: '重开原因', confirm: '提交重开申请' },
+}
+const reasonCopy = computed(() => reasonActions[reasonName.value])
 function reasonAction(action: string) {
   reasonName.value = action
   reason.value = ''
@@ -347,7 +353,7 @@ watch(
     <p v-if="error" class="video-error" role="alert">{{ error }}</p>
     <section v-if="recoverable.length && !uncertainWorkOrder" class="video-panel">
       <h2>待核对的派修操作</h2>
-      <p>有已受理的操作尚未核对，请先恢复原操作。</p>
+      <p>有待确认的工单操作，请查看处理结果。</p>
       <button
         v-for="item in recoverable"
         :key="item.operationId"
@@ -358,16 +364,14 @@ watch(
       </button>
     </section>
     <section v-if="uncertainWorkOrder" class="video-panel" aria-label="待核对的工单操作">
-      <p class="video-notice">
-        上一笔工单操作结果尚未确认。请先核对结果，避免重复提交；重试会使用原请求和原幂等键。
-      </p>
+      <p class="video-notice">上次提交结果尚未确认，请先查询处理结果。</p>
       <p v-if="uncertainWorkOrder.operationId" class="video-muted">
         操作编号：{{ uncertainWorkOrder.operationId }}
       </p>
       <button v-if="uncertainWorkOrder.operationId" :disabled="busy" @click="checkOperation">
         查询操作状态
       </button>
-      <button :disabled="busy" @click="retryOriginal">核对并重试原操作</button>
+      <button :disabled="busy" @click="retryOriginal">重试上次操作</button>
     </section>
     <p v-if="operation" class="video-muted" role="status">
       操作状态：{{ label(operation.state) }} · 核对时间 {{ formatTime(operation.checkedAt) }}
@@ -815,15 +819,22 @@ watch(
       </details>
     </DetailDrawer>
     <DetailDrawer
-      v-if="reasonName"
-      :title="'核对操作：' + label(reasonName)"
+      v-if="reasonCopy"
+      :title="reasonCopy.title + ' · ' + selected?.workOrderNo"
       :dirty="!!reason"
       @close="reasonName = ''"
       ><form class="video-form" @submit.prevent="confirmReason">
-        <p>将对 {{ selected?.workOrderNo }} 执行操作，请核对当前状态与后果。</p>
-        <label>原因<textarea v-model="reason" required maxlength="1000"></textarea></label>
+        <p>{{ selected?.title }} · {{ label(selected?.status) }}</p>
+        <label
+          >{{ reasonCopy.field }}<textarea v-model="reason" required maxlength="1000"></textarea>
+        </label>
         <p v-if="error" class="video-error">{{ error }}</p>
-        <button :disabled="busy || !!uncertainWorkOrder">确认操作</button>
+        <button
+          :class="reasonName === 'cancel' ? 'danger' : 'primary'"
+          :disabled="busy || !!uncertainWorkOrder"
+        >
+          {{ reasonCopy.confirm }}
+        </button>
       </form></DetailDrawer
     >
     <DetailDrawer

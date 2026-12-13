@@ -61,10 +61,12 @@ async function open(item: Event) {
 }
 const resultText = (event: Event) =>
   event.processingStatus === 'IGNORED_STALE'
-    ? '旧序号未覆盖设备当前状态'
+    ? '上报早于当前记录，设备状态未更新'
     : event.processingStatus === 'APPLIED'
-      ? '已应用到状态，不代表确认故障根因'
-      : '按服务端处理结果核查'
+      ? '设备状态已更新'
+      : event.processingStatus === 'DUPLICATE'
+        ? '重复上报，已忽略'
+        : label(event.processingStatus)
 onMounted(async () => {
   try {
     await loadMe()
@@ -152,9 +154,11 @@ onMounted(async () => {
       <p class="video-notice">{{ resultText(selected) }}</p>
       <div class="video-actions">
         <RouterLink :to="'/devices?id=' + selected.deviceId">查看设备</RouterLink
-        ><RouterLink :to="'/alarms?deviceId=' + selected.deviceId">查询该设备异常与故障</RouterLink>
+        ><RouterLink :to="'/alarms?deviceId=' + selected.deviceId"
+          >查看这台设备的异常记录</RouterLink
+        >
       </div>
-      <p class="video-muted">关联入口是按设备查询，不表示已确认该事件属于某条故障。</p>
+
       <details>
         <summary>技术定位信息与原始载荷</summary>
         <dl>

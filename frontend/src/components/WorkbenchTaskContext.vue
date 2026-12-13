@@ -27,15 +27,12 @@ const mainDevice = computed(() =>
 </script>
 <template>
   <div v-if="'issueKey' in item" class="wb-task-context">
-    <span
-      >{{ item.devices[0]?.name
-      }}{{ item.affectedCount > 1 ? ' 等 ' + item.affectedCount + ' 台' : '' }}</span
-    >
+    <span v-if="item.affectedCount > 1">影响 {{ item.affectedCount }} 台</span>
     <span>{{
       [...new Set(item.devices.map((d) => d.areaPath || '位置待补充'))].join('、')
     }}</span><span>{{ issueConditions[item.currentCondition] }}</span>
   </div>
-  <div v-else-if="candidateId" class="wb-task-context" title="候选设备尚不代表已确认故障根因">
+  <div v-else-if="candidateId" class="wb-task-context">
     <span>候选设备</span
     ><span
       v-if="device.loading.value"

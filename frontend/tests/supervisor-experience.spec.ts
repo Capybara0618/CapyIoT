@@ -362,7 +362,7 @@ test('AC-06: event detail failure keeps filters, and recovered payload is escape
   fail = false
   await page.getByRole('button', { name: '详情', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('不代表确认故障根因')
+  await expect(dialog).toContainText('设备状态已更新')
   await dialog.getByText('技术定位信息与原始载荷').click()
   await expect(dialog).toContainText('<img src=x onerror=alert(1)>')
   await expect(dialog.locator('img')).toHaveCount(0)

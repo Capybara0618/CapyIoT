@@ -157,7 +157,8 @@ test('first screen bounds task and progress previews and distinguishes identical
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const state = await fixture(page)
-  await expect(page.locator('.wb-overview')).toContainText('台未退役资产')
+  await expect(page.locator('.wb-overview')).toContainText('台设备')
+  await expect(page.locator('.wb-task-title').first()).toContainText('门岗交换机 1')
   await expect(page.locator('.wb-overview')).toContainText('在役 27 · 待投用 1 · 停用 1')
   await expect(page.locator('.wb-task-list > li')).toHaveCount(4)
   await expect(page.locator('.wb-progress-list > li')).toHaveCount(2)

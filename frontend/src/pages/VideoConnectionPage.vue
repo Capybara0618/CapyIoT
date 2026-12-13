@@ -50,8 +50,7 @@ watch(
         </li>
       </ol>
       <p class="video-notice">
-        登记不等于已经接入。支持真实摄像机采集与模拟设备上报。真实摄像机需绑定采集器和序列号，再由本地采集器读取
-        ISAPI、检查 RTSP 视频流。平台不存储视频。
+        接入实机时，请先绑定采集器和摄像机序列号。采集器会检查设备访问与视频取流，平台不存储视频。
       </p>
       <DevicePicker v-model="deviceId" label="接入核查设备" :active-only="false" /><ReadState
         :status="read.status.value"
