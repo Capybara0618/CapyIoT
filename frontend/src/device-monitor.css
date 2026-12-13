@@ -32,31 +32,44 @@
 .monitor-status-dot.warning {
   background: var(--warning);
 }
-.video-page .monitor-switch {
-  width: 30px;
-  height: 18px;
-  min-height: 18px;
-  border: 0;
-  border-radius: 20px;
-  padding: 3px;
-  display: inline-flex;
-  justify-content: start;
-  background: #a9bcb4;
-  transition: background-color 180ms linear;
+.video-page.device-monitor-page .monitor-switch {
+  --track: #738d85;
+  position: relative;
+  width: 50px;
+  min-width: 50px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
 }
-.video-page .monitor-switch[aria-checked='true'] {
-  background: var(--accent);
+.monitor-switch::before {
+  position: absolute;
+  top: 9px;
+  left: 2px;
+  width: 46px;
+  height: 26px;
+  content: '';
+  background: var(--track);
+  border-radius: 16px;
+  transition: background 160ms;
 }
-.video-page .monitor-switch[aria-checked='true'] > span {
-  transform: translateX(12px);
+.monitor-switch[aria-checked='true'] {
+  --track: var(--accent);
 }
 .monitor-switch > span {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+  position: absolute;
+  top: 12px;
+  left: 5px;
+  width: 20px;
+  height: 20px;
   background: white;
-  box-shadow: 0 1px 3px #12443140;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #204a3940;
   transition: transform 180ms var(--ease-out);
+}
+.monitor-switch[aria-checked='true'] > span {
+  transform: translateX(20px);
 }
 .monitor-metrics {
   display: flex;
@@ -110,7 +123,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   overflow: hidden;
-  min-height: 680px;
+  min-height: 650px;
   box-shadow: var(--elevation);
   height: calc(100dvh - 260px);
 }
@@ -1023,6 +1036,7 @@
   font-size: var(--type-heading);
 }
 .monitor-agent {
+  margin-bottom: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1047,24 +1061,6 @@
   .monitor-view-switch svg {
     display: none;
   }
-  .video-page.device-monitor-page .monitor-switch {
-    width: 56px;
-    height: 30px;
-    min-height: 30px;
-    position: relative;
-  }
-  .monitor-switch:after {
-    content: '';
-    position: absolute;
-    inset: -7px 0;
-  }
-  .video-page.device-monitor-page .monitor-switch > span {
-    width: 24px;
-    height: 24px;
-  }
-  .video-page.device-monitor-page .monitor-switch[aria-checked='true'] > span {
-    transform: translateX(26px);
-  }
   .monitor-inspector {
     max-height: none;
   }
@@ -1073,5 +1069,71 @@
   }
   .monitor-graph .vue-flow__controls {
     flex-direction: row;
+  }
+}
+
+.monitor-area-node {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  width: 216px;
+  gap: 7px 8px;
+  padding: 13px 15px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  box-shadow: var(--elevation);
+  background: white;
+  color: var(--text);
+}
+.monitor-area-node svg {
+  color: var(--accent);
+}
+.monitor-area-node strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.monitor-area-node span,
+.monitor-area-node small {
+  grid-column: 1/-1;
+  font-size: var(--type-label);
+}
+.monitor-area-node small {
+  color: var(--accent);
+}
+.monitor-inspector .camera-observation {
+  margin: 12px 0;
+  padding: 14px;
+}
+.monitor-inspector .camera-observation dl {
+  gap: 11px;
+}
+.monitor-inspector-title,
+.monitor-inspector-status,
+.monitor-inspector-tabs {
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .monitor-graph-tools .monitor-display-options {
+    margin-left: 0;
+  }
+  .monitor-switch {
+    flex-shrink: 0;
+  }
+  .monitor-workspace .monitor-inspector {
+    overflow: visible;
+  }
+  .monitor-graph-tools .monitor-display-options {
+    order: 2;
+  }
+  .device-monitor-page .page-actions {
+    gap: 6px;
+  }
+  .device-monitor-page .monitor-sync {
+    gap: 6px;
   }
 }

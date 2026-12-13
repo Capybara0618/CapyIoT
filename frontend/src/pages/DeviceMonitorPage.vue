@@ -153,7 +153,36 @@ const selectedArea = computed(
     areas.data.value?.find((a) => a.areaId === filters.areaId)?.name ??
     (taskDevices.value ? '全部任务设备' : '全部授权区域'),
 )
-const clock = useCameraClock(() => monitor.data.value?.nodes ?? [])
+const inspectorRef = ref<InstanceType<typeof DeviceMonitorInspector> | null>(null)
+// List snapshots can omit camera observations. Overlay only the selected device's
+// authorized reading, without replacing its connectivity or a newer sample.
+const visibleDevices = computed(() => {
+  const nodes = monitor.data.value?.nodes ?? []
+  const detail = inspectorRef.value?.inspection
+  if (
+    !detail ||
+    detail.deviceId !== selectedId.value ||
+    detail.managedSource !== 'HIKVISION' ||
+    !detail.cameraObservation
+  )
+    return nodes
+  const sample = detail.cameraObservation
+  return nodes.map((d) => {
+    if (
+      d.deviceId !== detail.deviceId ||
+      (d.cameraObservation &&
+        Date.parse(d.cameraObservation.checkedAt) >= Date.parse(sample.checkedAt))
+    )
+      return d
+    return {
+      ...d,
+      managedSource: detail.managedSource,
+      cameraObservation: sample,
+      cameraConnection: detail.cameraConnection,
+    }
+  })
+})
+const clock = useCameraClock(() => visibleDevices.value)
 const syncText = computed(() =>
   !auto.value
     ? '已暂停'
@@ -632,7 +661,7 @@ onBeforeUnmount(() => {
         <DeviceMonitorGraph
           v-if="mode === 'topology' && monitor.data.value?.nodes.length"
           ref="graphRef"
-          :devices="monitor.data.value.nodes"
+          :devices="visibleDevices"
           :relations="monitor.data.value.relations"
           :kind="kind"
           :now="clock"
@@ -661,7 +690,7 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr
-                v-for="d in monitor.data.value.nodes"
+                v-for="d in visibleDevices"
                 :key="d.deviceId"
                 :class="{ 'node-changed': changed.includes(d.deviceId) }"
               >
@@ -714,6 +743,7 @@ onBeforeUnmount(() => {
         </nav>
       </main>
       <DeviceMonitorInspector
+        ref="inspectorRef"
         v-if="selectedId && mode !== 'video'"
         :key="selectedId"
         :device-id="selectedId"
@@ -804,19 +834,6 @@ onBeforeUnmount(() => {
   }
   .monitor-workspace .monitor-list-wrap {
     max-height: 60svh;
-  }
-  .device-monitor-page .monitor-switch {
-    width: 42px;
-    min-height: 24px;
-    height: 24px;
-    padding: 3px;
-  }
-  .monitor-switch > span {
-    width: 18px;
-    height: 18px;
-  }
-  .device-monitor-page .monitor-switch[aria-checked='true'] > span {
-    transform: translateX(18px);
   }
   .video-page .monitor-filter-toggle {
     display: flex;

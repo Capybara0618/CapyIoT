@@ -31,6 +31,11 @@ const faults = useScopedRead(
   (r) => !r.items.length,
 )
 const device = read.data
+defineExpose({
+  inspection: computed(() =>
+    ['ready', 'refreshing'].includes(read.status.value) ? device.value : null,
+  ),
+})
 const upstream = computed(() =>
   device.value?.networkDependencies?.find((r) => r.targetDeviceId === props.deviceId),
 )
@@ -92,6 +97,12 @@ watch(
       </div>
       <template v-if="tab === 'overview'"
         ><CameraObservation :device="device" />
+        <RouterLink
+          v-if="allowed('agent.use').value"
+          class="monitor-agent"
+          :to="{ path: '/assistant', query: { deviceId } }"
+          >让助手排查 <ArrowUpRight :size="17"
+        /></RouterLink>
         <dl class="monitor-device-fields">
           <div>
             <dt>位置</dt>
@@ -122,12 +133,6 @@ watch(
         </dl>
 
         <div class="monitor-primary-actions">
-          <RouterLink
-            v-if="allowed('agent.use').value"
-            class="monitor-agent"
-            :to="{ path: '/assistant', query: { deviceId } }"
-            >让助手排查 <ArrowUpRight :size="17"
-          /></RouterLink>
           <button
             v-if="device.deviceType === 'IPC' && device.managedSource === 'HIKVISION'"
             class="monitor-context-link"

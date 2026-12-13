@@ -211,7 +211,12 @@ function frame(target?: Device) {
   const focus =
     target ??
     (wide ? (byId.value.get(props.selectedId) ?? abnormal.value[0] ?? props.devices[0]) : undefined)
-  const id = focus ? (grouped.value ? 'area:' + focus.areaId : focus.deviceId) : undefined
+  const id =
+    focus && (!grouped.value || target)
+      ? grouped.value
+        ? 'area:' + focus.areaId
+        : focus.deviceId
+      : undefined
   void flow.value?.fitView({
     nodes: id ? [{ id }] : undefined,
     minZoom: 1,
@@ -275,7 +280,7 @@ defineExpose({ locate })
       >
       <template #node-area="node"
         ><div class="monitor-area-node">
-          <Layers :size="25" /><strong>{{ node.data.name }}</strong
+          <Layers :size="25" /><strong :title="String(node.data.name)">{{ node.data.name }}</strong
           ><span>本页 {{ node.data.count }} 台 · 离线 {{ node.data.offline }} 台</span
           ><small>需处理 {{ node.data.alerts }} 台 · 展开区域</small>
         </div></template

@@ -661,7 +661,7 @@ svg {
 }
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --frost: var(--panel);
+    --frost: linear-gradient(135deg, #ffffff, #eef9f4);
     --blur: none;
   }
   * {
@@ -670,6 +670,6 @@ svg {
 }
 @supports not (backdrop-filter: blur(1px)) {
   :root {
-    --frost: var(--panel);
+    --frost: linear-gradient(135deg, #ffffff, #eef9f4);
   }
 }

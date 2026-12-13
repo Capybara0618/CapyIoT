@@ -355,8 +355,31 @@
   background: var(--surface-tint);
   font-weight: 550;
 }
-.video-page .queue-panel .video-table td {
-  padding-block: 18px;
+@media (min-width: 761px) {
+  .video-page .queue-panel .video-table td {
+    padding-block: 18px;
+  }
+}
+@media (max-width: 760px) {
+  .video-page .queue-panel .video-table td {
+    padding-block: 6px;
+  }
+  .video-page .queue-panel .queue-tabs {
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding-block: 10px;
+  }
+  .video-page .queue-panel .queue-tabs > button {
+    padding: 8px 0;
+  }
+  .video-page .queue-panel .queue-toolbar {
+    padding: 14px 0;
+    gap: 8px;
+  }
+  .video-page .queue-panel .queue-filter-button {
+    padding: 5px 8px;
+    gap: 6px;
+  }
 }
 .queue-panel .video-table tbody tr:hover {
   background: var(--surface-tint);

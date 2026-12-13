@@ -299,6 +299,10 @@ test('physical camera shows access and video evidence separately and hides expir
   await expect(panel).toContainText('可访问')
   await expect(panel).toContainText('取流认证失败')
   await expect(panel).toContainText('请核对取流账号和预览权限')
+  await expect(page.locator('.monitor-node').filter({ hasText: '入口摄像机' })).toContainText(
+    '取流认证失败',
+  )
+
   await expect(page.locator('.monitor-inspector')).not.toContainText('已监测项正常')
   await expect(panel).not.toContainText('已收到视频数据')
   await expect(panel).not.toContainText('fixture-camera')
@@ -713,7 +717,7 @@ test('healthy nodes and registered healthy links run continuously, faults and st
   const healthy = page.locator('.monitor-node').filter({ hasText: '入口摄像机' })
   expect(
     await healthy.evaluate((el) => getComputedStyle(el).getPropertyValue('--node-color').trim()),
-  ).toBe('#379661')
+  ).toBe('#087457')
   state.nodes[1]!.healthStatus = 'FAULT'
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(healthy).toHaveClass(/tone-fault/)
@@ -721,7 +725,7 @@ test('healthy nodes and registered healthy links run continuously, faults and st
   await expect(page.locator('.monitor-relation-flow')).toHaveCount(0)
   expect(
     await healthy.evaluate((el) => getComputedStyle(el).getPropertyValue('--node-color').trim()),
-  ).toBe('#ce5656')
+  ).toBe('#a02e32')
   state.nodes[0]!.healthAvailability = 'UNAVAILABLE'
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(page.locator('.monitor-node.tone-unknown')).toContainText('入口交换机')

@@ -15,6 +15,8 @@ export function cameraActive(d: Device, now: number) {
 
 export function cameraSignal(d: Device, now: number) {
   if (d.managedSource !== 'HIKVISION' || d.deviceType !== 'IPC') return null
+  if (d.assetStatus !== 'IN_SERVICE' || d.cameraConnection?.enabled === false)
+    return { text: '检测未启用', tone: 'unknown' as const }
   if (!cameraActive(d, now))
     return { text: d.cameraObservation ? '检测已过期' : '等待检测', tone: 'unknown' as const }
   const { deviceAccess, streamStatus } = d.cameraObservation!

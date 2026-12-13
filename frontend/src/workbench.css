@@ -502,3 +502,80 @@
     flex-shrink: 0;
   }
 }
+
+.wb-aside .wb-heading {
+  margin-bottom: 10px;
+}
+.wb-aside > .video-panel {
+  padding: 20px;
+}
+.wb-aside .wb-device-states {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.video-page .wb-device-states > a {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 6px 2px;
+  background: #ffffffb0;
+}
+.video-page .wb-device-states > a:hover {
+  border-color: var(--focus-border);
+}
+.wb-device-states strong {
+  grid-column: 1/-1;
+  margin: 0;
+  text-align: center;
+  font-size: 20px;
+}
+.wb-aside .wb-all {
+  margin-top: 8px;
+}
+.wb-aside .wb-health-states {
+  margin-top: 12px;
+  padding-top: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wb-aside .wb-progress-list li {
+  padding: 8px 0;
+}
+.wb-aside .wb-progress-list a {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+}
+.wb-aside .wb-progress-list .wb-order-number {
+  display: inline-block;
+  margin: 0 0 0 8px;
+}
+.wb-task-meta > span:empty {
+  display: none;
+}
+@media (min-width: 761px) {
+  .wb-aside .wb-progress-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .wb-progress-list a svg {
+    display: none;
+  }
+  .wb-order-number {
+    max-width: 110px;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 760px) {
+  .wb-layout .wb-task-action {
+    margin: 0;
+  }
+  .wb-aside .wb-progress-list a {
+    min-height: 44px;
+  }
+}
