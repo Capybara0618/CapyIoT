@@ -165,6 +165,18 @@ watch(
           :to="{ path: '/workorders', query: { create: 'true', deviceId } }"
           >创建维修工单<ArrowUpRight :size="14"
         /></RouterLink>
+        <button @click="$emit('manage', deviceId)">设备资料<ArrowUpRight :size="14" /></button
+        ><RouterLink :to="'/devices/manage?id=' + encodeURIComponent(deviceId) + '&tab=history'"
+          ><Clock3 :size="14" />状态历史</RouterLink
+        ><RouterLink
+          v-if="tab === 'records'"
+          :to="'/workorders?deviceId=' + encodeURIComponent(deviceId)"
+          >维修记录<ArrowUpRight :size="14" /></RouterLink
+        ><RouterLink
+          v-if="tab === 'records'"
+          :to="'/events?deviceId=' + encodeURIComponent(deviceId)"
+          >设备事件<ArrowUpRight :size="14"
+        /></RouterLink>
       </div>
     </template>
   </aside>

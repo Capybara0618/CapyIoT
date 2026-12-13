@@ -228,6 +228,10 @@ function locate() {
   frame(next)
 }
 watch(grouped, () => frame(), { flush: 'post' })
+function initialize(instance: VueFlowInstance) {
+  flow.value = instance
+  frame()
+}
 defineExpose({ locate })
 </script>
 <template>
@@ -240,10 +244,7 @@ defineExpose({ locate })
       :edges-reconnectable="false"
       :min-zoom="1"
       :max-zoom="1.8"
-      @init="
-        flow = $event
-        frame()
-      "
+      @init="initialize"
       @node-click="
         $event.node.type === 'area'
           ? $emit('area', String($event.node.data.areaId))
