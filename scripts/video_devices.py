@@ -24,7 +24,10 @@ def main() -> None:
     parser.add_argument("--prefix", default="VIDEO")
     parser.add_argument("--output", type=Path, default=ROOT / "var/video-devices.json")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    parser.add_argument("--layout", choices=("building", "gate"), default="building")
     args = parser.parse_args()
+    gate = args.layout == "gate"
+    point_names = ("东门入口", "东门出口") if gate else ("入口", "走廊")
     if urlparse(args.base_url).scheme != "https" or not re.fullmatch(
         r"[A-Za-z0-9_-]{1,32}", args.prefix
     ):
@@ -88,9 +91,9 @@ def main() -> None:
         areas = call("/areas?parkId=CAMPUS-A")
         parent = None
         for kind, suffix, name in [
-            ("BUILDING", "BUILDING", "视频演示楼"),
-            ("FLOOR", "FLOOR", "首层"),
-            ("AREA", "AREA", "入口及走廊"),
+            ("BUILDING", "BUILDING", "园区东门" if gate else "视频演示楼"),
+            ("FLOOR", "FLOOR", "地面层" if gate else "首层"),
+            ("AREA", "AREA", "出入口" if gate else "入口及走廊"),
         ]:
             code = args.prefix + "-" + suffix
             existing = next((a for a in areas if a["areaCode"] == code), None)
@@ -117,9 +120,14 @@ def main() -> None:
         }
         devices = []
         specs = [
-            ("SW", "SWITCH", "入口接入交换机", {"poeOutput": True}),
-            ("IPC1", "IPC", "入口摄像机", {"poeInput": True}),
-            ("IPC2", "IPC", "走廊摄像机", {"poeInput": True}),
+            (
+                "SW",
+                "SWITCH",
+                "东门接入交换机" if gate else "入口接入交换机",
+                {"poeOutput": True},
+            ),
+            ("IPC1", "IPC", point_names[0] + "摄像机", {"poeInput": True}),
+            ("IPC2", "IPC", point_names[1] + "摄像机", {"poeInput": True}),
             ("NVR", "NVR", "录像存储主机", {}),
         ]
         for suffix, kind, name, capabilities in specs:
@@ -185,7 +193,7 @@ def main() -> None:
                 "/monitoring-points",
                 {
                     "pointCode": code,
-                    "name": "入口" if index == 1 else "走廊",
+                    "name": point_names[index - 1],
                     "areaId": parent,
                 },
                 command="point/" + str(index),
