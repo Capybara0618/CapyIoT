@@ -546,3 +546,24 @@ test('维修人员可从已分派真实摄像机核查取流结果并进入内�
     '/devices?id=real-ipc&view=video',
   )
 })
+
+test('登录页支持暂停与恢复光带和标志动效，遵循系统减少动态效果设置', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/login')
+  const animations = () =>
+    page
+      .locator('.tide g, .capy-mark .spark')
+      .evaluateAll((elements) =>
+        elements.flatMap((element) =>
+          element.getAnimations().map((animation) => animation.playState),
+        ),
+      )
+  await expect.poll(animations).toEqual(Array(4).fill('running'))
+  await page.getByRole('button', { name: '暂停动画' }).click()
+  await expect.poll(animations).toEqual(Array(4).fill('paused'))
+  await page.getByRole('button', { name: '播放动画' }).click()
+  await expect.poll(animations).toEqual(Array(4).fill('running'))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(animations).toEqual([])
+  await expect(page.getByRole('button', { name: '暂停动画' })).toBeHidden()
+})

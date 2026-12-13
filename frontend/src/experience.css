@@ -99,9 +99,6 @@
   border-radius: 50%;
   animation: spin 800ms linear infinite;
 }
-.login-card h2 {
-  margin-bottom: 28px;
-}
 .agent-composer-actions {
   justify-content: flex-end;
 }
