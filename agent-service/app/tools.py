@@ -365,6 +365,15 @@ class ToolRunner(BusinessQueries):
         # Resolve labels from the *newly authorized* response. They are display
         # metadata only, not persisted facts, route keys, or model instructions.
         current_names = {}
+        linked_devices = set()
+
+        def remember(row):
+            identity, label = row.get("deviceId"), row.get("name")
+            if (
+                identity and isinstance(label, str) and label.isprintable()
+                and 0 < len(label.strip()) <= 80 and label.strip() != identity
+            ):
+                current_names.setdefault(identity, set()).add(label.strip())
 
         async def check(item):
             try:
@@ -376,12 +385,15 @@ class ToolRunner(BusinessQueries):
                     return denied
                 if item["toolName"] in {"get_device_detail", "query_devices"}:
                     for row in data.get("items", [data]):
-                        identity, label = row.get("deviceId"), row.get("name")
-                        if (
-                            identity and isinstance(label, str) and label.isprintable()
-                            and 0 < len(label.strip()) <= 80 and label.strip() != identity
-                        ):
-                            current_names.setdefault(identity, set()).add(label.strip())
+                        remember(row)
+                elif item["toolName"] in {
+                    "get_incident_detail", "get_topology_context", "query_anomalies",
+                    "get_device_status_history", "query_work_orders", "get_maintenance_history",
+                }:
+                    linked_devices.update(
+                        obj["sourceId"] for obj in source_objects(data, {})
+                        if obj["sourceType"] == "DEVICE"
+                    )
                 return "VISIBLE"
             except ServiceError as error:
                 return "RECHECK_UNAVAILABLE" if error.status >= 500 or error.status == 429 else denied
@@ -399,6 +411,29 @@ class ToolRunner(BusinessQueries):
                 return denied
             if statuses != {"VISIBLE"}:
                 return "RECHECK_UNAVAILABLE"
+
+        # Incident and topology reads often carry IDs alone. Resolve only IDs
+        # present in both the cited sources and fresh results, under this viewer.
+        # Optional metadata has one bounded batch and may fail independently.
+        async def resolve(identity):
+            try:
+                async with asyncio.timeout(self.settings.tool_timeout_seconds), self._recheck_slots:
+                    row, *_ = await self.fetch(
+                        "get_device_detail", {"deviceId": identity}, principal, business, correlation
+                    )
+                if row.get("deviceId") == identity:
+                    remember(row)
+            except (ServiceError, ValidationError, ValueError, TimeoutError):
+                return
+
+        missing = dict.fromkeys(
+            obj["sourceId"] for ref in evidence for obj in ref.get("sourceObjects", [])
+            if obj.get("sourceType") == "DEVICE" and obj.get("sourceId") in linked_devices
+            and obj["sourceId"] not in current_names
+        )
+        async with asyncio.TaskGroup() as group:
+            for identity in list(missing)[:self._RECHECK_LIMIT]:
+                group.create_task(resolve(identity))
         for ref in evidence:
             if "sourceObjects" not in ref:
                 continue
