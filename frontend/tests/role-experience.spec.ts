@@ -567,3 +567,21 @@ test('登录页支持暂停与恢复光带和标志动效，遵循系统减少�
   await expect.poll(animations).toEqual([])
   await expect(page.getByRole('button', { name: '暂停动画' })).toBeHidden()
 })
+
+test('系统减少透明效果时允许单独开启登录页磨砂并记住选择', async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+  })
+  await page.goto('/login')
+  const glass = page.getByRole('switch', { name: '磨砂玻璃' })
+  const card = page.locator('.login-card')
+  await expect(card).toHaveCSS('backdrop-filter', 'none')
+  await glass.click()
+  await expect(card).toHaveCSS('backdrop-filter', /blur/)
+  await page.reload()
+  await expect(glass).toBeChecked()
+  await expect(card).toHaveCSS('backdrop-filter', /blur/)
+  await glass.click()
+  await expect(card).toHaveCSS('backdrop-filter', 'none')
+})
