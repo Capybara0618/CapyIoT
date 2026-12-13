@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Layers3, MapPin, Bell, RefreshCw, Menu } from 'lucide-vue-next'
+import { MapPin, Bell, RefreshCw, Menu } from 'lucide-vue-next'
+import BrandMark from './BrandMark.vue'
 import DetailDrawer from './DetailDrawer.vue'
 import AccountMenu from './AccountMenu.vue'
 import { taskRole } from '../rolePresentation'
@@ -108,7 +109,7 @@ onMounted(() => {
     <a class="skip-link" href="#main-content">跳到主要内容</a>
     <aside class="sidebar" aria-label="主导航">
       <RouterLink class="brand" to="/dashboard" aria-label="CapyIoT 首页">
-        <Layers3 :size="29" :stroke-width="1.7" />
+        <BrandMark />
         <span>CapyIoT</span>
       </RouterLink>
       <nav>
@@ -127,7 +128,7 @@ onMounted(() => {
           <span>{{ page.title }}</span>
         </RouterLink>
       </nav>
-      <img src="/campus.svg" alt="" class="sidebar-art" />
+      <img src="../assets/campus-dawn.webp" width="1024" height="1536" alt="" class="sidebar-art" />
     </aside>
     <div class="workspace">
       <header class="topbar">
