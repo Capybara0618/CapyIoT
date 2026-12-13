@@ -30,6 +30,29 @@ def reference(key="source1"):
     )
 
 
+def test_first_observation_is_distinct_from_recovery_and_query_time():
+    book = EvidenceBook()
+    row = dict(
+        deviceId="cam-7", anomalyId="a7", anomalyType="DEVICE_CONNECTION_LOST",
+        firstObservedAt="2026-03-01T09:00:00+08:00", recoveredAt="2026-03-01T01:05:00Z",
+        status="RECOVERED", version=2,
+    )
+    book.register("query_anomalies", {}, {"items": [row], "total": 1}, reference())
+    first = next(key for key in book.entries if key.kind == "ANOMALY_FIRST")
+    assert (first.subjectId, first.value, first.at) == (
+        "a7", "DEVICE_CONNECTION_LOST", "2026-03-01T01:00:00Z",
+    )
+    assert "cam-7" in book.entries[first][0] and "失联" in book.entries[first][0]
+    recovery = next(key for key in book.entries if key.kind == "ANOMALY")
+    assert recovery.at == "2026-03-01T01:05:00Z"
+    wrong = first.model_copy(update={"at": recovery.at})
+    assert book.reject_reason(Investigation(findings=[wrong], actions=[], gaps=[]))
+    book = EvidenceBook()
+    row.update(firstObservedAt=None, status="ACTIVE", recoveredAt=None)
+    book.register("query_anomalies", {}, {"items": [row], "total": 1}, reference())
+    assert not any(key.kind == "ANOMALY_FIRST" for key in book.entries)
+
+
 def camera(book, *, key="source1", device="ipc-q", stream="AVAILABLE", age=2):
     row = DeviceDetail.model_validate(
         {

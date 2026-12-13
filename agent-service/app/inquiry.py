@@ -53,7 +53,9 @@ def applicable_actions(findings, gaps):
             allowed.update({"CHECK_HISTORY", "REVIEW_TOPOLOGY", "CHECK_MONITORING"})
         if item.kind in {"ORDER", "ACCEPTANCE", "DISPOSITION", "INCIDENT", "ORDER_INCIDENT"}:
             allowed.add("CHECK_HANDLING")
-        if item.kind in {"NETWORK", "COMMON_UPSTREAM", "ANOMALY", "CONNECTIVITY_CHANGE"}:
+        if item.kind in {
+            "NETWORK", "COMMON_UPSTREAM", "ANOMALY", "ANOMALY_FIRST", "CONNECTIVITY_CHANGE",
+        }:
             allowed.update({"REVIEW_TOPOLOGY", "CHECK_HISTORY"})
         if item.kind == "ROOT_CAUSE" and item.value != "CONFIRMED":
             allowed.update({"REVIEW_TOPOLOGY", "CHECK_HANDLING"})
@@ -193,7 +195,7 @@ class Inquiry:
         notes = {
             "get_device_detail": "已定位。只答所问字段，齐全就收尾。监测中断建议查采集，不能推断离线。用户未问的录像、网页播放或工单不列为缺口或建议。",
             "get_device_status_history": "按所问时刻选择事件发生时间，勿把窗口起点或收件时间作事发时刻。异常恢复另看异常记录。",
-            "query_anomalies": "恢复仅对该异常成立。若同时问当前视频，按相应设备核对详情的 STREAM。",
+            "query_anomalies": "首次观测选 ANOMALY_FIRST，恢复选 ANOMALY 的 RECOVERED。若同时问当前视频，按相应设备核对详情的 STREAM。",
             "get_topology_context": "同一时刻已覆盖目标就不重复查。逐台选 NETWORK，勿只选整组共同上联。优先用户指定时刻。查当前共同上联时按首台的 networkAt 作为其余设备的 asOf。",
             "query_work_orders": "已有工单编号和进度。仅问进度可以收尾；若问维修或验收，以对应工单 ID 查维修历史。",
             "get_maintenance_history": "按工单与 acceptedAt 核对验收。未验收不等于退回或通过。问来源故障先看 ORDER_INCIDENT，再按 incidentId 查详情，不按同设备推测。",

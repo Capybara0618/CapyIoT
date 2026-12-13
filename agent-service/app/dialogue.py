@@ -25,11 +25,12 @@ DIMENSIONS = frozenset({
     "CONNECTIVITY", "MONITORING", "STREAM", "ACCESS", "CONNECTIVITY_CHANGE",
     "NETWORK", "POWER", "VIDEO", "COMMON_UPSTREAM", "ANOMALY", "INCIDENT",
     "DISPOSITION", "ROOT_CAUSE", "LINKED_DEVICES", "ORDER", "REPAIR", "ACCEPTANCE",
-    "DIAGNOSIS", "ORDER_INCIDENT",
+    "DIAGNOSIS", "ORDER_INCIDENT", "ANOMALY_FIRST",
 })
 EVENT_SOURCES = {
     "CONNECTIVITY_CHANGE": "get_device_status_history",
     "ANOMALY": "query_anomalies",
+    "ANOMALY_FIRST": "query_anomalies",
     "DISPOSITION": "get_incident_detail",
     "REPAIR": "get_maintenance_history",
     "ACCEPTANCE": "get_maintenance_history",

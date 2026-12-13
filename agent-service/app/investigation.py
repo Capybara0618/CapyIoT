@@ -99,6 +99,15 @@ def query_scope(tool, args):
     return f"{scope} 的{label}" if scope else label
 
 CONNECTIVITY = {"ONLINE": "在线", "OFFLINE": "离线", "UNKNOWN": "未知"}
+ANOMALY_LABELS = {
+    "DEVICE_CONNECTION_LOST": "失联",
+    "CAMERA_NO_VIDEO": "无视频信号",
+    "CAMERA_STREAM_UNAVAILABLE": "取流失败",
+    "SWITCH_DEVICE_ERROR": "交换机异常",
+    "SWITCH_PORT_LINK_DOWN": "交换机端口断链",
+    "SWITCH_POE_FAULT": "交换机供电异常",
+    "NVR_RECORDING_STOPPED": "录像停止",
+}
 ACCESS = {
     "AVAILABLE": "可访问",
     "UNREACHABLE": "不可达",
@@ -478,6 +487,14 @@ class EvidenceBook:
                     )
             elif tool == "query_anomalies":
                 state, identity = row["status"], row["anomalyId"]
+                device, kind = row.get("deviceId"), row.get("anomalyType")
+                first = utc(row.get("firstObservedAt"))
+                if device and kind in ANOMALY_LABELS and first:
+                    emit(
+                        "ANOMALY_FIRST", identity, kind,
+                        f"平台于 {first} 首次观测到设备 {device} 出现「{ANOMALY_LABELS[kind]}」。",
+                        first,
+                    )
                 if state == "RECOVERED" and (at := utc(row.get("recoveredAt"))):
                     emit("ANOMALY", identity, state, f"异常 {identity} 于 {at} 恢复。", at)
                 elif state == "ACTIVE":

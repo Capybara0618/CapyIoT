@@ -29,7 +29,7 @@ CONTRACTS = {
         s.QueryAnomalies,
         s.Page[s.Anomaly],
         "fault",
-        "查询设备异常与恢复状态。核对某类异常何时恢复，使用对应记录的 recoveredAt，连接历史不能替代。",
+        "查询设备异常、首次观测和恢复时间。首次发现用 firstObservedAt，恢复用 recoveredAt，连接历史不能替代。",
     ),
     "get_incident_detail": (
         s.IncidentIdentity,
