@@ -399,3 +399,15 @@
     gap: 10px;
   }
 }
+
+@media (max-width: 760px) {
+  .video-page .queue-panel .video-pager button,
+  .video-page .queue-overflow-status select {
+    min-height: 44px;
+  }
+  .video-page .queue-panel .queue-table .link {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

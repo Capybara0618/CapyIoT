@@ -262,9 +262,11 @@ test('窄屏拓扑和列表可收起筛选，打开详情后可回到原操作',
   await detail.click()
   const close = page.getByRole('button', { name: '关闭设备详情' })
   await expect(close).toBeFocused()
+  await expect(list).toBeHidden()
   await expect(close).toBeInViewport()
   await close.click()
   await expect(detail).toBeFocused()
+  await expect(list).toBeVisible()
 })
 
 test('physical camera shows access and video evidence separately and hides expired success', async ({

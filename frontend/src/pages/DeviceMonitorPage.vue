@@ -318,7 +318,7 @@ async function selectDevice(id: string) {
   if (narrow && selectedId.value === id) {
     await nextTick()
     const inspector = workspace.value?.querySelector<HTMLElement>('.monitor-inspector')
-    inspector?.scrollIntoView({ block: 'nearest' })
+    inspector?.scrollIntoView({ block: 'start' })
     inspector?.querySelector<HTMLButtonElement>('header button')?.focus({ preventScroll: true })
   }
 }
@@ -341,7 +341,9 @@ async function closeInspector() {
 }
 async function showContext(id: string) {
   contextId.value = id
-  selectedId.value = id
+  mode.value = 'topology'
+  selectedId.value = window.matchMedia('(max-width:760px)').matches ? '' : id
+  if (!selectedId.value) filtersOpen.value = false
   page.value = 1
   await syncQuery()
   void refresh(true)
@@ -561,7 +563,7 @@ onBeforeUnmount(() => {
           >
         </div>
       </aside>
-      <main class="monitor-center">
+      <section class="monitor-center" aria-label="监控视图">
         <div class="monitor-toolbar">
           <div class="monitor-view-switch" role="group" aria-label="设备视图">
             <button
@@ -741,11 +743,11 @@ onBeforeUnmount(() => {
             下一页
           </button>
         </nav>
-      </main>
+      </section>
       <DeviceMonitorInspector
-        ref="inspectorRef"
         v-if="selectedId && mode !== 'video'"
         :key="selectedId"
+        ref="inspectorRef"
         :device-id="selectedId"
         :revision="revision"
         @close="closeInspector"

@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
 <style>
 .issue-row-meta {
   display: block;
-  color: var(--muted, #718096);
+  color: var(--text-muted);
   font-size: var(--type-list);
   margin-top: 8px;
 }
@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
 .issue-impact {
   font-size: 15px;
   line-height: 1.8;
-  color: var(--muted, #718096);
+  color: var(--text-muted);
 }
 .issue-detail-section {
   padding: 22px 0;
@@ -338,7 +338,7 @@ onBeforeUnmount(() => {
 .issue-device-list li span,
 .issue-history span {
   font-size: var(--type-list);
-  color: var(--muted, #718096);
+  color: var(--text-muted);
 }
 .issue-history li {
   padding: 16px 0;
@@ -363,11 +363,11 @@ onBeforeUnmount(() => {
   margin-top: 6px;
 }
 .issue-technical {
-  color: var(--muted, #718096);
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 .issue-updated {
   font-size: var(--type-list);
-  color: var(--muted, #718096);
+  color: var(--text-muted);
 }
 </style>
