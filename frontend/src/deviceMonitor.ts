@@ -1,3 +1,4 @@
+import { cameraSignal } from './composables/useCameraSignal'
 import type { Device, Relation } from './video'
 export interface MonitorSnapshot {
   nodes: Device[]
@@ -12,13 +13,15 @@ export interface MonitorSnapshot {
   maxNodes?: number
 }
 export type MonitorTone = 'healthy' | 'fault' | 'warning' | 'unknown'
-export function monitorTone(device: Device): MonitorTone {
+export function monitorTone(device: Device, now = Date.now()): MonitorTone {
   if (
     device.connectivityStatus === 'OFFLINE' ||
     (device.healthAvailability === 'AVAILABLE' && device.healthStatus === 'FAULT')
   )
     return 'fault'
   if (device.connectivityStatus !== 'ONLINE') return 'unknown'
+  const signal = cameraSignal(device, now)
+  if (signal) return signal.tone
   if (device.healthAvailability !== 'AVAILABLE' || device.healthStatus === 'UNKNOWN')
     return 'unknown'
   if (
@@ -243,21 +246,23 @@ export function monitorLayout(devices: Device[], relations: Relation[]) {
     rowHeight = Math.max(rowHeight, height + 12)
   }
   if (unlinked.length) {
-    const top = components.length ? y + rowHeight + 42 : 48,
-      columns = Math.min(8, unlinked.length),
+    const beside = components.length === 1 && x < 800 && unlinked.length <= 2,
+      left = beside ? x : 28,
+      top = beside ? y : components.length ? y + rowHeight + 42 : 48,
+      columns = beside ? 1 : Math.min(8, unlinked.length),
       width = columns * 214 + 32,
       height = Math.ceil(unlinked.length / columns) * 112 + 70
     sections.push({
       id: 'unlinked',
       label: '本图未展示关联 · ' + unlinked.length + ' 台',
-      x: 28,
+      x: left,
       y: top,
       width,
       height,
     })
     unlinked.forEach((id, i) =>
       positions.set(id, {
-        x: 60 + (i % columns) * 214,
+        x: left + 32 + (i % columns) * 214,
         y: top + 48 + Math.floor(i / columns) * 112,
       }),
     )

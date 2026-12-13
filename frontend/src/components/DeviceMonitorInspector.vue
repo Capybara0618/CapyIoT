@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { X, Cctv, Network, Database, ArrowUpRight, Clock3 } from 'lucide-vue-next'
+import { X, Cctv, Database, ArrowUpRight, Clock3 } from 'lucide-vue-next'
 import { allowed, label, issueStages, type Device, type Issue, type Page } from '../video'
 import { scopedSnapshot } from '../scopedReads'
 import { useScopedRead } from '../composables/useScopedRead'
@@ -65,15 +65,11 @@ watch(
     <template v-if="device"
       ><div class="monitor-inspector-title">
         <span class="monitor-device-icon"
-          ><component
-            :is="
-              device.deviceType === 'IPC'
-                ? Cctv
-                : device.deviceType === 'SWITCH'
-                  ? Network
-                  : Database
-            "
-            :size="26"
+          ><Database v-if="device.deviceType === 'NVR'" :size="27" /><img
+            v-else
+            :src="device.deviceType === 'IPC' ? '/camera.svg' : '/switch.svg'"
+            width="58"
+            alt=""
         /></span>
         <div>
           <h3>{{ device.name }}</h3>
@@ -81,17 +77,22 @@ watch(
         </div>
       </div>
       <div class="monitor-inspector-status">
-        <ValueBadge :value="device.connectivityStatus" /><ValueBadge
-          v-if="device.healthAvailability === 'AVAILABLE'"
-          :value="device.healthStatus"
-        /><span v-else class="monitor-unknown-health">健康待核查</span>
+        <ValueBadge :value="device.connectivityStatus" />
+        <template v-if="device.managedSource !== 'HIKVISION' || device.healthStatus !== 'HEALTHY'">
+          <ValueBadge
+            v-if="device.healthAvailability === 'AVAILABLE'"
+            :value="device.healthStatus"
+          />
+          <span v-else class="monitor-unknown-health">健康待核查</span></template
+        >
       </div>
       <div class="monitor-inspector-tabs">
         <button :class="{ active: tab === 'overview' }" @click="tab = 'overview'">概览</button
         ><button :class="{ active: tab === 'records' }" @click="tab = 'records'">关联记录</button>
       </div>
       <template v-if="tab === 'overview'"
-        ><dl class="monitor-device-fields">
+        ><CameraObservation :device="device" />
+        <dl class="monitor-device-fields">
           <div>
             <dt>位置</dt>
             <dd>{{ device.areaName }}</dd>
@@ -119,8 +120,14 @@ watch(
             </dd>
           </div>
         </dl>
-        <CameraObservation :device="device" />
+
         <div class="monitor-primary-actions">
+          <RouterLink
+            v-if="allowed('agent.use').value"
+            class="monitor-agent"
+            :to="{ path: '/assistant', query: { deviceId } }"
+            >让助手排查 <ArrowUpRight :size="17"
+          /></RouterLink>
           <button
             v-if="device.deviceType === 'IPC' && device.managedSource === 'HIKVISION'"
             class="monitor-context-link"
@@ -157,23 +164,6 @@ watch(
           v-if="allowed('workorder.create').value"
           :to="{ path: '/workorders', query: { create: 'true', deviceId } }"
           >创建维修工单<ArrowUpRight :size="14"
-        /></RouterLink>
-        <RouterLink
-          v-if="allowed('agent.use').value"
-          :to="{ path: '/assistant', query: { deviceId } }"
-          >AI 辅助分析</RouterLink
-        >
-        <button @click="$emit('manage', deviceId)">设备资料<ArrowUpRight :size="14" /></button
-        ><RouterLink :to="'/devices/manage?id=' + encodeURIComponent(deviceId) + '&tab=history'"
-          ><Clock3 :size="14" />状态历史</RouterLink
-        ><RouterLink
-          v-if="tab === 'records'"
-          :to="'/workorders?deviceId=' + encodeURIComponent(deviceId)"
-          >维修记录<ArrowUpRight :size="14" /></RouterLink
-        ><RouterLink
-          v-if="tab === 'records'"
-          :to="'/events?deviceId=' + encodeURIComponent(deviceId)"
-          >设备事件<ArrowUpRight :size="14"
         /></RouterLink>
       </div>
     </template>

@@ -9,6 +9,7 @@ import {
   type Edge,
   type VueFlowInstance,
 } from '@xyflow/vue'
+import { cameraSignal } from '../composables/useCameraSignal'
 import { label, type Device, type Relation, type Area } from '../video'
 import { monitorLayout, monitorPorts, monitorTone, type MonitorPort } from '../deviceMonitor'
 import MonitorRelationEdge from './MonitorRelationEdge.vue'
@@ -16,6 +17,7 @@ import { Layers } from 'lucide-vue-next'
 import MonitorDeviceNode from './MonitorDeviceNode.vue'
 import '@xyflow/vue/style.css'
 const props = defineProps<{
+  now: number
   devices: Device[]
   relations: Relation[]
   kind: string
@@ -40,8 +42,7 @@ let width = 0
 onMounted(() => {
   observer = new ResizeObserver((entries) => {
     const next = entries[0]?.contentRect.width ?? 0
-    if (width && Math.abs(next - width) > 20)
-      void flow.value?.fitView({ padding: '10%', maxZoom: 1 })
+    if (width && Math.abs(next - width) > 20) frame()
     width = next
   })
   if (root.value) observer.observe(root.value)
@@ -66,9 +67,9 @@ watch(
   fingerprint,
   () => {
     layout.value = monitorLayout(props.devices, relevant.value)
-    void flow.value?.fitView({ padding: '10%', maxZoom: 1 })
+    frame()
   },
-  { immediate: true },
+  { flush: 'post' },
 )
 const connected = computed(() => {
   const ids = new Set<string>([props.selectedId])
@@ -105,6 +106,8 @@ const areaGroups = computed(() => {
       areaId: id,
       name: areaName(id, devices[0]!.areaName),
       count: devices.length,
+      alerts: devices.filter((d) => ['fault', 'warning'].includes(monitorTone(d, props.now)))
+        .length,
       offline: devices.filter((d) => d.connectivityStatus === 'OFFLINE').length,
     },
   }))
@@ -135,9 +138,11 @@ const nodes = computed<Node[]>(() =>
           selected: props.selectedId === d.deviceId,
           draggable: false,
           connectable: false,
-          ariaLabel: d.name + '，' + label(d.connectivityStatus),
+          ariaLabel: d.name + '，' + statusText(d),
           data: {
             device: d,
+            tone: monitorTone(d, props.now),
+            state: statusText(d),
             changed: props.changed.includes(d.deviceId),
             heartbeat: props.heartbeat.includes(d.deviceId),
             dimmed: !!props.selectedId && !connected.value.has(d.deviceId),
@@ -151,7 +156,10 @@ const byId = computed(() => new Map(props.devices.map((d) => [d.deviceId, d])))
 function edgeState(relation: Relation) {
   const source = byId.value.get(relation.sourceDeviceId),
     target = byId.value.get(relation.targetDeviceId)
-  const tones = [source ? monitorTone(source) : 'unknown', target ? monitorTone(target) : 'unknown']
+  const tones = [
+    source ? monitorTone(source, props.now) : 'unknown',
+    target ? monitorTone(target, props.now) : 'unknown',
+  ]
   return tones.includes('fault')
     ? 'fault'
     : tones.includes('unknown')
@@ -178,19 +186,48 @@ const edges = computed<Edge[]>(() =>
         },
       })),
 )
-function locate() {
-  const abnormal = props.devices.filter(
-    (d) =>
-      d.connectivityStatus === 'OFFLINE' ||
-      (d.healthAvailability === 'AVAILABLE' && ['FAULT', 'WARNING'].includes(d.healthStatus)),
+function statusText(d: Device) {
+  if (d.connectivityStatus !== 'ONLINE') return label(d.connectivityStatus)
+  if (d.healthAvailability === 'AVAILABLE' && d.healthStatus === 'FAULT')
+    return label(d.healthStatus)
+  const tone = monitorTone(d, props.now)
+  return (
+    cameraSignal(d, props.now)?.text ??
+    (tone === 'unknown' ? '健康待核查' : tone === 'warning' ? '需关注' : '在线')
   )
+}
+const abnormal = computed(() =>
+  props.devices.filter((d) => ['warning', 'fault'].includes(monitorTone(d, props.now))),
+)
+let lastLocated = ''
+function frame(target?: Device) {
+  const size = root.value?.clientWidth ?? window.innerWidth
+  const positions = Array.from(layout.value.positions.values())
+  const wide =
+    positions.length > 0 &&
+    (Math.max(...positions.map((p) => p.x)) - Math.min(...positions.map((p) => p.x)) + 220 > size ||
+      Math.max(...positions.map((p) => p.y)) - Math.min(...positions.map((p) => p.y)) + 145 >
+        (root.value?.clientHeight ?? 400))
+  const focus =
+    target ??
+    (wide ? (byId.value.get(props.selectedId) ?? abnormal.value[0] ?? props.devices[0]) : undefined)
+  const id = focus ? (grouped.value ? 'area:' + focus.areaId : focus.deviceId) : undefined
   void flow.value?.fitView({
-    nodes:
-      !grouped.value && abnormal.length ? abnormal.map((d) => ({ id: d.deviceId })) : undefined,
-    padding: '12%',
+    nodes: id ? [{ id }] : undefined,
+    minZoom: 1,
     maxZoom: 1,
+    padding: '4%',
   })
 }
+function locate() {
+  const items = abnormal.value
+  const next = items.length
+    ? items[(items.findIndex((d) => d.deviceId === lastLocated) + 1) % items.length]
+    : undefined
+  lastLocated = next?.deviceId ?? ''
+  frame(next)
+}
+watch(grouped, () => frame(), { flush: 'post' })
 defineExpose({ locate })
 </script>
 <template>
@@ -198,14 +235,15 @@ defineExpose({ locate })
     <VueFlow
       :nodes="nodes"
       :edges="edges"
-      fit-view
-      :fit-view-options="{ padding: '12%', maxZoom: 1 }"
       :nodes-draggable="false"
       :nodes-connectable="false"
       :edges-reconnectable="false"
-      :min-zoom="0.08"
+      :min-zoom="1"
       :max-zoom="1.8"
-      @init="flow = $event"
+      @init="
+        flow = $event
+        frame()
+      "
       @node-click="
         $event.node.type === 'area'
           ? $emit('area', String($event.node.data.areaId))
@@ -217,6 +255,8 @@ defineExpose({ locate })
           :data="
             node.data as {
               device: Device
+              tone: string
+              state: string
               changed: boolean
               heartbeat: boolean
               dimmed: boolean
@@ -236,10 +276,10 @@ defineExpose({ locate })
         ><div class="monitor-area-node">
           <Layers :size="25" /><strong>{{ node.data.name }}</strong
           ><span>本页 {{ node.data.count }} 台 · 离线 {{ node.data.offline }} 台</span
-          ><small>点击展开区域设备</small>
+          ><small>需处理 {{ node.data.alerts }} 台 · 展开区域</small>
         </div></template
       >
-      <Background color="#dce4f1" :gap="20" /><Controls :show-interactive="false" /><MiniMap
+      <Background color="#bcd9cf" :gap="20" /><Controls :show-interactive="false" /><MiniMap
         :pannable="true"
         :zoomable="true"
       />

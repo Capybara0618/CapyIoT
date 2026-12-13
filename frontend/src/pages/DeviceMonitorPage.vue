@@ -2,6 +2,10 @@
 import { computed, nextTick, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Network,
+  List,
+  Video,
+  Server,
   Plus,
   Search,
   Crosshair,
@@ -25,6 +29,7 @@ import { scopedSnapshot } from '../scopedReads'
 import { currentParkId } from '../authorization'
 import { taskRole } from '../rolePresentation'
 import { allowed, loadMe, me, label, query, type Area, type Device } from '../video'
+import { cameraSignal, useCameraClock } from '../composables/useCameraSignal'
 import { changedDevices, type MonitorSnapshot, type MonitorChange } from '../deviceMonitor'
 
 type Summary = {
@@ -148,6 +153,7 @@ const selectedArea = computed(
     areas.data.value?.find((a) => a.areaId === filters.areaId)?.name ??
     (taskDevices.value ? '全部任务设备' : '全部授权区域'),
 )
+const clock = useCameraClock(() => monitor.data.value?.nodes ?? [])
 const syncText = computed(() =>
   !auto.value
     ? '已暂停'
@@ -417,10 +423,9 @@ onBeforeUnmount(() => {
       class="monitor-metrics"
       :aria-label="taskDevices ? '我的任务设备概况' : '当前园区设备概况'"
     >
-      <div class="monitor-metric-total">
-        <span>{{ taskDevices ? '任务设备' : '未退役资产' }}</span><strong>{{
-          summary.data.value?.total ?? '—'
-        }}</strong>
+      <div class="monitor-metric-total" title="不含已退役设备">
+        <Server :size="20" /><span>{{ taskDevices ? '任务设备' : '设备总数' }}</span
+        ><strong>{{ summary.data.value?.total ?? '—' }}</strong>
       </div>
       <button
         v-for="item in [
@@ -438,7 +443,7 @@ onBeforeUnmount(() => {
         }}</strong>
       </button>
       <div>
-        <i class="monitor-status-dot warning"></i>已监测项异常<strong>{{
+        <i class="monitor-status-dot warning"></i>监测异常<strong>{{
           summary.data.value?.abnormal ?? '待核对'
         }}</strong>
       </div>
@@ -535,19 +540,19 @@ onBeforeUnmount(() => {
               :class="{ active: mode === 'topology' }"
               @click="changeView('topology')"
             >
-              拓扑</button
+              <Network :size="17" />拓扑</button
             ><button
               :aria-pressed="mode === 'list'"
               :class="{ active: mode === 'list' }"
               @click="changeView('list')"
             >
-              列表</button
+              <List :size="17" />列表</button
             ><button
               :aria-pressed="mode === 'video'"
               :class="{ active: mode === 'video' }"
               @click="changeView('video')"
             >
-              实时视频
+              <Video :size="17" />实时视频
             </button>
           </div>
         </div>
@@ -572,11 +577,12 @@ onBeforeUnmount(() => {
             <Crosshair :size="15" />定位异常
           </button>
           <div v-if="mode === 'topology'" class="monitor-display-options">
-            <label><input v-model="collapseAreas" type="checkbox" />区域折叠</label
+            <label v-if="(monitor.data.value?.nodes.length ?? 0) > 16"
+              ><input v-model="collapseAreas" type="checkbox" />区域折叠</label
             ><button
               :aria-pressed="motion"
               class="link"
-              title="在线状态动效，仅为运行状态示意，不代表实时流量；同步暂停或数据过期时停止。"
+              title="在线状态动效在同步暂停或数据过期时停止。"
               @click="motion = !motion"
             >
               状态动效 {{ motion ? '开' : '关' }}
@@ -629,6 +635,7 @@ onBeforeUnmount(() => {
           :devices="monitor.data.value.nodes"
           :relations="monitor.data.value.relations"
           :kind="kind"
+          :now="clock"
           :selected-id="selectedId"
           :changed="changed"
           :heartbeat="heartbeat"
@@ -648,7 +655,7 @@ onBeforeUnmount(() => {
                 <th>设备 / 资产编号</th>
                 <th>位置</th>
                 <th>连接</th>
-                <th>业务健康</th>
+                <th>运行状态</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -664,7 +671,12 @@ onBeforeUnmount(() => {
                 <td>{{ d.areaName }}</td>
                 <td><ValueBadge :value="d.connectivityStatus" /></td>
                 <td>
-                  {{ d.healthAvailability === 'AVAILABLE' ? label(d.healthStatus) : '待核查' }}
+                  {{
+                    d.healthAvailability === 'AVAILABLE' && d.healthStatus === 'FAULT'
+                      ? label(d.healthStatus)
+                      : (cameraSignal(d, clock)?.text ??
+                        (d.healthAvailability === 'AVAILABLE' ? label(d.healthStatus) : '待核查'))
+                  }}
                 </td>
                 <td>
                   <button class="link" @click="selectDevice(d.deviceId)">详情</button>

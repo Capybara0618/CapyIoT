@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { Handle, Position } from '@xyflow/vue'
-import { Cctv, Network, Database } from 'lucide-vue-next'
-import { label, type Device } from '../video'
-import { monitorTone, type MonitorPort } from '../deviceMonitor'
+import { Database } from 'lucide-vue-next'
+import type { Device } from '../video'
+import type { MonitorPort } from '../deviceMonitor'
 defineProps<{
   data: {
     device: Device
+    tone: string
+    state: string
     changed: boolean
     heartbeat: boolean
     dimmed: boolean
@@ -20,13 +22,13 @@ defineProps<{
     class="monitor-node"
     :class="[
       data.device.connectivityStatus.toLowerCase(),
-      'tone-' + monitorTone(data.device),
+      'tone-' + data.tone,
       {
         selected,
         'node-changed': data.changed,
         'node-heartbeat': data.heartbeat,
         'node-dimmed': data.dimmed,
-        'node-running': data.motion && monitorTone(data.device) === 'healthy',
+        'node-running': data.motion && data.tone === 'healthy',
       },
     ]"
   >
@@ -40,30 +42,15 @@ defineProps<{
       :is-connectable="false"
     />
     <span class="monitor-node-icon"
-      ><component
-        :is="
-          data.device.deviceType === 'IPC'
-            ? Cctv
-            : data.device.deviceType === 'SWITCH'
-              ? Network
-              : Database
-        "
-        :size="28"
-        :stroke-width="1.5"
+      ><Database v-if="data.device.deviceType === 'NVR'" :size="29" /><img
+        v-else
+        :src="data.device.deviceType === 'IPC' ? '/camera.svg' : '/switch.svg'"
+        alt=""
+        width="46"
     /></span>
     <div>
-      <strong>{{ data.device.name }}</strong><span class="monitor-node-state"
-        ><i class="monitor-status-dot" :class="data.device.connectivityStatus.toLowerCase()"></i
-        >{{ label(data.device.connectivityStatus)
-        }}<span v-if="data.device.healthAvailability === 'AVAILABLE'" class="monitor-node-health">
-          · {{ label(data.device.healthStatus) }}</span
-        ></span
-      ><small v-if="data.device.healthAvailability !== 'AVAILABLE'">健康待核查</small
-      ><small
-        v-else-if="['FAULT', 'WARNING'].includes(data.device.healthStatus)"
-        class="monitor-health-alert"
-        >{{ label(data.device.healthStatus) }}</small
-      >
+      <strong :title="data.device.name">{{ data.device.name }}</strong>
+      <span class="monitor-node-state"><i class="monitor-status-dot"></i>{{ data.state }}</span>
     </div>
     <span class="monitor-node-beacon" aria-hidden="true"></span>
     <Handle

@@ -238,6 +238,14 @@ test('窄屏拓扑和列表可收起筛选，打开详情后可回到原操作',
   await page.setViewportSize({ width: 390, height: 844 })
   await fixture(page)
   const filters = page.getByRole('button', { name: '搜索与筛选' })
+  await expect
+    .poll(() =>
+      page
+        .locator('.monitor-node')
+        .first()
+        .evaluate((node) => node.getBoundingClientRect().width / (node as HTMLElement).offsetWidth),
+    )
+    .toBeGreaterThanOrEqual(0.99)
   await expect(filters).toHaveAttribute('aria-expanded', 'false')
   await expect(page.locator('.monitor-navigator')).toBeHidden()
   expect(await page.locator('.monitor-graph').evaluate((el) => el.clientWidth)).toBeGreaterThan(300)
@@ -290,6 +298,8 @@ test('physical camera shows access and video evidence separately and hides expir
   const panel = page.getByRole('region', { name: '真实摄像头采集' })
   await expect(panel).toContainText('可访问')
   await expect(panel).toContainText('取流认证失败')
+  await expect(panel).toContainText('请核对取流账号和预览权限')
+  await expect(page.locator('.monitor-inspector')).not.toContainText('已监测项正常')
   await expect(panel).not.toContainText('已收到视频数据')
   await expect(panel).not.toContainText('fixture-camera')
   const columns = await panel
@@ -304,7 +314,7 @@ test('physical camera shows access and video evidence separately and hides expir
   old = true
   await page.locator('.monitor-node').filter({ hasText: '入口摄像机' }).click()
   await expect(panel).toContainText('监测中断')
-  await expect(panel).toContainText('不代表录像已写入、完整或可回放')
+  await expect(panel).toContainText('录像状态未核验')
   await expect(panel).not.toContainText('取流认证失败')
   await expect(panel.getByText('状态待核实', { exact: true })).toHaveCount(2)
 })
@@ -941,9 +951,9 @@ test('监控总览区分连接与健康未知，切换视频不把园区统计�
   await page.getByRole('button', { name: '实时视频', exact: true }).click()
   await expect(page.locator('.monitor-camera-item')).toHaveCount(2)
   const metrics = page.getByRole('region', { name: '当前园区设备概况' })
-  await expect(metrics).toContainText(/未退役资产\s*124/)
+  await expect(metrics).toContainText(/设备总数\s*124/)
   await expect(metrics).toContainText(/连接未知\s*1/)
-  await expect(metrics).toContainText(/已监测项异常\s*2/)
+  await expect(metrics).toContainText(/监测异常\s*2/)
   await expect(metrics).toContainText(/健康待核实\s*4/)
 })
 
