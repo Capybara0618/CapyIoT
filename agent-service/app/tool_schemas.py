@@ -75,7 +75,10 @@ class StatusHistory(TimeRange, Pagination, DeviceIdentity):
 
 class QueryAnomalies(TimeRange, Pagination):
     deviceId: ID | None = None
-    anomalyType: str | None = Field(default=None, max_length=64, pattern=r"^[A-Z_]+$")
+    anomalyType: str | None = Field(
+        default=None, max_length=64, pattern=r"^[A-Z_]+$",
+        description="失联用 DEVICE_CONNECTION_LOST。类型未知时省略，按设备查回后核对关联异常编号。",
+    )
     severity: Literal["WARNING", "FAULT"] | None = None
     status: Literal["ACTIVE", "RECOVERED", "DISMISSED"] | None = None
 

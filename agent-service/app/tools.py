@@ -345,9 +345,14 @@ class ToolRunner(BusinessQueries):
         return tuple(create(name, contract) for name, contract in CONTRACTS.items())
 
     async def revalidate(self, evidence, principal, business, correlation):
-        return await self.visibility_status(evidence, principal, business, correlation) == "VISIBLE"
+        status = await self.visibility_status(
+            evidence, principal, business, correlation, resolve_links=False
+        )
+        return status == "VISIBLE"
 
-    async def visibility_status(self, evidence, principal, business, correlation):
+    async def visibility_status(
+        self, evidence, principal, business, correlation, *, resolve_links=True
+    ):
         """Only VISIBLE permits disclosure. All other outcomes suppress the entire answer."""
         denied = "REDACTED_BY_CURRENT_AUTHORIZATION"
         if not evidence:
@@ -386,7 +391,7 @@ class ToolRunner(BusinessQueries):
                 if item["toolName"] in {"get_device_detail", "query_devices"}:
                     for row in data.get("items", [data]):
                         remember(row)
-                elif item["toolName"] in {
+                elif resolve_links and item["toolName"] in {
                     "get_incident_detail", "get_topology_context", "query_anomalies",
                     "get_device_status_history", "query_work_orders", "get_maintenance_history",
                 }:

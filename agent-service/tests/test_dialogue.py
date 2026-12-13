@@ -108,9 +108,10 @@ def test_event_time_is_separate_from_query_window_and_only_displayed_events_are_
 
 @pytest.mark.parametrize(("kind", "value", "retained"), [
     ("ANOMALY", "ACTIVE", False), ("ANOMALY", "RECOVERED", True),
+    ("ANOMALY_FIRST", "DEVICE_CONNECTION_LOST", True),
     ("CONNECTIVITY_CHANGE", "RECOVERED", False), ("ACCESS", "AVAILABLE", False),
 ])
-def test_only_anomaly_recovery_carries_an_event_clock_from_anomaly_queries(settings, kind, value, retained):
+def test_anomaly_events_carry_observation_or_recovery_time(settings, kind, value, retained):
     previous = turn("event")
     ref = previous["evidenceReferences"][0]
     ref["toolName"] = "query_anomalies"
