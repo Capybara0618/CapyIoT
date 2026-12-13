@@ -137,31 +137,22 @@
   color: var(--danger);
   font-size: var(--type-list);
 }
-.login-effects {
-  display: flex;
-  gap: 10px;
+.motion-toggle {
   position: absolute;
   bottom: 24px;
   right: 24px;
-}
-.motion-toggle {
   width: 44px;
-  display: grid;
-}
-.glass-toggle {
-  display: none;
-}
-.login-effects button {
   height: 44px;
   border: 1px solid #ffffffba;
-  border-radius: 24px;
+  border-radius: 50%;
+  display: grid;
   place-items: center;
   color: #144638;
   background: #fffc;
   backdrop-filter: blur(12px);
   box-shadow: var(--elevation);
 }
-.login-effects button:hover {
+.motion-toggle:hover {
   background: white;
 }
 .motion-paused .tide g,
@@ -188,7 +179,7 @@
   .login-card h1 {
     font-size: 34px;
   }
-  .login-effects {
+  .motion-toggle {
     bottom: 14px;
     right: 16px;
   }
@@ -217,49 +208,11 @@
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .login-page {
-    padding-block: 72px;
-  }
-  @supports (backdrop-filter: blur(1px)) {
-    .glass-toggle {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 0 14px;
-      font-size: 15px;
-    }
-    .glass-toggle span {
-      display: flex;
-      align-items: center;
-      width: 34px;
-      height: 20px;
-      background: #667c76;
-      border-radius: 12px;
-      padding: 3px;
-    }
-    .glass-toggle span::before {
-      content: '';
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: white;
-      transition: transform 0.2s;
-    }
-    .glass-toggle[aria-checked='true'] span {
-      background: var(--accent);
-    }
-    .glass-toggle[aria-checked='true'] span::before {
-      transform: translateX(14px);
-    }
-    .login-card.glass-enabled {
-      backdrop-filter: blur(32px) saturate(126%) !important;
-    }
-  }
-  .login-card:not(.glass-enabled) {
+  .login-card {
     background: linear-gradient(136deg, #ffffff, #f4fef8 46%, #dcf9ed 86%, #effffa);
   }
-  .login-card:not(.glass-enabled) input,
-  .login-effects button {
+  .login-card input,
+  .motion-toggle {
     background: white;
   }
 }

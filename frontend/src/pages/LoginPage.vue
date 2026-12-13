@@ -23,23 +23,6 @@ const username = ref('')
 const password = ref('')
 const visible = ref(false)
 const paused = ref(false)
-const glassPreference = 'capyiot.login.glass'
-const glassEnabled = ref(false)
-try {
-  glassEnabled.value = localStorage.getItem(glassPreference) === 'on'
-} catch {
-  // 浏览器禁用站点存储时仍可临时切换。
-}
-
-function toggleGlass() {
-  glassEnabled.value = !glassEnabled.value
-  try {
-    if (glassEnabled.value) localStorage.setItem(glassPreference, 'on')
-    else localStorage.removeItem(glassPreference)
-  } catch {
-    // 本页保留当前选择。
-  }
-}
 const pending = ref(false)
 const error = ref('')
 
@@ -65,11 +48,7 @@ async function submit() {
 <template>
   <main class="login-page" :class="{ 'motion-paused': paused }">
     <LoginTide />
-    <section
-      class="login-card"
-      :class="{ 'glass-enabled': glassEnabled }"
-      aria-labelledby="login-title"
-    >
+    <section class="login-card" aria-labelledby="login-title">
       <header>
         <BrandMark />
         <h1 id="login-title"><span class="sr-only">登录 </span>CapyIoT</h1>
@@ -127,25 +106,14 @@ async function submit() {
         </button>
       </form>
     </section>
-    <div class="login-effects">
-      <button
-        type="button"
-        class="glass-toggle"
-        role="switch"
-        :aria-checked="glassEnabled"
-        @click="toggleGlass"
-      >
-        磨砂玻璃<span aria-hidden="true"></span>
-      </button>
-      <button
-        class="motion-toggle"
-        type="button"
-        :aria-label="paused ? '播放动画' : '暂停动画'"
-        :title="paused ? '播放动画' : '暂停动画'"
-        @click="paused = !paused"
-      >
-        <component :is="paused ? Play : Pause" :size="18" aria-hidden="true" />
-      </button>
-    </div>
+    <button
+      class="motion-toggle"
+      type="button"
+      :aria-label="paused ? '播放动画' : '暂停动画'"
+      :title="paused ? '播放动画' : '暂停动画'"
+      @click="paused = !paused"
+    >
+      <component :is="paused ? Play : Pause" :size="18" aria-hidden="true" />
+    </button>
   </main>
 </template>
