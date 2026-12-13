@@ -158,9 +158,16 @@ const nodes = [...cameras, hub]
   height: calc(1.32cqw + 1px);
   background: white;
 }
+@media (max-width: 1150px) and (min-width: 620px) {
+  .campus-map {
+    max-width: 164svh;
+    top: 54%;
+  }
+}
 @media (max-width: 850px) and (min-height: 541px), (max-width: 619px) {
   .campus-map {
     width: min(146vw, 910px);
+    max-width: none;
     top: 0;
     transform: none;
     mask-image: linear-gradient(#000 66%, transparent 100%);

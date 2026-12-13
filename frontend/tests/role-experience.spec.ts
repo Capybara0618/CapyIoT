@@ -637,8 +637,20 @@ test('园区设备标记在桌面和移动布局中与连线对齐且无遮挡',
   }
 })
 
-test('手机横屏可直接登录', async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 })
+test('手机横屏可直接登录且园区节点与品牌标题不重叠', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.getByRole('button', { name: '进入工作台' })).toBeInViewport({ ratio: 1 })
+  await page.evaluate(async () => {
+    await document.fonts.ready
+  })
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+    [1024, 560],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(page.getByRole('button', { name: '进入工作台' })).toBeInViewport({ ratio: 1 })
+    const title = (await page.locator('.login-brand').boundingBox())!
+    const hub = (await page.locator('.map-pin.hub').boundingBox())!
+    expect(hub.y).toBeGreaterThan(title.y + title.height)
+  }
 })
