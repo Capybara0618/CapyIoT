@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="882" viewBox="0 0 1120 882" role="img" aria-labelledby="title desc">
+<title id="title">CapyIoT 系统架构</title>
+<desc id="desc">从设备巡检、事件消费、实机预览到按权限查询和确认建单。每行表示同一个系统中的一条数据流。</desc>
+<defs><linearGradient id="surface" x2="1" y2="1"><stop stop-color="#f3fcf7"/><stop offset="1" stop-color="#def5ed"/></linearGradient></defs>
+<rect width="1120" height="882" rx="26" fill="url(#surface)"/><g font-family="Inter,Segoe UI,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif">
+<rect x="32" y="25" width="1056" height="83" rx="18" fill="#074d3e" stroke="none"/>
+<text x="63" y="77" font-size="25" fill="white" font-weight="670" text-anchor="start">Vue 3 工作台</text>
+<text x="565" y="77" font-size="24" fill="#caffdf" font-weight="560" text-anchor="middle">Nginx  →  Spring Cloud Gateway</text>
+<text x="1052" y="77" font-size="22" fill="#fff" font-weight="560" text-anchor="end">平台服务 · 身份与权限</text>
+<text x="50" y="160" font-size="24" fill="#03795e" font-weight="720" text-anchor="start">01    设备巡检</text>
+<text x="1071" y="160" font-size="19" fill="#335e52" font-weight="480" text-anchor="end">模拟器与实机采集器共用上报协议</text>
+<rect x="48" y="180" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="162.5" y="216" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">摄像机 / 模拟器</text>
+<text x="162.5" y="247" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">ISAPI · RTSP / RTP</text>
+<rect x="313" y="180" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="427.5" y="216" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">采集上报</text>
+<text x="427.5" y="247" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">MQTTS → EMQX</text>
+<path d="M283 224h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="578" y="180" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="692.5" y="216" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">device-ingestion</text>
+<text x="692.5" y="247" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">校验设备消息</text>
+<path d="M548 224h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="843" y="180" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="957.5" y="216" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">Kafka</text>
+<text x="957.5" y="247" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">设备观测</text>
+<path d="M813 224h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50" y="308" font-size="24" fill="#03795e" font-weight="720" text-anchor="start">02    故障关联</text>
+<text x="1071" y="308" font-size="19" fill="#335e52" font-weight="480" text-anchor="end">同设备按序投递，消费端按事件 ID 去重</text>
+<rect x="48" y="328" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="162.5" y="364" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">设备服务</text>
+<text x="162.5" y="395" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">按设备键消费</text>
+<rect x="313" y="328" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="427.5" y="364" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">MySQL</text>
+<text x="427.5" y="395" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">状态与 Outbox 同事务</text>
+<path d="M283 372h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="578" y="328" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="692.5" y="364" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">Kafka</text>
+<text x="692.5" y="395" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">设备事件</text>
+<path d="M548 372h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="843" y="328" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="957.5" y="364" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">故障服务</text>
+<text x="957.5" y="395" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">事发拓扑与支路告警</text>
+<path d="M813 372h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50" y="456" font-size="24" fill="#215e8a" font-weight="720" text-anchor="start">03    实时预览</text>
+<text x="1071" y="456" font-size="19" fill="#335e52" font-weight="480" text-anchor="end">用户按需播放，视频与巡检事件分开传输</text>
+<rect x="48" y="476" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="162.5" y="512" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">海康摄像机</text>
+<text x="162.5" y="543" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">RTSP 视频流</text>
+<rect x="313" y="476" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="427.5" y="512" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">MediaMTX</text>
+<text x="427.5" y="543" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">内存 HLS</text>
+<path d="M283 520h22m-7 -7 7 7-7 7" stroke="#215e8a" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="578" y="476" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="692.5" y="512" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">Nginx</text>
+<text x="692.5" y="543" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">清单和分片鉴权</text>
+<path d="M548 520h22m-7 -7 7 7-7 7" stroke="#215e8a" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="843" y="476" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="957.5" y="512" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">浏览器</text>
+<text x="957.5" y="543" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">HLS.js 播放</text>
+<path d="M813 520h22m-7 -7 7 7-7 7" stroke="#215e8a" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50" y="604" font-size="24" fill="#03795e" font-weight="720" text-anchor="start">04    运维调查</text>
+<text x="1071" y="604" font-size="19" fill="#335e52" font-weight="480" text-anchor="end">经网关发起调查，SSE 返回进度、回答与引用</text>
+<rect x="48" y="624" width="317.3333333333333" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="206.66666666666666" y="660" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">运维 Agent</text>
+<text x="206.66666666666666" y="691" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">Pydantic AI · DeepSeek</text>
+<rect x="401.3333333333333" y="624" width="317.3333333333333" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="560" y="660" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">只读 MCP Server</text>
+<text x="560" y="691" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">stdio 子进程</text>
+<path d="M371.3333333333333 668h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="754.6666666666666" y="624" width="317.3333333333333" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="913.3333333333333" y="660" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">受权业务 API</text>
+<text x="913.3333333333333" y="691" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">设备 · 拓扑 · 故障 · 工单</text>
+<path d="M724.6666666666666 668h22m-7 -7 7 7-7 7" stroke="#03795e" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50" y="752" font-size="24" fill="#855218" font-weight="720" text-anchor="start">05    人工确认</text>
+<text x="1071" y="752" font-size="19" fill="#335e52" font-weight="480" text-anchor="end">正式建单由工单服务执行，维修与验收由不同人员完成</text>
+<rect x="48" y="772" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="162.5" y="808" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">Agent 草稿</text>
+<text x="162.5" y="839" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">范围与依据</text>
+<rect x="313" y="772" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="427.5" y="808" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">主管审核</text>
+<text x="427.5" y="839" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">确认草稿版本</text>
+<path d="M283 816h22m-7 -7 7 7-7 7" stroke="#855218" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="578" y="772" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="692.5" y="808" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">Dispatcher</text>
+<text x="692.5" y="839" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">幂等重试</text>
+<path d="M548 816h22m-7 -7 7 7-7 7" stroke="#855218" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="843" y="772" width="229" height="88" rx="16" fill="#fff" stroke="#c9e6dc"/>
+<text x="957.5" y="808" font-size="23" fill="#103e34" font-weight="680" text-anchor="middle">工单服务</text>
+<text x="957.5" y="839" font-size="19" fill="#385f54" font-weight="450" text-anchor="middle">派修 · 维修 · 验收</text>
+<path d="M813 816h22m-7 -7 7 7-7 7" stroke="#855218" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</g></svg>
