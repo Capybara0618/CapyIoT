@@ -28,6 +28,17 @@ class Investigation(BaseModel):
     gaps: list[str] = Field(max_length=5)
 
 
+class Selection(BaseModel):
+    """Select current observations by their short reference or exact coordinates."""
+
+    model_config = ConfigDict(extra="forbid")
+    findings: list[str | Finding] = Field(
+        max_length=12, description="优先填写本轮 observationRefs 中的短编号字符串，按回答顺序选择。"
+    )
+    actions: list[str] = Field(max_length=5)
+    gaps: list[str] = Field(max_length=5)
+
+
 class Claim(BaseModel):
     model_config = ConfigDict(extra="forbid")
     statement: str = Field(min_length=1, max_length=2000)
@@ -352,6 +363,7 @@ class EvidenceBook:
     """Maps exact source coordinates to server-rendered, authorized observations."""
 
     entries: dict = field(default_factory=dict)
+    references: dict[str, Finding] = field(default_factory=dict)
     values: dict = field(default_factory=lambda: defaultdict(set))
     conditions: set[str] = field(default_factory=set)
     device_targets: dict[str, set[str]] = field(default_factory=dict)
@@ -360,6 +372,16 @@ class EvidenceBook:
     selection: list[dict] = field(default_factory=list)
     complete_topologies: set[str] = field(default_factory=set)
     ambiguous_lists: set[str] = field(default_factory=set)
+
+    def resolve(self, selection: Selection) -> Investigation | None:
+        findings = []
+        for item in selection.findings:
+            if isinstance(item, str):
+                if item not in self.references:
+                    return None
+                item = self.references[item]
+            findings.append(item)
+        return Investigation(findings=findings, actions=selection.actions, gaps=selection.gaps)
 
     def guidance(self):
         """Summarize actionable blockers without forwarding any record text as instructions."""
@@ -398,6 +420,11 @@ class EvidenceBook:
             # Enforce the bound on what the model may cite, even with a long history.
             if len(observed) < 48:
                 self.entries[key] = (text, inference, slots)
+                # Namespaced by the query, never by a position in prior dialogue.
+                token = f"{kind}_{reference.evidenceId[:8]}_{len(observed) + 1}"
+                if token in self.references and self.references[token] != key:
+                    token = f"{kind}_{reference.evidenceId}_{len(observed) + 1}"
+                self.references[token] = key
                 observed.append(Observation(kind=kind, subjectId=subject, value=value, at=stamp))
             else:
                 self.conditions.add("PARTIAL")
@@ -499,7 +526,11 @@ class EvidenceBook:
                         first,
                     )
                 if state == "RECOVERED" and (at := utc(row.get("recoveredAt"))):
-                    emit("ANOMALY", identity, state, f"异常 {identity} 于 {at} 恢复。", at)
+                    subject = (
+                        f"设备 {device} 的「{ANOMALY_LABELS[kind]}」告警"
+                        if device and kind in ANOMALY_LABELS else f"异常 {identity} "
+                    )
+                    emit("ANOMALY", identity, state, f"{subject}于 {at} 恢复。", at)
                 elif state == "ACTIVE":
                     emit(
                         "ANOMALY",

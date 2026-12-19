@@ -48,7 +48,7 @@ def display_answer(answer, references):
 
         text = claim["statement"]
         # Do not rewrite a technician's quoted findings or expand beyond the API limit.
-        if "“" in text:
+        if "“" in text or text.startswith("匹配到设备"):
             return claim
         rendered = _DEVICE_ID.sub(label, text)
         return {**claim, "statement": rendered} if len(rendered) <= 2000 else claim

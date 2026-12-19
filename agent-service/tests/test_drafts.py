@@ -145,7 +145,8 @@ async def test_incident_draft_needs_only_incident_query_and_still_revalidates_bu
         answer = await agent.run(
             "请为指定故障准备维修草稿", AgentDeps(principal, business, run, "trace")
         )
-    assert answer.facts and "incident-one" in answer.facts[0].statement
+    assert answer.facts and "IN-001" in answer.facts[0].statement
+    assert "incident-one" not in answer.facts[0].statement
     assert "尚未正式派修" in answer.recommendations[0]
     view = repo.run_view(owner, run)
     assert view["toolCallCount"] == 2 and view["draftId"]

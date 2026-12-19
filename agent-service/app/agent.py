@@ -36,7 +36,7 @@ from app.dialogue import conversation_zone
 from app.draft_intent import requested_proposal
 from app.errors import ServiceError
 from app.inquiry import Inquiry, make_inquiry
-from app.investigation import Answer, EvidenceBook, Investigation
+from app.investigation import Answer, EvidenceBook, Investigation, Selection
 
 ALLOWLIST = frozenset(
     {
@@ -204,7 +204,7 @@ class OpsAgent:
         self.agent = Agent(
             model,
             deps_type=AgentDeps,
-            output_type=Investigation,
+            output_type=Selection,
             instructions=prompt,
             tools=tools,
             retries=1,
@@ -233,8 +233,14 @@ class OpsAgent:
             )
 
         @self.agent.output_validator
-        def verify_evidence(ctx: RunContext[AgentDeps], output: Investigation):
-            if any(item.evidenceId not in ctx.deps.evidence_ids for item in output.findings):
+        def verify_evidence(ctx: RunContext[AgentDeps], selection: Selection):
+            output = ctx.deps.book.resolve(selection)
+            if output is None or any(
+                item.evidenceId not in ctx.deps.evidence_ids for item in output.findings
+            ):
+                logging.getLogger("capyiot.agent").info(
+                    "answer_rejected run=%s reason=UNKNOWN_REFERENCE", ctx.deps.run_id
+                )
                 raise ModelRetry("请使用本轮已完成的查询引用，无法核实时请说明证据缺口。")
             reason = ctx.deps.book.reject_reason(output)
             if not reason and ctx.deps.inquiry is not None:

@@ -328,9 +328,17 @@ class ToolRunner(BusinessQueries):
     def tools(self):
         def create(name, contract):
             async def invoke(ctx, **arguments):
+                if name == "query_devices" and ctx.deps.draft_requested and arguments.get("keyword"):
+                    if arguments.get("assetStatus") is None:
+                        arguments["assetStatus"] = "IN_SERVICE"
                 result = await self.execute(name, arguments, ctx.deps)
                 if ctx.deps.inquiry is not None and result["status"] in {"SUCCEEDED", "EMPTY"}:
                     result["investigationProgress"] = ctx.deps.inquiry.progress()
+                    for ref in result["evidenceReferences"]:
+                        ref["observationRefs"] = [
+                            token for token, finding in ctx.deps.book.references.items()
+                            if finding.evidenceId == ref["evidenceId"]
+                        ]
                     return model_view(result)
                 return result
 

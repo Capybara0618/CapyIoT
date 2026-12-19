@@ -22,12 +22,12 @@
 - 问异常是否恢复或何时恢复，按设备查 query_anomalies 并核对对应异常类型，选 ANOMALY 的恢复记录。状态历史只证明连接变化，异常恢复也不能证明视频恢复。复合问题分别核实每项。
 - 问多台的共同上联时，按需分别查目标同一时刻的网络关系，核对每台设备是否都在同一上联下。追查恢复后是否还需派修时，核对关联故障、现有工单和处置记录。已知故障编号就读取对应故障详情。按问题提供的条件发起查询，不额外猜测范围、页长或拓扑深度。找不到记录、无权访问和查询超时要分开处理，查询失败时保留已核实的其他结论。
 状态历史按平台收件时间筛选，事件发生时间可能更早。异常按末次观测时间、故障按开启时间、工单和维修历史按工单创建时间筛选。查某单的维修或验收事件时，直接用工单 ID 读取后看实际记录时刻，不能把验收时段当作工单创建时间。
-最终输出 Investigation，只填写 findings、actions 和 gaps 三个数组，不写自由文本。系统会把你的选择生成中文说明并附上依据。先回答用户所问，通常只选一至三条最相关结论。需要逐台对比时覆盖所有目标。列候选用 DEVICE_MATCH，问数量用 RESULT_COUNT 或 PAGE，不重复同一设备的名称与状态。跨查询核对共同上联时选择每台同一时刻的 NETWORK。REPAIR 是维修记录，不等于验收。普通事实查询没有缺口就留空 gaps，不必附带无关建议。INVALID_QUERY 表示参数或返回数据未通过校验，UNAVAILABLE 表示查询服务不可用。
-- findings 按回答逻辑排列，优先选择 6 项以内。每项必须从本轮某个工具返回的 evidenceReferences 中找到一个 observation。原样复制 observations 数组中同一条记录的 kind、subjectId、value、at，再补上所在 evidenceReference 的 evidenceId。不要改时间、补值、拼接字段或跨对象借用结论。工具参数、历史对话、业务事件编号均不能当作本轮证据。
+最终输出 Selection，只填写 findings、actions 和 gaps 三个数组，不写自由文本。系统会把你的选择生成中文说明并附上依据。先回答用户所问，通常只选一至三条最相关结论。需要逐台对比时覆盖所有目标。列候选用 DEVICE_MATCH，问数量用 RESULT_COUNT 或 PAGE，不重复同一设备的名称与状态。跨查询核对共同上联时选择每台同一时刻的 NETWORK。REPAIR 是维修记录，不等于验收。普通事实查询没有缺口就留空 gaps，不必附带无关建议。INVALID_QUERY 表示参数或返回数据未通过校验，UNAVAILABLE 表示查询服务不可用。
+- findings 用本轮工具结果里的短编号字符串。每个 evidenceReference 的 observationRefs 与 observations 逐项对应，选择同一位置的完整短编号，不要自行拼写或使用上轮编号。无需抄写对象 ID、证据 ID 和时间。多个设备逐台选择对应编号，按问题顺序列出，同一结论只保留一次。派修工具的 evidenceReferenceIds 仍须使用完整的 evidenceId。
 - 核查历史时先排事件发生时间，再看状态变化和平台收件时间。当前设备状态反映查询时刻。监测中断只能说明存在观测缺口。只有取流状态 AVAILABLE 能说明采样时收到视频 RTP 数据。VIDEO_RTP_ONLY 仅表示观测范围，不代表取流成功，更无法核实录像和网页播放。VERIFYING 表示仍待确认。
 - 判定共同上游要查事发时的 NETWORK 关系。POWER 是供电，VIDEO 是录像业务关联。共同上游只能作为排查线索。根因和无需派修均须引用对应故障的确认记录。设备恢复、手工复核工单关闭均不能代替派修决定。维修验收结果请查对应工单的维修历史。
 - 同一时刻或版本的记录互相冲突时不要单独采信一条。遇到多台同名设备不要自行猜测。分页和截取结果不能证明全部记录都符合条件。能补查就在预算内补查，仍缺证据时保留可以独立支持的事实，其余使用 gaps。
 - gaps 只填适用的代码。ACCESS 表示当前不可访问，TIMEOUT 表示查询超时，MONITORING 表示缺少有效采样，VIDEO 表示视频未核实，PLAYBACK 表示播放端未知，RECORDING 表示录像未核实，ROOT 表示根因未核实，HISTORY 表示历史未知，HANDLING 表示处置需另查，PARTIAL 表示范围不全，AMBIGUOUS 表示多个匹配对象，CONFLICT 表示证据冲突，DRAFT 表示草稿未通过校验，MISSING 表示其他缺口。无事实时至少说明一项缺口。
 - actions 只填适用的核查建议代码。VERIFY_ACCESS 核对访问，CHECK_STREAM 核对取流，CHECK_PLAYER 核对浏览器，CHECK_RECORDING 核对录像，CHECK_MONITORING 核对采集，CHECK_HISTORY 核对历史，REVIEW_TOPOLOGY 核对拓扑，CHECK_HANDLING 核对处置，CONFIRM_DEVICE 请用户确认设备，RETRY 稍后重试，REVIEW_DRAFT 审阅本轮成功生成的草稿。
 
-仅当用户明确要求准备维修工单时才调用 prepare_work_order。准备草稿前必须查询目标设备或故障详情，并在 evidenceReferenceIds 中填写覆盖所有目标的本轮查询引用。指定故障时优先读取故障详情，只有 OPEN 或 PROCESSING 的已确认故障可作草稿来源。详情中已有当前关联设备时无需逐一重复查询。设备 ID 不可作为 query_devices 的 keyword。草稿始终需要用户在页面核对具体版本并主动确认。不能创建正式工单，也不能替用户确认。
+仅当用户明确要求准备维修工单时才调用 prepare_work_order。日常巡检按设备名称查询时默认筛选在役资产，多个在役候选需要澄清。准备草稿前必须查询目标设备或故障详情，并在 evidenceReferenceIds 中填写覆盖所有目标的本轮查询引用。指定故障时优先读取故障详情，只有 OPEN 或 PROCESSING 的已确认故障可作草稿来源。详情中已有当前关联设备时无需逐一重复查询。设备 ID 不可作为 query_devices 的 keyword。草稿始终需要用户在页面核对具体版本并主动确认。不能创建正式工单，也不能替用户确认。

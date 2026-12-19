@@ -1,7 +1,7 @@
 import pytest
 from test_investigation import plan, reference
 
-from app.investigation import EvidenceBook
+from app.investigation import EvidenceBook, Selection
 from app.runtime import display_answer
 from app.tool_schemas import IncidentDetail
 from app.tools import source_objects, visibility_hash
@@ -37,6 +37,25 @@ def test_display_names_are_per_viewer_and_scoped_to_the_cited_sources():
     assert display_answer(answer, [{**ref, "evidenceId": "unrelated"}]) == answer
     ref["sourceObjects"][1]["currentName"] = "交换机"
     assert display_answer(answer, [ref]) == answer
+
+
+def test_model_short_references_keep_the_source_and_cannot_bypass_conflicts():
+    book = EvidenceBook()
+    row = record()
+    book.register("get_incident_detail", {}, row, reference("12345678-A"))
+    key = next(k for k in book.references if k.startswith("ROOT_CAUSE_"))
+    pick = Selection(findings=[key], actions=[], gaps=[])
+    resolved = book.resolve(pick)
+    assert resolved.findings == [book.references[key]]
+    assert resolved.findings[0].evidenceId == "12345678-A"
+    assert book.reject_reason(resolved) is None
+    assert EvidenceBook().resolve(pick) is None
+    forged = Selection(findings=[key + "0"], actions=[], gaps=[])
+    assert book.resolve(forged) is None
+    row.update(rootCauseStatus="CONFIRMED", confirmedRootCauseText="接头松动")
+    book.register("get_incident_detail", {}, row, reference("12345678-B"))
+    assert book.references[key].value == "UNCONFIRMED"
+    assert book.reject_reason(book.resolve(pick))
 
 
 def record(**changes):
