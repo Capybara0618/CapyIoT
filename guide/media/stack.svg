@@ -1,26 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="348" viewBox="0 0 1120 348" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480" width="1200" height="480" role="img" aria-labelledby="title desc">
 <title id="title">CapyIoT 技术栈</title>
-<desc id="desc">按界面、业务后端、接入与视频、运维助手、部署与观测分组</desc>
-<defs><linearGradient id="surface" x2="1" y2="1"><stop stop-color="#f3fcf7"/><stop offset="1" stop-color="#def5ed"/></linearGradient></defs>
-<rect width="1120" height="348" rx="26" fill="url(#surface)"/><g font-family="Inter,Segoe UI,Noto Sans CJK SC,PingFang SC,Microsoft YaHei,sans-serif">
-<rect x="22" y="22" width="1076" height="54" rx="13" fill="#ffffff" stroke="none"/>
-<rect x="22" y="22" width="181" height="54" rx="13" fill="#084436" stroke="none"/>
-<text x="112" y="58" font-size="22" fill="white" font-weight="650" text-anchor="middle">交互界面</text>
-<text x="230" y="58" font-size="21" fill="#143d34" font-weight="550" text-anchor="start">Vue 3   /   TypeScript   /   Vite   /   HLS.js</text>
-<rect x="22" y="84" width="1076" height="54" rx="13" fill="#ffffff" stroke="none"/>
-<rect x="22" y="84" width="181" height="54" rx="13" fill="#084436" stroke="none"/>
-<text x="112" y="120" font-size="22" fill="white" font-weight="650" text-anchor="middle">业务服务</text>
-<text x="230" y="120" font-size="21" fill="#143d34" font-weight="550" text-anchor="start">Java 21   /   Spring Boot   /   Spring Cloud Gateway   /   MySQL   /   Redis</text>
-<rect x="22" y="146" width="1076" height="54" rx="13" fill="#ffffff" stroke="none"/>
-<rect x="22" y="146" width="181" height="54" rx="13" fill="#084436" stroke="none"/>
-<text x="112" y="182" font-size="22" fill="white" font-weight="650" text-anchor="middle">设备与视频</text>
-<text x="230" y="182" font-size="21" fill="#143d34" font-weight="550" text-anchor="start">ISAPI   /   RTSP · RTP   /   EMQX   /   Kafka   /   MediaMTX</text>
-<rect x="22" y="208" width="1076" height="54" rx="13" fill="#ffffff" stroke="none"/>
-<rect x="22" y="208" width="181" height="54" rx="13" fill="#106355" stroke="none"/>
-<text x="112" y="244" font-size="22" fill="white" font-weight="650" text-anchor="middle">运维助手</text>
-<text x="230" y="244" font-size="21" fill="#143d34" font-weight="550" text-anchor="start">Python 3.12   /   FastAPI   /   Pydantic AI   /   MCP   /   DeepSeek   /   SSE</text>
-<rect x="22" y="270" width="1076" height="54" rx="13" fill="#ffffff" stroke="none"/>
-<rect x="22" y="270" width="181" height="54" rx="13" fill="#084436" stroke="none"/>
-<text x="112" y="306" font-size="22" fill="white" font-weight="650" text-anchor="middle">部署与观测</text>
-<text x="230" y="306" font-size="21" fill="#143d34" font-weight="550" text-anchor="start">Docker Compose   /   Kubernetes   /   Kustomize   /   Prometheus   /   Grafana</text>
+<desc id="desc">前端、后端、设备与视频、运维助手、部署与观测</desc>
+<defs><linearGradient id="mint" x2="1" y2=".7"><stop stop-color="#eef9f5"/><stop offset=".55" stop-color="#f7fcf8"/><stop offset="1" stop-color="#daf6eb"/></linearGradient></defs>
+<rect width="1200" height="480" rx="32" fill="url(#mint)"/>
+<g font-family="Inter, Segoe UI Variable Text, Segoe UI, PingFang SC, Noto Sans SC, Microsoft YaHei, sans-serif">
+<text x="58" y="80" text-anchor="start" font-size="40" font-weight="600" fill="#0b3a32">技术栈</text>
+<rect x="34" y="116" width="1132" height="330" rx="24" fill="white" fill-opacity=".87"/>
+<g transform="translate(0 149.0)">
+<text x="62" y="8" text-anchor="start" font-size="24" font-weight="600" fill="#007659">前端</text>
+<text x="237" y="8" text-anchor="start" font-size="23" font-weight="450" fill="#0b3a32">Vue 3   ·  TypeScript   ·  Vite   ·  HLS.js</text>
+</g>
+<g transform="translate(0 215.0)">
+<path d="M62 -33.0h1076" stroke="#daebe6" stroke-width="1.4"/>
+<text x="62" y="8" text-anchor="start" font-size="24" font-weight="600" fill="#007659">后端</text>
+<text x="237" y="8" text-anchor="start" font-size="23" font-weight="450" fill="#0b3a32">Java 21   ·  Spring Boot   ·  Spring Cloud Gateway   ·  MySQL   ·  Redis</text>
+</g>
+<g transform="translate(0 281.0)">
+<path d="M62 -33.0h1076" stroke="#daebe6" stroke-width="1.4"/>
+<text x="62" y="8" text-anchor="start" font-size="24" font-weight="600" fill="#007659">设备与视频</text>
+<text x="237" y="8" text-anchor="start" font-size="23" font-weight="450" fill="#0b3a32">ISAPI   ·  RTSP / RTP   ·  EMQX   ·  Kafka   ·  MediaMTX</text>
+</g>
+<g transform="translate(0 347.0)">
+<path d="M62 -33.0h1076" stroke="#daebe6" stroke-width="1.4"/>
+<text x="62" y="8" text-anchor="start" font-size="24" font-weight="600" fill="#007659">运维助手</text>
+<text x="237" y="8" text-anchor="start" font-size="23" font-weight="450" fill="#0b3a32">Python 3.12   ·  FastAPI   ·  Pydantic AI   ·  MCP   ·  DeepSeek   ·  SSE</text>
+</g>
+<g transform="translate(0 413.0)">
+<path d="M62 -33.0h1076" stroke="#daebe6" stroke-width="1.4"/>
+<text x="62" y="8" text-anchor="start" font-size="24" font-weight="600" fill="#007659">部署与观测</text>
+<text x="237" y="8" text-anchor="start" font-size="23" font-weight="450" fill="#0b3a32">Docker Compose   ·  Kubernetes   ·  Kustomize   ·  Prometheus   ·  Grafana</text>
+</g>
 </g></svg>

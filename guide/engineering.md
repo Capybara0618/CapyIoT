@@ -2,6 +2,14 @@
 
 # 设计与实测
 
+[![前端、后端、视频接入、运维助手与部署技术栈](media/stack.svg)](media/stack.svg)
+
+[摄像机采集器](../camera-collector/) · [后端服务](../backend/) · [运维助手](../agent-service/) · [前端](../frontend/) · [Docker Compose](../compose.microservices.yml) · [Kubernetes](../infra/k8s/README.md)
+
+**巡检和播放分别传输。** 采集器通过 ISAPI 核验设备身份，通过 RTSP 拉流检查 RTP 数据。Kafka 传递设备观测。用户点击播放后，MediaMTX 按需拉流，浏览器通过授权的 HLS 入口观看。[实机巡检](operations.md#可选真实摄像头采集) · [配置实时预览](operations.md#可选实时视频预览不录像)
+
+**查询和建单分别授权。** 运维助手通过只读 MCP 工具查询当前用户可见的记录。主管确认具体版本的草稿后，派发器才调用工单服务。网络中断时，重试沿用原命令的幂等键。[配置 DeepSeek](operations.md#全新隔离环境) · [MCP 查询权限](operations.md#agent-的-mcp-查询工具)
+
 演示片有一台真实海康摄像机。下文的规模测试使用模拟设备，故障回放使用人工标注的接线与事件，模型测评使用合成业务记录。三组对照均来自 2026 年 12 月 12 日的本地实验，每个版本各跑一次。代码范围见 [6b8334c 至 f28ef1a](https://github.com/Capybara0618/CapyIoT/compare/6b8334c...f28ef1a)。
 
 ## 上报后多久能看到新状态
