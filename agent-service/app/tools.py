@@ -16,7 +16,7 @@ from app.repository import fingerprint
 LOG = logging.getLogger("capyiot.agent.tools")
 
 
-def model_view(result):
+def model_view(result, *, for_draft=False):
     """Compact the SDK tool reply only. Full proofs and the MCP contract stay unchanged."""
     def compact(value):
         if isinstance(value, list):
@@ -26,6 +26,13 @@ def model_view(result):
         return value
 
     view = compact(result)
+    if for_draft and result["toolName"] in {"query_devices", "get_device_detail"}:
+        # Keep the join key for validated commands. Asset codes may encode serial
+        # numbers and are unnecessary in a technician's task description.
+        data = view.get("data") or {}
+        for device in data.get("items", [data]):
+            if device.get("name"):
+                device.pop("assetCode", None)
     for ref in view.get("evidenceReferences", []):
         # Object projections are for reauthorization and UI navigation. The
         # model can cite only observations and needs the per-query evidenceId.
@@ -339,7 +346,7 @@ class ToolRunner(BusinessQueries):
                             token for token, finding in ctx.deps.book.references.items()
                             if finding.evidenceId == ref["evidenceId"]
                         ]
-                    return model_view(result)
+                    return model_view(result, for_draft=ctx.deps.draft_requested)
                 return result
 
             return Tool.from_schema(

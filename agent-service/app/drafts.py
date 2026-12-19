@@ -454,7 +454,11 @@ class DraftService:
         return Tool.from_schema(
             invoke,
             name="prepare_work_order",
-            description="仅在用户要求创建维修工单时生成待人工确认的草稿，绝不创建正式工单。",
+            description=(
+                "仅在用户要求创建维修工单时生成待人工确认的草稿，绝不创建正式工单。"
+                "正文用设备名称和位置交代任务、检查项目和验收标准。"
+                "内部编号仅填写在专用字段，正文不写 UUID、序列号、资产编码和英文状态码。"
+            ),
             json_schema=PrepareWorkOrder.model_json_schema(),
             takes_ctx=True,
             sequential=True,

@@ -85,6 +85,16 @@ def test_numeric_source_must_be_linked_to_incident_in_this_run():
         assert not explicit.source_order
 
 
+def test_drafts_keep_device_identity_without_copying_asset_codes_into_prose():
+    device = {"name": "设备甲", "deviceId": "ipc-1", "assetCode": "TEST-123456"}
+    for tool, data in (("query_devices", {"items": [device]}), ("get_device_detail", device)):
+        raw = {"toolName": tool, "data": data}
+        view = model_view(raw, for_draft=True)
+        assert "TEST-123456" not in str(view)
+        assert "ipc-1" in str(view) and "设备甲" in str(view)
+        assert "TEST-123456" in str(model_view(raw))
+
+
 def test_sdk_view_keeps_citations_and_zeroes_without_exposing_live_node_state():
     raw = {
         "toolName": "get_topology_context",
