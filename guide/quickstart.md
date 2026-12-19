@@ -41,7 +41,7 @@ uv run --project agent-service --no-sync python scripts/fault_baseline.py --prov
 uv run --project agent-service --no-sync python scripts/rehearse_fault.py --project capyiot-ms-verify-tour --env-file var/bundles/capyiot-ms-verify-tour/deployment.env serve
 ```
 
-在「设备监控 → 拓扑」确认四台设备已开始上报。先等两台摄像机都在线，再触发故障。演练进程负责上报，同一批设备只启动一个上报进程。
+打开「设备监控 → 拓扑」，确认 **4 台在线、0 台离线**。两台摄像机应连接到同一台交换机。同一批设备只启动一个上报进程。
 
 ## 4. 触发异常，再恢复
 
@@ -51,13 +51,22 @@ uv run --project agent-service --no-sync python scripts/rehearse_fault.py --proj
 uv run --project agent-service --no-sync python scripts/rehearse_fault.py --project capyiot-ms-verify-tour --env-file var/bundles/capyiot-ms-verify-tour/deployment.env trigger
 ```
 
-1. 打开「异常处理」。先观察交换机告警，等心跳超时后再查看两台摄像机的连接状态。
-2. 打开异常详情，查看「关联依据」和事发时的连接关系。比较异常发生时间和各支路的上游设备。
-3. 运行恢复命令，等待新观测。对比设备的当前状态与异常的处理阶段，已恢复的设备仍可能有待复核记录。
+打开「异常处理」，按下面的顺序观察。**第一次只看到交换机告警是正常的**。摄像机停止上报后，平台会等心跳超时再判定离线，默认超时时间为 45 秒。
+
+| 观察时机 | 设备监控 | 异常处理 |
+| --- | --- | --- |
+| 刚触发，收到交换机告警后 | 4 台在线 | 出现「交换机运行异常」 |
+| 约一分钟后 | 2 台在线、2 台离线 | 归为一条「交换机及下联设备通信异常」，涉及 3 台设备 |
+
+打开这条异常，在「关联依据」中展开「事发时的直连关系」。两条记录分别指向一台摄像机，上游都是同一台交换机。交换机仍能上报告警，所以它计入受影响设备，但没有计入离线设备。
+
+看完两条关系后，在第二个终端恢复上报。
 
 ```sh
 uv run --project agent-service --no-sync python scripts/rehearse_fault.py --project capyiot-ms-verify-tour --env-file var/bundles/capyiot-ms-verify-tour/deployment.env recover
 ```
+
+等下一轮上报后，「设备监控」应恢复为 **4 台在线、0 台离线**。回到「异常处理」，同一条记录会显示「设备已恢复」。主管仍可以回看事发时的接线，核对原因，再决定是否结案。
 
 ## 5. 停止与再次体验
 
@@ -74,4 +83,8 @@ docker compose --project-directory . -p capyiot-ms-verify-tour --env-file var/bu
 docker compose --project-directory . -p capyiot-ms-verify-tour --env-file var/bundles/capyiot-ms-verify-tour/deployment.env --env-file var/bundles/capyiot-ms-verify-tour/active.env -f compose.microservices.yml -f infra/compose.microservices-test.yml --profile public --profile ingress start
 ```
 
-如启动中断，先核对 `var/rollouts/tour/rollout.json` 和目标容器状态。已有数据的升级、接管与恢复请参阅[运维手册](operations.md)。
+## 启动中断时
+
+先核对 `var/rollouts/tour/rollout.json` 中的阶段，并用 `docker ps -a --filter name=capyiot-ms-verify-tour` 查看本次演练的容器。已有数据的升级、接管与恢复请参阅[运维手册](operations.md)。
+
+如果阶段停在 `PASSIVE_STARTING` 且还没有创建容器，检查 Docker 的网络分配情况。若 Docker 报错 `all predefined address pools have been fully subnetted`，说明默认地址池已用完。为本项目的 `capyiot-ms-verify-tour_internal` 网络分配与现有 Docker 网络和本机路由都不重叠的子网后，可从第 2 步的 `start-passive` 继续。无需重新初始化或删除其他项目的网络。
