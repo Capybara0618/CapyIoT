@@ -444,11 +444,21 @@ class DraftService:
                 }
             try:
                 return await self.prepare(arguments, ctx.deps, ctx.tool_call_id)
-            except ValidationError:
+            except ValidationError as error:
+                ctx.deps.book.conditions.add("DRAFT")
+                # Return only known field names. Validation inputs can contain private data.
+                fields = sorted({
+                    item["loc"][0] for item in error.errors(include_input=False)
+                    if item["loc"] and item["loc"][0] in PrepareWorkOrder.model_fields
+                })
+                hint = "请检查字段 " + "、".join(fields) + "。" if fields else ""
                 return {
                     "status": "REJECTED",
                     "errorCode": "INVALID_ARGUMENT",
-                    "safeMessage": "工单草稿参数无效",
+                    "safeMessage": (
+                        hint + "请核对来源、主设备和优先级后重试。独立工单用 MANUAL，"
+                        "不传 incidentId，必须填 priority，引用本轮设备详情的完整 evidenceId。"
+                    ),
                 }
 
         return Tool.from_schema(
@@ -456,6 +466,8 @@ class DraftService:
             name="prepare_work_order",
             description=(
                 "仅在用户要求创建维修工单时生成待人工确认的草稿，绝不创建正式工单。"
+                "独立例行巡检使用 MANUAL，省略 incidentId，未指定紧急程度时建议 priority=P4。"
+                "deviceRole 为 MAIN 的设备恰好一台，evidenceReferenceIds 填本轮详情的完整 evidenceId。"
                 "正文用设备名称和位置交代任务、检查项目和验收标准。"
                 "内部编号仅填写在专用字段，正文不写 UUID、序列号、资产编码和英文状态码。"
             ),
