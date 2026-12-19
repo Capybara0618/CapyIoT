@@ -2,6 +2,8 @@
   <img width="100%" src=".github/readme/cover.webp" alt="CapyIoT · 园区智能物联运维平台。海康实拍、模拟故障与 Agent 排障">
 </picture>
 
+https://github.com/user-attachments/assets/5644ad3d-6d1e-49db-bf98-10688b5f98d7
+
 <picture>
   <img width="100%" src=".github/readme/camera.webp" alt="实时预览海康摄像机画面，分别检查设备连接与视频流状态">
 </picture>
