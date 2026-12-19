@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="guide/quickstart.md">本地体验</a> ·
-  <a href="guide/gallery.md">产品画廊</a> ·
+  <a href="guide/gallery.md">画廊</a> ·
   <a href="guide/engineering.md">工程实测</a> ·
   <a href="guide/operations.md">部署手册</a>
 </p>
@@ -15,11 +15,16 @@
   <a href="guide/media/review.webp"><img src="guide/media/review.webp" width="49%" alt="主管审核日常巡检草稿并确认建单"></a>
 </p>
 
-<p align="center">海康实机预览 · 模拟故障演练 · Agent 排障</p>
+<p align="center">海康实拍 · 模拟故障 · Agent 排障</p>
 
 [![主管工作台与维修人员手机端，查看完整界面](guide/media/workspace.webp)](guide/gallery.md)
 
-[![系统架构，查看设备巡检、故障关联、视频预览、Agent 排障和工单流转的设计与实测](guide/media/architecture.svg)](guide/engineering.md)
+<a href="guide/engineering.md">
+  <picture>
+    <source media="(max-width: 640px)" srcset="guide/media/architecture-compact.svg">
+    <img src="guide/media/architecture.svg" alt="系统架构，查看设备巡检、故障关联、视频预览、Agent 排障和工单流转的设计与实测">
+  </picture>
+</a>
 
 <p align="center">
   <a href="guide/media/stack.svg">技术栈</a> ·
