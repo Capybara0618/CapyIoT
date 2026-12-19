@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1646" width="600" height="1646" role="img" aria-labelledby="title desc">
+<title id="title">CapyIoT 系统架构与技术栈</title>
+<desc id="desc">设备巡检、故障关联、实时预览、辅助排障、工单流转</desc>
+<defs><linearGradient id="mint" x2="1" y2=".7"><stop stop-color="#eef9f5"/><stop offset=".55" stop-color="#f7fcf8"/><stop offset="1" stop-color="#daf6eb"/></linearGradient></defs>
+<rect width="600" height="806" rx="22" fill="url(#mint)"/>
+<g font-family="Inter, Segoe UI Variable Text, Segoe UI, PingFang SC, Noto Sans SC, Microsoft YaHei, sans-serif">
+<g transform="translate(0 0)">
+<text x="36" y="70" font-size="46" font-weight="740" fill="#0b3a32">系统架构</text>
+<rect x="20" y="100" width="560" height="686" rx="20" fill="white" fill-opacity=".93"/>
+<g transform="translate(0 150)">
+<path transform="translate(42 -27) scale(1.6)" d="M3 6h12v12H3z M15 10l6-3v10l-6-3" stroke="#008963" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="96" font-size="33" font-weight="700" fill="#007659">设备巡检</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">采集器 → EMQX → 接入服务 → Kafka</text>
+</g>
+<g transform="translate(0 287)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<path transform="translate(42 -27) scale(1.6)" d="M9 3h6v5H9z M12 8v4 M5 16v-4h14v4 M2 16h6v5H2z M16 16h6v5h-6z" stroke="#008963" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="96" font-size="33" font-weight="700" fill="#007659">故障关联</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">设备服务 → Outbox → Kafka → 故障服务</text>
+</g>
+<g transform="translate(0 424)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<path transform="translate(42 -27) scale(1.6)" d="M3 4h18v16H3z M10 9l5 3-5 3z" stroke="#008963" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="96" font-size="33" font-weight="700" fill="#007659">实时预览</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">摄像机 → MediaMTX → Nginx → 浏览器</text>
+</g>
+<g transform="translate(0 561)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<path transform="translate(42 -27) scale(1.6)" d="M8 3h8q5 0 5 5v5q0 5-5 5H9l-6 4V8q0-5 5-5z M8 9h8 M8 13h5" stroke="#008963" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="96" font-size="33" font-weight="700" fill="#007659">辅助排障</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">运维助手 → Agent → MCP → 业务服务</text>
+</g>
+<g transform="translate(0 698)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<path transform="translate(42 -27) scale(1.6)" d="M8 5H5v16h14V5h-3 M8 3h8v4H8z M8.5 13l2.5 2.5 5-5" stroke="#008963" fill="none" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="96" font-size="33" font-weight="700" fill="#007659">工单流转</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">主管确认 → 派发器 → 工单服务</text>
+</g>
+</g>
+<g transform="translate(0 840)">
+<rect width="600" height="806" rx="22" fill="url(#mint)"/>
+<text x="36" y="70" font-size="46" font-weight="740" fill="#0b3a32">技术栈</text>
+<rect x="20" y="100" width="560" height="686" rx="20" fill="white" fill-opacity=".93"/>
+<g transform="translate(0 150)">
+<text x="44" font-size="33" font-weight="700" fill="#007659">前端</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">Vue 3 · TypeScript · Vite · HLS.js</text>
+</g>
+<g transform="translate(0 287)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<text x="44" font-size="33" font-weight="700" fill="#007659">后端</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">Java 21 · Spring Boot · MySQL · Redis</text>
+</g>
+<g transform="translate(0 424)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<text x="44" font-size="33" font-weight="700" fill="#007659">设备与视频</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">ISAPI · RTSP · EMQX · Kafka · MediaMTX</text>
+</g>
+<g transform="translate(0 561)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<text x="44" font-size="33" font-weight="700" fill="#007659">运维助手</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">FastAPI · Pydantic AI · MCP · DeepSeek</text>
+</g>
+<g transform="translate(0 698)">
+<path d="M44 -50H556" stroke="#daebe6" stroke-width="2"/>
+<text x="44" font-size="33" font-weight="700" fill="#007659">部署与观测</text>
+<text x="44" y="52" font-size="27" font-weight="580" fill="#173c35">Docker · Kubernetes · Prometheus</text>
+</g>
+</g>
+</g></svg>

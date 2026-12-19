@@ -22,6 +22,10 @@ var/
 Thumbs.db
 
 # Private local planning and references
+/guide/
+*.md
+!/README.md
+!/agent-service/app/prompts/*.md
 CapyIoT-Blueprint/
 *Blueprint*.zip
 AGENTS.md

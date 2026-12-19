@@ -18,4 +18,7 @@ CapyIoT-Blueprint
 AGENTS.md
 agent.md
 docs
+guide
+.github/readme
+infra/k8s/*.md
 **/design-references

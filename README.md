@@ -1,35 +1,28 @@
-[![CapyIoT · 园区智能物联运维平台，下载 1 分 07 秒产品演示片](guide/media/cover.webp)](https://github.com/Capybara0618/CapyIoT/releases/download/demo-2026-12/CapyIoT-Web.mp4)
+<picture>
+  <img width="100%" src=".github/readme/cover.webp" alt="CapyIoT · 园区智能物联运维平台。海康实拍、模拟故障与 Agent 排障">
+</picture>
 
-<p align="center">
-  <a href="guide/quickstart.md">本地体验</a> ·
-  <a href="guide/gallery.md">画廊</a> ·
-  <a href="guide/engineering.md">工程实测</a> ·
-  <a href="guide/operations.md">部署手册</a>
-</p>
+<picture>
+  <img width="100%" src=".github/readme/camera.webp" alt="实时预览海康摄像机画面，分别检查设备连接与视频流状态">
+</picture>
 
-<p align="center">
-  <a href="guide/media/camera.webp"><img src="guide/media/camera.webp" width="49%" alt="大厅海康摄像机实时预览"></a>
-  <a href="guide/media/diagnosis.webp"><img src="guide/media/diagnosis.webp" width="49%" alt="多台设备同时失联，沿事发拓扑定位共同上游"></a>
-  <br>
-  <a href="guide/media/assistant.webp"><img src="guide/media/assistant.webp" width="49%" alt="追问运维助手，核对故障影响范围"></a>
-  <a href="guide/media/review.webp"><img src="guide/media/review.webp" width="49%" alt="主管审核日常巡检草稿并确认建单"></a>
-</p>
+<picture>
+  <img width="100%" src=".github/readme/diagnosis.webp" alt="模拟多台设备失联，回看事发时的网络拓扑，定位共同上游">
+</picture>
 
-<p align="center">海康实拍 · 模拟故障 · Agent 排障</p>
+<picture>
+  <img width="100%" src=".github/readme/assistant.webp" alt="追问运维助手，核对受影响的设备和排障依据">
+</picture>
 
-[![主管工作台与维修人员手机端，查看完整界面](guide/media/workspace.webp)](guide/gallery.md)
+<picture>
+  <img width="100%" src=".github/readme/review.webp" alt="主管审核日常巡检草稿，确认后创建工单">
+</picture>
 
-<a href="guide/engineering.md">
-  <picture>
-    <source media="(max-width: 640px)" srcset="guide/media/architecture-compact.svg">
-    <img src="guide/media/architecture.svg" alt="系统架构，查看设备巡检、故障关联、视频预览、Agent 排障和工单流转的设计与实测">
-  </picture>
-</a>
+<picture>
+  <img width="100%" src=".github/readme/workspace.webp" alt="主管在桌面端排障，维修人员在手机端接单">
+</picture>
 
-<p align="center">
-  <a href="guide/media/stack.svg">技术栈</a> ·
-  <a href="guide/operations.md#可选真实摄像头采集">实机接入</a> ·
-  <a href="agent-service/">Agent</a> ·
-  <a href="backend/">后端</a> ·
-  <a href="frontend/">前端</a>
-</p>
+<picture>
+  <source media="(max-width: 680px)" srcset=".github/readme/architecture-mobile.svg">
+  <img width="100%" src=".github/readme/architecture.svg" alt="系统架构与技术栈。设备经 EMQX 与 Kafka 上报，视频由 MediaMTX 按需拉流，运维助手通过只读 MCP 查询，主管确认后派修">
+</picture>
