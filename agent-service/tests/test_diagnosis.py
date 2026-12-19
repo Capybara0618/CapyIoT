@@ -2,8 +2,41 @@ import pytest
 from test_investigation import plan, reference
 
 from app.investigation import EvidenceBook
+from app.runtime import display_answer
 from app.tool_schemas import IncidentDetail
-from app.tools import visibility_hash
+from app.tools import source_objects, visibility_hash
+
+
+def test_unconfirmed_cause_is_reportable_without_promoting_the_candidate():
+    row = record()
+    row.update(incidentNo="INC-14", candidateRootDeviceId="upstream")
+    book = EvidenceBook()
+    fields = book.register("get_incident_detail", {}, row, reference())
+    cause = next(item for item in fields if item.kind == "ROOT_CAUSE")
+    assert book.reject_reason(plan(cause)) is None
+    assert book.reject_reason(plan(cause, value="CONFIRMED"))
+    assert book.reject_reason(plan(cause, key="missing"))
+    statement = book.render(plan(cause)).facts[0].statement
+    assert "尚未确认" in statement and "upstream" in statement and "INC-14" in statement
+    assert any(o["sourceId"] == "upstream" for o in source_objects(row, {}))
+    assert next(f.value for f in fields if f.kind == "LINKED_DEVICES") == "primary"
+
+
+def test_display_names_are_per_viewer_and_scoped_to_the_cited_sources():
+    first, second = "12345678-0000-0000-0000-000000000001", "12345678-0000-0000-0000-000000000002"
+    ref = dict(evidenceId="ref", sourceObjects=[
+        dict(sourceType="DEVICE", sourceId=first, currentName="交换机"),
+        dict(sourceType="DEVICE", sourceId=second, currentName="录像主机"),
+    ])
+    text = f"关联的设备包括 {first}、{second}。"
+    answer = dict(facts=[dict(statement=text, evidenceIds=["ref"])], inferences=[])
+    shown = display_answer(answer, [ref])
+    assert shown["facts"][0]["statement"] == "关联的设备包括 「交换机」、「录像主机」。"
+    assert answer["facts"][0]["statement"] == text
+    assert display_answer(answer, []) == answer
+    assert display_answer(answer, [{**ref, "evidenceId": "unrelated"}]) == answer
+    ref["sourceObjects"][1]["currentName"] = "交换机"
+    assert display_answer(answer, [ref]) == answer
 
 
 def record(**changes):

@@ -243,12 +243,14 @@ DIAGNOSIS = {
 
 def incident_fields(row, emit):
     identity, status = row["incidentId"], row["status"]
+    number = row.get("incidentNo") or identity
+    label = f"故障 {number}"
     if status in INCIDENT:
         emit(
             "INCIDENT",
             identity,
             status,
-            f"查询时故障 {identity} {INCIDENT[status]}。",
+            f"{label} 目前{INCIDENT[status]}。",
             version=row["version"],
         )
     if (
@@ -260,7 +262,7 @@ def incident_fields(row, emit):
             "DISPOSITION",
             identity,
             status,
-            f"故障 {identity} 于 {at} 已记录本次无需派修，设备是否恢复需另查。",
+            f"{label} 于 {at} 已记录本次无需派修，设备是否恢复需另查。",
             at,
         )
     root = row["rootCauseStatus"]
@@ -269,17 +271,17 @@ def incident_fields(row, emit):
             "ROOT_CAUSE",
             identity,
             root,
-            f"故障 {identity} 的根因已由业务确认，记录为“{text}”。",
+            f"{label} 的根因已确认，记录为“{text}”。",
             version=row["version"],
         )
     elif root in {"UNKNOWN", "UNCONFIRMED", "CANDIDATE"}:
         candidate = row.get("candidateRootDeviceId")
-        note = f"候选设备为 {candidate}，" if candidate else ""
+        note = f"当前的排查线索指向 {candidate}。" if candidate else ""
         emit(
             "ROOT_CAUSE",
             identity,
             root,
-            f"故障 {identity} {note}根因未确认。",
+            f"{label} 的根因尚未确认。{note}",
             version=row["version"],
         )
     linked = sorted(
@@ -295,7 +297,7 @@ def incident_fields(row, emit):
             "LINKED_DEVICES",
             identity,
             members,
-            f"查询时故障 {identity} 的可见关联设备包括 {members}。",
+            f"{label} 关联的设备包括 {'、'.join(linked)}。",
             version=row["version"],
         )
     if advice := row.get("diagnosis"):
@@ -306,7 +308,7 @@ def incident_fields(row, emit):
             note = f"（优先设备 {target}）" if target else ""
             emit(
                 "DIAGNOSIS", identity, direction,
-                f"根据故障 {identity} 截至 {at} 的观测，{DIAGNOSIS[direction]}{note}。"
+                f"根据{label} 截至 {at} 的观测，{DIAGNOSIS[direction]}{note}。"
                 "这是当时的排查线索，根因以人工确认记录为准。",
                 at, inference=True, version=row["version"],
             )
@@ -314,34 +316,35 @@ def incident_fields(row, emit):
 
 def order_fields(row, emit):
     identity, status = row["workOrderId"], row["status"]
+    number = row.get("workOrderNo") or identity
     if status in ORDER:
         origin = "手工" if row["sourceType"] == "MANUAL" else ""
         emit(
             "ORDER",
             identity,
             status,
-            f"查询时{origin}工单 {identity} {ORDER[status]}。",
+            f"{origin}工单 {number} 目前{ORDER[status]}。",
             version=row["version"],
         )
     if row["sourceType"] == "INCIDENT" and (incident := row.get("incidentId")):
         if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", incident):
             emit(
                 "ORDER_INCIDENT", identity, incident,
-                f"查询时工单 {identity} 关联故障 {incident}。", version=row["version"],
+                f"工单 {number} 关联故障 {incident}。", version=row["version"],
             )
     for record in row.get("repairRecords", []):
         kind = record["recordType"]
         label = {"DIAGNOSIS": "诊断", "ACTION": "维修操作", "RESULT": "维修结果", "NOTE": "备注"}
         if kind in label and (at := utc(record.get("recordedAt"))):
-            emit("REPAIR", identity, kind, f"工单 {identity} 于 {at} 新增了{label[kind]}记录。", at)
+            emit("REPAIR", identity, kind, f"工单 {number} 于 {at} 新增了{label[kind]}记录。", at)
     for record in row.get("acceptanceRecords", []):
         result, at = record["result"], utc(record.get("acceptedAt"))
         if not at:
             continue
         if result == "PASS" and status == "CLOSED":
-            emit("ACCEPTANCE", identity, result, f"工单 {identity} 于 {at} 验收通过。", at)
+            emit("ACCEPTANCE", identity, result, f"工单 {number} 于 {at} 验收通过。", at)
         elif result in {"RETURN", "REJECT", "RETURNED"}:
-            emit("ACCEPTANCE", identity, result, f"工单 {identity} 于 {at} 验收退回。", at)
+            emit("ACCEPTANCE", identity, result, f"工单 {number} 于 {at} 验收退回。", at)
 
 
 @dataclass

@@ -97,6 +97,7 @@ def source_objects(data, arguments):
         "deviceId": "DEVICE",
         "sourceDeviceId": "DEVICE",
         "targetDeviceId": "DEVICE",
+        "candidateRootDeviceId": "DEVICE",
         "ipcDeviceId": "DEVICE",
         "incidentId": "INCIDENT",
         "anomalyId": "ANOMALY",

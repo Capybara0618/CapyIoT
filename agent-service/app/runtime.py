@@ -3,7 +3,9 @@
 import asyncio
 import json
 import logging
+import re
 import time
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from starlette.concurrency import run_in_threadpool
@@ -13,6 +15,48 @@ from app.dialogue import history_messages
 from app.errors import ServiceError
 
 LOG = logging.getLogger("capyiot.agent.runtime")
+
+
+_DEVICE_ID = re.compile(
+    r"(?<![^\s，、（,])[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?=$|[\s，。；、）,])",
+    re.IGNORECASE,
+)
+
+
+def display_answer(answer, references):
+    """Resolve names only in the viewer's copy, after the citation access check."""
+    names, owners, sources = defaultdict(set), defaultdict(set), defaultdict(set)
+    for ref in references:
+        for obj in ref.get("sourceObjects", []):
+            name = obj.get("currentName")
+            if obj.get("sourceType") != "DEVICE" or not name:
+                continue
+            identity = obj["sourceId"]
+            names[identity].add(name)
+            owners[name].add(identity)
+            sources[identity].add(ref["evidenceId"])
+
+    def present(claim):
+        def label(match):
+            identity = match.group()
+            if len(names[identity]) != 1 or sources[identity].isdisjoint(claim["evidenceIds"]):
+                return identity
+            name = next(iter(names[identity]))
+            if len(owners[name]) > 1 or not re.fullmatch(r"[\w \-（）()·]{1,80}", name):
+                return identity
+            return f"「{name}」"
+
+        text = claim["statement"]
+        # Do not rewrite a technician's quoted findings or expand beyond the API limit.
+        if "“" in text:
+            return claim
+        rendered = _DEVICE_ID.sub(label, text)
+        return {**claim, "statement": rendered} if len(rendered) <= 2000 else claim
+
+    return {
+        **answer,
+        **{key: [present(c) for c in answer[key]] for key in ("facts", "inferences") if key in answer},
+    }
 
 
 def public_reference(row, claims):
@@ -94,6 +138,8 @@ class QueryRuntime:
             )
             if view["contentStatus"] != "VISIBLE":
                 view["answer"] = None
+            else:
+                view["answer"] = display_answer(view["answer"], view["evidenceReferences"])
         return view
 
     async def history(
@@ -208,7 +254,7 @@ class QueryRuntime:
                         principal.token, request.state.correlation_id
                     )
                     serialized = answer.model_dump(mode="json")
-                    visibility, _ = await self.checked_evidence(
+                    visibility, references = await self.checked_evidence(
                         current,
                         run_id,
                         request.state.correlation_id,
@@ -229,7 +275,7 @@ class QueryRuntime:
                     # Apply the same disclosure check to SSE as to history and replay.
                     # Keep the structured event shape even when no text can be shared.
                     released = (
-                        serialized
+                        display_answer(serialized, references)
                         if visibility == "VISIBLE"
                         else {
                             "facts": [],
